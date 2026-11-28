@@ -96,7 +96,7 @@ func handlePost(d *dispatch.Dispatcher, w http.ResponseWriter, r *http.Request) 
 	if toolName == "a2a_pool" {
 		res, err = d.CallPool(req.Params, poolActor(r))
 	} else {
-		res, err = d.CallTool(r.Context(), toolName, req.Params)
+		res, err = d.CallTool(dispatch.WithPrivilegedActor(r.Context(), operatorActor(r, "A2A_PRIVILEGED_WRITE_TOKEN")), toolName, req.Params)
 	}
 	if err != nil {
 		status := http.StatusBadRequest

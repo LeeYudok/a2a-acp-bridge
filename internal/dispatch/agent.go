@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"maps"
 	"os/exec"
 	"strings"
 
@@ -37,6 +38,8 @@ func (d *Dispatcher) callDelegateAgent(ctx context.Context, args map[string]any)
 	case "pi":
 		return d.callDelegatePi(ctx, card, args)
 	case "codex":
+		args = maps.Clone(args)
+		args["agent"] = card.ID
 		return d.callDelegateCodex(ctx, args)
 	case "claude":
 		return d.callDelegateClaude(ctx, args)

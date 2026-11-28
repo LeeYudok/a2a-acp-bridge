@@ -111,7 +111,7 @@ func TestResumeUsesSafeReadOnlyDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("A2A_CODEX_COMMAND", script)
-	_, msgs, err := runOnce(context.Background(), t.TempDir(), "", "질문", "thread-1")
+	_, msgs, err := runOnce(context.Background(), t.TempDir(), "", "질문", "thread-1", "", nil)
 	if err != nil {
 		t.Fatalf("runOnce 실패: %v", err)
 	}
@@ -132,7 +132,7 @@ func TestResumePassesExplicitSandbox(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("A2A_CODEX_COMMAND", script)
-	_, msgs, err := runOnce(context.Background(), t.TempDir(), "read-only", "질문", "thread-1")
+	_, msgs, err := runOnce(context.Background(), t.TempDir(), "read-only", "질문", "thread-1", "", nil)
 	if err != nil {
 		t.Fatalf("runOnce 실패: %v", err)
 	}
@@ -196,7 +196,7 @@ func TestRunOnceStreamsAndErrors(t *testing.T) {
 			}
 			t.Setenv("A2A_CODEX_COMMAND", "codex-test")
 			t.Setenv("PATH", filepath.Dir(script))
-			id, _, err := runOnce(context.Background(), "", "", "", "")
+			id, _, err := runOnce(context.Background(), "", "", "", "", "", nil)
 			if tc.check == nil {
 				if err != nil || id != "stdout" {
 					t.Fatalf("id = %q, error = %v, expected stdout thread", id, err)
@@ -212,7 +212,7 @@ func TestRunOnceCanceled(t *testing.T) {
 	t.Setenv("A2A_CODEX_COMMAND", os.Args[0])
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, _, err := runOnce(ctx, "", "", "", "")
+	_, _, err := runOnce(ctx, "", "", "", "", "", nil)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("error = %v, expected context.Canceled", err)
 	}

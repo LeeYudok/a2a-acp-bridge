@@ -57,13 +57,13 @@ func dispatchSubcommand(ctx context.Context, d *dispatch.Dispatcher, cwd, sub st
 		res, err := d.CallTool(cmdCtx, "a2a_discover_agents", map[string]any{})
 		return printResult(res, err)
 	case "ask-agent":
-		return runAskAgentCmd(ctx, d, cwd, rest)
+		return runAskAgentCmd(localActor(ctx, d), d, cwd, rest)
 	case "ask-agy":
 		return runAskAgyCmd(ctx, d, cwd, rest)
 	case "agy-sessions":
 		return runAgySessionsCmd(ctx, d.Pool, cwd, rest)
 	case "ask-codex":
-		return runAskCodexCmd(ctx, d, cwd, rest)
+		return runAskCodexCmd(localActor(ctx, d), d, cwd, rest)
 	case "ask-claude":
 		return runAskClaudeCmd(ctx, d, cwd, rest)
 	case "sessions", "status", "cancel", "set-mode", "set-model", "close":
@@ -81,6 +81,13 @@ func dispatchSubcommand(ctx context.Context, d *dispatch.Dispatcher, cwd, sub st
 	default:
 		return fmt.Errorf("알 수 없는 서브커맨드: %s", sub)
 	}
+}
+
+func localActor(ctx context.Context, d *dispatch.Dispatcher) context.Context {
+	if d.PoolActor == "" {
+		return dispatch.WithPrivilegedActor(ctx, "user")
+	}
+	return ctx
 }
 
 func runServeCmd(d *dispatch.Dispatcher, rest []string) error {
