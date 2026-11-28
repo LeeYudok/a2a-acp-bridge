@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/LeeYudok/dok3-orchestrator/internal/gate"
@@ -71,14 +72,19 @@ func ParseJSONL(stdout, initialThreadID string) (string, []string, error) {
 // Run 은 Codex 에 프롬프트를 보낸다. threadID 가 있으면 그 스레드를 이어간다.
 // 개인 게이트가 사용자 확인을 요구하면 같은 스레드에서 한 번 더 답한다.
 func Run(ctx context.Context, cwd, sandbox, promptText, threadID string) (Result, error) {
+	return RunAgent(ctx, cwd, sandbox, promptText, threadID, "", nil)
+}
+
+// RunAgent starts or resumes a worker using the registered command and identity.
+func RunAgent(ctx context.Context, cwd, sandbox, promptText, threadID, agentID string, command []string) (Result, error) {
 	sandbox = EffectiveSandbox(sandbox, threadID)
-	tid, msgs, err := runOnce(ctx, cwd, sandbox, promptText, threadID)
+	tid, msgs, err := runOnce(ctx, cwd, sandbox, promptText, threadID, agentID, command)
 	if err != nil {
 		return Result{}, err
 	}
 	last := lastMessage(msgs)
 	if user := gate.ActiveUser(cwd); user != "" && tid != "" && gate.NeedsReply(last) {
-		tid2, msgs2, err := runOnce(ctx, cwd, sandbox, gate.Followup(user, promptText), tid)
+		tid2, msgs2, err := runOnce(ctx, cwd, sandbox, gate.Followup(user, promptText), tid, agentID, command)
 		if err != nil {
 			return Result{}, err
 		}
@@ -96,18 +102,42 @@ func lastMessage(msgs []string) string {
 	return msgs[len(msgs)-1]
 }
 
-func runOnce(ctx context.Context, cwd, sandbox, promptText, threadID string) (string, []string, error) {
+func runOnce(ctx context.Context, cwd, sandbox, promptText, threadID, agentID string, command []string) (string, []string, error) {
 	sandbox = EffectiveSandbox(sandbox, threadID)
-	var args []string
-	if threadID != "" {
-		args = []string{"-s", sandbox, "exec", "resume", "--skip-git-repo-check", "--json", threadID, promptText}
-	} else {
-		args = []string{"-s", sandbox, "exec", "--skip-git-repo-check", "--json", promptText}
+	if len(command) == 0 {
+		command = strings.Fields(os.Getenv("A2A_CODEX_COMMAND"))
 	}
-	cmdName := "codex"
-	if parts := strings.Fields(os.Getenv("A2A_CODEX_COMMAND")); len(parts) > 0 {
-		cmdName = parts[0]
-		args = append(parts[1:], args...)
+	if len(command) == 0 {
+		command = []string{"codex"}
+	}
+	cmdName := command[0]
+	args := append([]string{}, command[1:]...)
+	if agentID != "" {
+		bridge, err := os.Executable()
+		if err != nil {
+			return "", nil, fmt.Errorf("resolve orchestrator executable: %w", err)
+		}
+		args = append(args,
+			"-c", "mcp_servers.dok3-orchestrator.command="+strconv.Quote(bridge),
+			"-c", "mcp_servers.dok3-orchestrator.args=['mcp']",
+			"-c", "mcp_servers.dok3-orchestrator.env.A2A_AGENT_ID="+strconv.Quote(agentID),
+		)
+		for _, key := range []string{"A2A_BRIDGE_STORE", "A2A_AGENTS_FILE", "A2A_POOL_FILE"} {
+			if value := os.Getenv(key); value != "" {
+				args = append(args, "-c", "mcp_servers.dok3-orchestrator.env."+key+"="+strconv.Quote(value))
+			}
+		}
+	}
+	if sandbox == "danger-full-access" {
+		args = append(args, "--dangerously-bypass-approvals-and-sandbox")
+	} else {
+		args = append(args, "-s", sandbox)
+	}
+	args = append(args, "exec")
+	if threadID != "" {
+		args = append(args, "resume", "--skip-git-repo-check", "--json", "--", threadID, promptText)
+	} else {
+		args = append(args, "--skip-git-repo-check", "--json", "--", promptText)
 	}
 	cmd := exec.CommandContext(ctx, cmdName, args...)
 	cmd.Dir = cwd
@@ -158,7 +188,7 @@ func childEnv(cwd string) []string {
 	for _, entry := range os.Environ() {
 		key, _, _ := strings.Cut(entry, "=")
 		switch key {
-		case "CODEX_SESSION_ID", "CODEX_THREAD_ID", "CODEX_TOOL_CALL_ID":
+		case "CODEX_SESSION_ID", "CODEX_THREAD_ID", "CODEX_TOOL_CALL_ID", "A2A_ALLOW_YOLO", "A2A_PRIVILEGED_WRITE_TOKEN":
 			continue
 		case "CODEX_HOME":
 			if targetHome != "" {

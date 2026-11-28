@@ -100,8 +100,9 @@ func Tools() []ToolSchema {
 			InputSchema: objectSchema(map[string]any{
 				"prompt":       strProp("Codex에게 전달할 프롬프트/작업 지시"),
 				"thread_id":    strProp("이어갈 Codex 스레드 ID (선택)"),
+				"agent":        strProp("등록된 Codex 에이전트 ID (선택)"),
 				"session_name": strProp("acpx 스타일의 논리 세션 이름 (선택)"),
-				"sandbox":      enumProp([]string{"read-only", "workspace-write"}),
+				"sandbox":      enumProp([]string{"read-only", "workspace-write", "danger-full-access"}),
 				"async":        map[string]any{"type": "boolean", "description": "true면 백그라운드 큐에 넣고 즉시 task_id 반환"},
 				"cwd":          strProp("작업 디렉터리 (선택)"),
 				"from_agent":   fromProp(),
