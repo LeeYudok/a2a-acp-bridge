@@ -44,7 +44,7 @@ func (d *Dispatcher) callDelegateClaude(ctx context.Context, args map[string]any
 		return ClaudeDelegateResult{}, fmt.Errorf("permission_mode 는 %v 중 하나여야 합니다: %s", claude.PermissionModes, turn.mode)
 	}
 
-	msg, err := d.startDelegation(turn.from, "claude", turn.prompt, turn.sid)
+	msg, err := d.startDelegation(ctx, args, &turn.cwd, turn.from, "claude", turn.prompt, turn.sid)
 	if err != nil {
 		return ClaudeDelegateResult{}, err
 	}

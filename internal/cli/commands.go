@@ -11,6 +11,7 @@ import (
 
 func runAskAgyCmd(ctx context.Context, d *dispatch.Dispatcher, cwd string, rest []string) error {
 	fs := flag.NewFlagSet("ask-agy", flag.ContinueOnError)
+	worktree := fs.String("worktree", "", "Git revision for a new task checkout (e.g. HEAD)")
 	sid := fs.String("session-id", "", "이어갈 ACP 세션 ID")
 	sname := fs.String("s", "", "acpx 스타일의 명명 세션 (예: backend, docs)")
 	mode := fs.String("mode", "", "실행 모드 (auto|accept-edits|plan)")
@@ -32,14 +33,15 @@ func runAskAgyCmd(ctx context.Context, d *dispatch.Dispatcher, cwd string, rest 
 	defer cancel()
 	d.AsyncTimeout = *timeout
 	res, err := d.CallTool(cmdCtx, "acp_delegate_to_agy", map[string]any{
-		"prompt":       fs.Arg(0),
-		"session_id":   *sid,
-		"session_name": *sname,
-		"mode":         *mode,
-		"model":        *model,
-		"async":        *noWait,
-		"cwd":          explicitFlag(fs, "cwd", *workDir),
-		"from_agent":   *from,
+		"worktree_base": *worktree,
+		"prompt":        fs.Arg(0),
+		"session_id":    *sid,
+		"session_name":  *sname,
+		"mode":          *mode,
+		"model":         *model,
+		"async":         *noWait,
+		"cwd":           explicitFlag(fs, "cwd", *workDir),
+		"from_agent":    *from,
 	})
 	return printResult(res, err)
 }
@@ -66,6 +68,7 @@ func runAgySessionsCmd(ctx context.Context, pool *acp.SessionPool, cwd string, a
 
 func runAskCodexCmd(ctx context.Context, d *dispatch.Dispatcher, cwd string, rest []string) error {
 	fs := flag.NewFlagSet("ask-codex", flag.ContinueOnError)
+	worktree := fs.String("worktree", "", "Git revision for a new task checkout (e.g. HEAD)")
 	agent := fs.String("agent", "", "등록된 Codex 에이전트 ID")
 	tid := fs.String("thread-id", "", "이어갈 Codex 스레드 ID")
 	sname := fs.String("s", "", "acpx 스타일의 명명 세션")
@@ -87,14 +90,15 @@ func runAskCodexCmd(ctx context.Context, d *dispatch.Dispatcher, cwd string, res
 	defer cancel()
 	d.AsyncTimeout = *timeout
 	res, err := d.CallTool(cmdCtx, "a2a_delegate_to_codex", map[string]any{
-		"agent":        *agent,
-		"prompt":       fs.Arg(0),
-		"thread_id":    *tid,
-		"session_name": *sname,
-		"sandbox":      *sandbox,
-		"async":        *noWait,
-		"cwd":          explicitFlag(fs, "cwd", *workDir),
-		"from_agent":   *from,
+		"worktree_base": *worktree,
+		"agent":         *agent,
+		"prompt":        fs.Arg(0),
+		"thread_id":     *tid,
+		"session_name":  *sname,
+		"sandbox":       *sandbox,
+		"async":         *noWait,
+		"cwd":           explicitFlag(fs, "cwd", *workDir),
+		"from_agent":    *from,
 	})
 	return printResult(res, err)
 }
@@ -183,6 +187,7 @@ func runInboxCmd(ctx context.Context, d *dispatch.Dispatcher, rest []string) err
 
 func runAskClaudeCmd(ctx context.Context, d *dispatch.Dispatcher, cwd string, rest []string) error {
 	fs := flag.NewFlagSet("ask-claude", flag.ContinueOnError)
+	worktree := fs.String("worktree", "", "Git revision for a new task checkout (e.g. HEAD)")
 	sid := fs.String("session-id", "", "이어갈 Claude Code 세션 ID")
 	sname := fs.String("s", "", "acpx 스타일의 명명 세션")
 	mode := fs.String("permission-mode", "plan", "권한 모드 (plan|default|acceptEdits)")
@@ -203,6 +208,7 @@ func runAskClaudeCmd(ctx context.Context, d *dispatch.Dispatcher, cwd string, re
 	defer cancel()
 	d.AsyncTimeout = *timeout
 	res, err := d.CallTool(cmdCtx, "a2a_delegate_to_claude", map[string]any{
+		"worktree_base":   *worktree,
 		"prompt":          fs.Arg(0),
 		"session_id":      *sid,
 		"session_name":    *sname,
@@ -216,6 +222,7 @@ func runAskClaudeCmd(ctx context.Context, d *dispatch.Dispatcher, cwd string, re
 
 func runAskAgentCmd(ctx context.Context, d *dispatch.Dispatcher, cwd string, rest []string) error {
 	fs := flag.NewFlagSet("ask-agent", flag.ContinueOnError)
+	worktree := fs.String("worktree", "", "Git revision for a new task checkout (e.g. HEAD)")
 	agentID := fs.String("agent", "", "대상 에이전트 ID (예: pi, hermes, codex, claude, agy)")
 	sid := fs.String("session-id", "", "이어갈 세션 ID")
 	sname := fs.String("s", "", "acpx 스타일의 명명 세션")
@@ -240,6 +247,7 @@ func runAskAgentCmd(ctx context.Context, d *dispatch.Dispatcher, cwd string, res
 	defer cancel()
 	d.AsyncTimeout = *timeout
 	res, err := d.CallTool(cmdCtx, "a2a_delegate_to_agent", map[string]any{
+		"worktree_base":   *worktree,
 		"agent_id":        *agentID,
 		"prompt":          fs.Arg(0),
 		"session_id":      *sid,

@@ -172,3 +172,41 @@ func TestAgentRoleHTTPRequiresOperatorForWrites(t *testing.T) {
 		t.Fatalf("snapshot status = %d, response = %s", resp.Code, resp.Body)
 	}
 }
+
+func TestTaskWorktreeHTTPAuthAndPathVisibility(t *testing.T) {
+	t.Setenv("A2A_PRIVILEGED_WRITE_TOKEN", "test-worktree-key")
+	store := board.New(filepath.Join(t.TempDir(), "board.json"))
+	task, err := store.UpsertTask("user", "codex", "example", "working", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetTaskWorktree(task.TaskID, board.TaskWorktree{BaseCommit: "test-commit", Path: "/private/task-checkout"}); err != nil {
+		t.Fatal(err)
+	}
+	mux := NewMux(&dispatch.Dispatcher{Board: store})
+	for _, tc := range []struct {
+		path, body, bearer string
+		want               int
+		showPath           bool
+	}{
+		{"/a2a", `{"method":"a2a/codex","params":{"prompt":"test","worktree_base":"HEAD"}}`, "", http.StatusForbidden, false},
+		{"/a2a", `{"method":"tasks/get","params":{"task_id":"` + task.TaskID + `"}}`, "", http.StatusOK, false},
+		{"/a2a", `{"method":"tasks/get","params":{"task_id":"` + task.TaskID + `"}}`, "Bearer test-worktree-key", http.StatusOK, true},
+		{"/agents", "", "", http.StatusOK, false},
+		{"/monitor/snapshot", "", "", http.StatusOK, false},
+	} {
+		method := http.MethodPost
+		if tc.body == "" {
+			method = http.MethodGet
+		}
+		req := httptest.NewRequest(method, tc.path, strings.NewReader(tc.body))
+		req.Header.Set("Authorization", tc.bearer)
+		resp := httptest.NewRecorder()
+		mux.ServeHTTP(resp, req)
+		body := resp.Body.String()
+		if resp.Code != tc.want || strings.Contains(body, "/private/task-checkout") != tc.showPath ||
+			(tc.want == http.StatusOK && !strings.Contains(body, "test-commit")) {
+			t.Errorf("%s status = %d, response = %s", tc.path, resp.Code, body)
+		}
+	}
+}

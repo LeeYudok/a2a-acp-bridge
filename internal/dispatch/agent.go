@@ -81,7 +81,7 @@ func (d *Dispatcher) callDelegateExtraACP(ctx context.Context, card agents.Card,
 		mode:        strArg(args, "mode", ""),
 		model:       strArg(args, "model", ""),
 	}
-	msg, err := d.startDelegation(turn.from, card.ID, turn.prompt, turn.sid)
+	msg, err := d.startDelegation(ctx, args, &turn.cwd, turn.from, card.ID, turn.prompt, turn.sid)
 	if err != nil {
 		return AgyDelegateResult{}, err
 	}
@@ -142,7 +142,7 @@ func (d *Dispatcher) callDelegateCommand(ctx context.Context, card agents.Card, 
 	from := d.caller(args)
 	prompt := strArg(args, "prompt", "")
 	cwd := strArg(args, "cwd", d.DefaultCwd)
-	msg, err := d.startDelegation(from, card.ID, prompt, "")
+	msg, err := d.startDelegation(ctx, args, &cwd, from, card.ID, prompt, "")
 	if err != nil {
 		return CommandDelegateResult{}, err
 	}
