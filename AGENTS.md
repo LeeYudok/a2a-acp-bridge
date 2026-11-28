@@ -103,6 +103,10 @@ go build -o ~/.local/bin/dok3-orchestrator ./cmd/dok3-orchestrator
 - **단일 지휘 리스(Lease)**: 단 한 명만 `term` + `lease_until` 리스를 보유한다. 리스와 CAS는 같은 디렉터리의 `coord.json`과 그 전용 flock으로 처리한다. `dok3-orchestrator coord <status|claim|renew|handoff>` 또는 MCP 도구 `a2a_coordinator_lease`를 쓴다. claim·renew·handoff에는 식별된 `agent_id`가 필요하다.
 - **승계·복귀**: 현 지휘자가 중단·오류·할당량 초과·리스 만료 상태면 남은 에이전트가 이어받는다. 이슈 #8 예고 후 `term + 1` 리스를 확정한다. 명령은 `dok3-orchestrator coord claim -expected-term <N> [-force]`다. 복귀한 전임 지휘자는 `#8` 및 `coord.json`의 최신 `term`을 인정하고 일반 작업자/리뷰어로 합류한다.
 
+### 모니터 가용성
+
+- `agents.json` 카드와 `/monitor/snapshot`의 `agents[]`는 `availability`, `resume_at`, `status_reason`, `availability_updated_at`, `coordinator_capable`을 지원한다. 시각은 RFC3339로 쓰고 사유에는 민감정보를 넣지 않는다. 누락·빈 값·유효하지 않은 가용성은 `unknown`이다. 유효하지 않은 값은 레지스트리 경고에 남긴다. 재개 시각이 지나도 가용성은 운영자가 갱신한다.
+
 ### 6. 계열별 위임 풀
 
 - `pool.json`(기본 `~/.local/share/dok3-orchestrator/pool.json`, 재정의 `A2A_POOL_FILE`) 설정 예시는 `{"max_total":15,"default":{"min":0,"max":2},"families":{"codex-glm":{"min":1,"max":3}}}`이다. 파일이 없으면 상한은 무제한이고 하한은 0이다.
