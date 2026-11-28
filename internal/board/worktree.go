@@ -3,6 +3,7 @@ package board
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 )
 
 // TaskWorktree records the checkout created for a single delegation.
@@ -33,4 +34,34 @@ func (b *Board) SetTaskWorktree(taskID string, workspace TaskWorktree) error {
 		}
 		return fmt.Errorf("task %q not found", taskID)
 	})
+}
+
+// TryLockWorktree excludes concurrent workers and checkpoints within a managed checkout.
+func (b *Board) TryLockWorktree(cwd string) (func(), error) {
+	noop := func() {}
+	root, err := b.WorktreeRoot()
+	if err != nil {
+		return noop, nil
+	}
+	root, err = filepath.EvalSymlinks(root)
+	if err != nil {
+		return noop, nil
+	}
+	path, err := filepath.EvalSymlinks(cwd)
+	if err != nil {
+		return noop, nil
+	}
+	path, err = filepath.Abs(path)
+	if err != nil {
+		return noop, nil
+	}
+	rel, err := filepath.Rel(root, path)
+	if err != nil {
+		return noop, nil
+	}
+	name, _, _ := strings.Cut(rel, string(filepath.Separator))
+	if !strings.HasPrefix(name, "task-") {
+		return noop, nil
+	}
+	return tryLockFile(filepath.Join(root, ".locks", name))
 }

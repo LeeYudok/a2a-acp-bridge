@@ -115,6 +115,11 @@ go build -o ~/.local/bin/dok3-orchestrator ./cmd/dok3-orchestrator
 
 - 위임에 `worktree_base`(CLI `-worktree`)를 주면 지정한 Git 리비전을 커밋으로 해석하고 보드 파일 옆 `worktrees/`에 전용 checkout을 만든다. 워커는 그 루트에서 시작한다. 태스크 상세에는 기준 커밋과 경로를, 공개 모니터에는 기준 커밋을 표시한다. 명명 세션을 이어갈 때는 이 옵션을 생략한다. 완료한 checkout은 변경 검토가 끝날 때까지 남는다.
 
+### 그룹 위임과 파일 체크포인트
+
+- `ask-group`은 하나의 기준 커밋을 고정하고 워커별로 전용 checkout을 만들어 병렬 위임한다. `group`에서 성공과 실패를 함께 조회한다.
+- `checkpoint`는 작업이 끝나고 쓰기가 멈춘 checkout의 Git 파일 상태를 로컬 ref로 저장한다. `restore`는 새 checkout에 파일을 복원한다. 실행 프로세스와 CLI 대화는 각 실행기의 세션 기능에서 관리한다.
+
 ### 6. 계열별 위임 풀
 
 - `pool.json`(기본 `~/.local/share/dok3-orchestrator/pool.json`, 재정의 `A2A_POOL_FILE`) 설정 예시는 `{"max_total":15,"default":{"min":0,"max":2},"families":{"codex-glm":{"min":1,"max":3}}}`이다. 파일이 없으면 상한은 무제한이고 하한은 0이다.

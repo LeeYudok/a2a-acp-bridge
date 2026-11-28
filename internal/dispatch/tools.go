@@ -41,7 +41,7 @@ func enumProp(values []string) map[string]any {
 
 // Tools 는 Dispatcher.CallTool 이 처리하는 도구의 스키마 목록이다
 func Tools() []ToolSchema {
-	return []ToolSchema{
+	return append([]ToolSchema{
 		poolTool(),
 		roleTool(),
 		{
@@ -165,5 +165,5 @@ func Tools() []ToolSchema {
 				"state":   enumProp(stateEnum),
 			}),
 		},
-	}
+	}, workflowTools()...)
 }

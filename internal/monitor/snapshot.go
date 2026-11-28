@@ -43,6 +43,7 @@ type Agent struct {
 // Task is the safe monitor view of a board task. Titles and message bodies are omitted because
 // delegated messages are copied into task titles by the bridge.
 type Task struct {
+	GroupID    string `json:"group_id,omitempty"`
 	BaseCommit string `json:"base_commit,omitempty"`
 	TaskID     string `json:"task_id"`
 	State      string `json:"state"`
@@ -131,6 +132,7 @@ func Build(raw board.Snapshot, cards []agents.Card, now time.Time, staleAfter ti
 		}
 		out.Tasks = append(out.Tasks, Task{
 			BaseCommit: baseCommit,
+			GroupID:    task.GroupID,
 			TaskID:     task.TaskID,
 			State:      task.State,
 			Creator:    task.Creator,
