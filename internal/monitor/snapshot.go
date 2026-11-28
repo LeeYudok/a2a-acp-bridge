@@ -19,6 +19,11 @@ const (
 
 // Agent is the monitor view of one registered agent.
 type Agent struct {
+	Role                  string `json:"role,omitempty"`
+	RoleUpdatedAt         string `json:"role_updated_at,omitempty"`
+	Family                string `json:"family,omitempty"`
+	Model                 string `json:"model,omitempty"`
+	Icon                  string `json:"icon,omitempty"`
 	Availability          string `json:"availability"`
 	ResumeAt              string `json:"resume_at,omitempty"`
 	StatusReason          string `json:"status_reason,omitempty"`
@@ -82,6 +87,10 @@ type Snapshot struct {
 func Capture(b *board.Board, now time.Time, staleAfter time.Duration) (Snapshot, error) {
 	cards := agents.Cards()
 	raw, pool, err := b.SnapshotWithPool(agents.Families(cards))
+	if err != nil {
+		return Snapshot{}, err
+	}
+	raw.Roles, err = b.AgentRoles()
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -163,9 +172,15 @@ func Build(raw board.Snapshot, cards []agents.Card, now time.Time, staleAfter ti
 	}
 
 	for _, card := range cards {
-		out.Agents = append(out.Agents, buildAgent(card, tasks, sessions, coordinator, now, staleAfter))
+		agent := buildAgent(card, tasks, sessions, coordinator, now, staleAfter)
+		role := raw.Roles[card.ID]
+		agent.Role, agent.RoleUpdatedAt = role.Role, role.UpdatedAt
+		out.Agents = append(out.Agents, agent)
 	}
 	sort.Slice(out.Agents, func(i, j int) bool {
+		if out.Agents[i].IsCoordinator != out.Agents[j].IsCoordinator {
+			return out.Agents[i].IsCoordinator
+		}
 		left, right := agentOrder(out.Agents[i].State), agentOrder(out.Agents[j].State)
 		if left != right {
 			return left < right
@@ -173,120 +188,6 @@ func Build(raw board.Snapshot, cards []agents.Card, now time.Time, staleAfter ti
 		return out.Agents[i].ID < out.Agents[j].ID
 	})
 	return out
-}
-
-func buildAgent(card agents.Card, tasks []board.Task, sessions []board.NamedSession, coordinator *board.CoordinatorLease, now time.Time, staleAfter time.Duration) Agent {
-	out := Agent{
-		ID:                    card.ID,
-		Name:                  card.Name,
-		Version:               card.Version,
-		Availability:          agents.NormalizeAvailability(card.Availability),
-		ResumeAt:              card.ResumeAt,
-		StatusReason:          card.StatusReason,
-		AvailabilityUpdatedAt: card.AvailabilityUpdatedAt,
-		CoordinatorCapable:    card.CoordinatorCapable,
-		State:                 "idle",
-		IsCoordinator:         coordinator != nil && coordinator.Leader == card.ID && board.CoordinatorStatus(coordinator, now) == "active",
-	}
-	var latest *board.Task
-	var current *board.Task
-	stateRank := 0
-	for i := range tasks {
-		task := &tasks[i]
-		if task.Assignee != card.ID {
-			continue
-		}
-		if latest == nil {
-			latest = task
-		}
-		state := NormalizeState(task.State)
-		age := now.Sub(secondsTime(task.UpdatedAt))
-		rank := 0
-		switch state {
-		case "working":
-			if age > staleAfter {
-				state = "stale"
-				rank = 3
-			} else {
-				rank = 4
-			}
-		case "failed":
-			if age <= staleAfter {
-				rank = 2
-			}
-		case "submitted", "input-required":
-			rank = 1
-		}
-		if rank > stateRank {
-			stateRank = rank
-			current = task
-		}
-	}
-	if latest != nil {
-		out.LastActivityAt = formatSeconds(latest.UpdatedAt)
-	}
-	if current != nil {
-		age := now.Sub(secondsTime(current.UpdatedAt))
-		out.State = NormalizeState(current.State)
-		if out.State == "working" && age > staleAfter {
-			out.State = "stale"
-		} else if out.State == "submitted" || out.State == "input-required" {
-			out.State = "waiting"
-		}
-		out.CurrentTaskID = current.TaskID
-		out.CurrentSession = sessionForTask(card.ID, current.SessionRef, sessions)
-	}
-	if out.CurrentSession == "" {
-		for i := range sessions {
-			if sessions[i].Agent == card.ID && !sessions[i].Closed {
-				out.CurrentSession = sessions[i].Name
-				break
-			}
-		}
-	}
-	if out.LastActivityAt == "" {
-		for i := range sessions {
-			if sessions[i].Agent != card.ID {
-				continue
-			}
-			out.LastActivityAt = formatSeconds(sessions[i].UpdatedAt)
-			break
-		}
-	}
-	if coordinator != nil && coordinator.Leader == card.ID {
-		out.LastCoordinatorAt = formatSeconds(coordinator.UpdatedAt)
-	}
-	return out
-}
-
-func sessionForTask(agentID, ref string, sessions []board.NamedSession) string {
-	if ref == "" {
-		return ""
-	}
-	for _, session := range sessions {
-		if session.Agent != agentID {
-			continue
-		}
-		if session.Name == ref || session.SessionID == ref {
-			return session.Name
-		}
-	}
-	return ""
-}
-
-func agentOrder(state string) int {
-	switch state {
-	case "working":
-		return 0
-	case "failed":
-		return 1
-	case "stale":
-		return 2
-	case "waiting":
-		return 3
-	default:
-		return 4
-	}
 }
 
 func formatSeconds(value float64) string {

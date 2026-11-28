@@ -147,3 +147,28 @@ func TestMonitorSnapshotCacheCoalescesPolling(t *testing.T) {
 		t.Fatalf("cache returned different snapshots within TTL:\nfirst=%s\nsecond=%s", firstRaw, secondRaw)
 	}
 }
+
+func TestAgentRoleHTTPRequiresOperatorForWrites(t *testing.T) {
+	t.Setenv("A2A_PRIVILEGED_WRITE_TOKEN", "test-role-key")
+	store := board.New(filepath.Join(t.TempDir(), "board.json"))
+	mux := NewMux(&dispatch.Dispatcher{Board: store, PoolActor: "user"})
+	const body = `{"jsonrpc":"2.0","id":1,"method":"a2a/role","params":{"action":"set","agent":"codex","role":"Review","from_agent":"user"}}`
+	for _, tc := range []struct {
+		bearer string
+		want   int
+	}{{"", http.StatusForbidden}, {"Bearer test-role-key", http.StatusOK}} {
+		req := httptest.NewRequest(http.MethodPost, "/a2a", strings.NewReader(body))
+		req.Header.Set("Authorization", tc.bearer)
+		resp := httptest.NewRecorder()
+		mux.ServeHTTP(resp, req)
+		if resp.Code != tc.want {
+			t.Fatalf("HTTP status = %v, want %v, response = %s", resp.Code, tc.want, resp.Body)
+		}
+	}
+	req := httptest.NewRequest(http.MethodGet, "/monitor/snapshot", nil)
+	resp := httptest.NewRecorder()
+	mux.ServeHTTP(resp, req)
+	if resp.Code != http.StatusOK || !strings.Contains(resp.Body.String(), `"role":"Review"`) {
+		t.Fatalf("snapshot status = %d, response = %s", resp.Code, resp.Body)
+	}
+}
