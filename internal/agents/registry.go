@@ -18,7 +18,7 @@ type RegistryWarning struct {
 }
 
 // ExtraAgentsPath 는 동적 N-에이전트 정의 파일 경로를 반환한다.
-// A2A_AGENTS_FILE 환경변수가 없으면 ~/.local/share/a2a-acp-bridge/agents.json 을 확인한다.
+// A2A_AGENTS_FILE 환경변수가 없으면 ~/.local/share/dok3-orchestrator/agents.json 을 확인한다.
 func ExtraAgentsPath() string {
 	if env := os.Getenv("A2A_AGENTS_FILE"); env != "" {
 		return env
@@ -27,7 +27,7 @@ func ExtraAgentsPath() string {
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(home, ".local", "share", "a2a-acp-bridge", "agents.json")
+	return filepath.Join(home, ".local", "share", "dok3-orchestrator", "agents.json")
 }
 
 // IsValidSlug 는 에이전트 ID가 ^[a-z0-9][a-z0-9-]{0,23}$ 소문자 slug 인지 검사한다.

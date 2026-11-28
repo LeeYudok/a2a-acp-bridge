@@ -9,9 +9,9 @@ import (
 	"io"
 	"strings"
 
-	"github.com/LeeYudok/a2a-acp-bridge/internal/agents"
-	"github.com/LeeYudok/a2a-acp-bridge/internal/dispatch"
-	"github.com/LeeYudok/a2a-acp-bridge/internal/jsonrpc"
+	"github.com/LeeYudok/dok3-orchestrator/internal/agents"
+	"github.com/LeeYudok/dok3-orchestrator/internal/dispatch"
+	"github.com/LeeYudok/dok3-orchestrator/internal/jsonrpc"
 )
 
 // Handle 은 MCP JSON-RPC 2.0 요청 하나를 처리하고 응답 맵을 반환한다. 알림이면 nil 이다.
@@ -25,7 +25,7 @@ func Handle(ctx context.Context, d *dispatch.Dispatcher, req jsonrpc.Request) ma
 		return result(req.ID, map[string]any{
 			"protocolVersion": "2024-11-05",
 			"capabilities":    map[string]any{"tools": map[string]any{}},
-			"serverInfo":      map[string]any{"name": "a2a-acp-bridge", "version": "2.0.0"},
+			"serverInfo":      map[string]any{"name": "dok3-orchestrator", "version": "2.0.0"},
 		})
 	case "ping":
 		return result(req.ID, map[string]any{})

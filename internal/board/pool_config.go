@@ -32,7 +32,7 @@ func poolPath() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("pool: 홈 디렉터리 확인 실패: %w", err)
 	}
-	return filepath.Join(home, ".local", "share", "a2a-acp-bridge", "pool.json"), nil
+	return filepath.Join(home, ".local", "share", "dok3-orchestrator", "pool.json"), nil
 }
 
 func loadPool(path string) (poolConfig, error) {
