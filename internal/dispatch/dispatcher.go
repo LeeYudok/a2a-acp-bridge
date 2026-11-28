@@ -99,6 +99,8 @@ func (d *Dispatcher) CallTool(ctx context.Context, name string, args map[string]
 		}
 		disc.Pool, err = d.Board.PoolStatus(agents.Families(disc.Agents))
 		return disc, err
+	case "a2a_agent_role":
+		return d.callAgentRole(ctx, args)
 	case "a2a_pool":
 		return d.CallPool(args, d.PoolActor)
 	case "a2a_coordinator_lease":

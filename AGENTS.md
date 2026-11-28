@@ -107,6 +107,10 @@ go build -o ~/.local/bin/dok3-orchestrator ./cmd/dok3-orchestrator
 
 - `agents.json` 카드와 `/monitor/snapshot`의 `agents[]`는 `availability`, `resume_at`, `status_reason`, `availability_updated_at`, `coordinator_capable`을 지원한다. 시각은 RFC3339로 쓰고 사유에는 민감정보를 넣지 않는다. 누락·빈 값·유효하지 않은 가용성은 `unknown`이다. 유효하지 않은 값은 레지스트리 경고에 남긴다. 재개 시각이 지나도 가용성은 운영자가 갱신한다.
 
+### 에이전트 역할
+
+- 역할은 `coord.json` 옆 `roles.json`에 저장한다. `role` CLI 또는 `a2a_agent_role`에서 조회하며, 현재 지휘자나 사용자가 한 줄 120자 이내 문구를 설정·삭제할 수 있다. 모니터는 활성 지휘자를 먼저 표시하고 가용한 역할·계열·모델·아이콘을 함께 반환한다.
+
 ### 6. 계열별 위임 풀
 
 - `pool.json`(기본 `~/.local/share/dok3-orchestrator/pool.json`, 재정의 `A2A_POOL_FILE`) 설정 예시는 `{"max_total":15,"default":{"min":0,"max":2},"families":{"codex-glm":{"min":1,"max":3}}}`이다. 파일이 없으면 상한은 무제한이고 하한은 0이다.
