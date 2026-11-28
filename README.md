@@ -137,6 +137,12 @@ The issue's initial rollout values are shown below. Add these fields to the corr
 | Claude | `limited` | `2026-11-23T02:00:00+09:00` | Claude API quota | |
 | AGY | `limited` | | Antigravity quota | |
 
+### Agent roles
+
+Use `role set <agent> "<label>"`, `role clear <agent>`, or `role list`. MCP exposes `a2a_agent_role` and HTTP exposes `a2a/role`. The active coordinator or operator can change a role. Labels are a single line of up to 120 characters and are stored in `roles.json` next to the coordinator lease.
+
+The monitor shows the active coordinator first. Agent rows include optional role and update time, plus any card `family`, `model` and `icon` metadata. Built-in cards use `model: "auto"` because the CLI selects the model at runtime.
+
 ## 1. Architecture & Protocols
 
 ```
@@ -163,7 +169,7 @@ The issue's initial rollout values are shown below. Add these fields to the corr
 
 ---
 
-## 2. MCP Tools (11 Tools)
+## 2. MCP Tools
 
 | Tool | Purpose | Required | Optional |
 | :--- | :--- | :--- | :--- |
@@ -172,8 +178,9 @@ The issue's initial rollout values are shown below. Add these fields to the corr
 | `a2a_coordinator_lease` | Manage coordinator lease (`status` \| `claim` \| `renew` \| `handoff`) | `action` | `agent_id`, `expected_term`, `ttl_seconds`, `force`, `reason`, `to_agent`, `active_agents` |
 | `a2a_delegate_to_agent` | Delegate to any registered agent (`pi`, `hermes`, `codex`, `claude`, `agy`, etc.) | `agent_id`, `prompt` | `session_name`, `session_id`, `thread_id`, `sandbox`, `permission_mode`, `mode`, `model`, `async`, `cwd`, `from_agent` |
 | `acp_delegate_to_agy` | Delegate directly to AGY (`agy acp`) | `prompt` | `session_name`, `session_id`, `mode`, `model`, `async`, `cwd`, `from_agent` |
-| `a2a_delegate_to_codex` | Delegate directly to Codex (`codex exec`) | `prompt` | `session_name`, `thread_id`, `sandbox`, `async`, `cwd`, `from_agent` |
+| `a2a_delegate_to_codex` | Delegate directly to Codex (`codex exec`) | `prompt` | `agent`, `session_name`, `thread_id`, `sandbox`, `async`, `cwd`, `from_agent` |
 | `a2a_delegate_to_claude` | Delegate directly to Claude Code (`claude -p`) | `prompt` | `session_name`, `session_id`, `permission_mode`, `async`, `cwd`, `from_agent` |
+| `a2a_agent_role` | List, set, or clear agent role labels | `action` | `agent`, `role` |
 | `acp_session_control` | Control live ACP sessions (`status` \| `cancel` \| `set_mode` \| `set_model` \| `close`) | `action` | `session`, `mode`, `model`, `cwd` |
 | `a2a_send_message` | Post a message to the shared board (`delegate` \| `review` \| `reply` \| `chat` \| `sync`) | `to_agent`, `content` | `from_agent`, `intent`, `task_id` |
 | `a2a_receive_messages` | Read inbox messages for an agent or `user` | `agent_id` | `unread_only`, `mark_read` |

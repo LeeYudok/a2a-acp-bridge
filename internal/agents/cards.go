@@ -18,6 +18,8 @@ type Executor struct {
 
 // Card 는 A2A 표준 에이전트 메타데이터다
 type Card struct {
+	Model                 string          `json:"model,omitempty"`
+	Icon                  string          `json:"icon,omitempty"`
 	Availability          string          `json:"availability"`
 	ResumeAt              string          `json:"resume_at,omitempty"`
 	StatusReason          string          `json:"status_reason,omitempty"`
@@ -71,6 +73,9 @@ func builtinCards() []Card {
 	return []Card{
 		{
 			ID:        "agy",
+			Family:    "agy",
+			Model:     "auto",
+			Icon:      "antigravity",
 			Name:      "Google Antigravity (AGY)",
 			Version:   "1.5.14",
 			Protocols: []string{"ACP-stdio-jsonrpc-2.0", "A2A-1.0", "MCP"},
@@ -94,6 +99,9 @@ func builtinCards() []Card {
 		},
 		{
 			ID:        "codex",
+			Family:    "codex",
+			Model:     "auto",
+			Icon:      "codex",
 			Name:      "OpenAI Codex CLI",
 			Version:   "0.170.0",
 			Protocols: []string{"Codex-JSONL-exec", "Codex-app-server", "A2A-1.0", "MCP"},
@@ -114,6 +122,9 @@ func builtinCards() []Card {
 		},
 		{
 			ID:        "claude",
+			Family:    "claude",
+			Model:     "auto",
+			Icon:      "claude",
 			Name:      "Claude Code",
 			Version:   "2.1.330",
 			Protocols: []string{"Claude-Code-print-json", "A2A-1.0", "MCP"},
