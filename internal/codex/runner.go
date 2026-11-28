@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/LeeYudok/dok3-orchestrator/internal/gate"
@@ -112,7 +113,20 @@ func runOnce(ctx context.Context, cwd, sandbox, promptText, threadID, agentID st
 	cmdName := command[0]
 	args := append([]string{}, command[1:]...)
 	if agentID != "" {
-		args = append(args, "-c", "mcp_servers.dok3-orchestrator.env.A2A_AGENT_ID="+agentID)
+		bridge, err := os.Executable()
+		if err != nil {
+			return "", nil, fmt.Errorf("resolve orchestrator executable: %w", err)
+		}
+		args = append(args,
+			"-c", "mcp_servers.dok3-orchestrator.command="+strconv.Quote(bridge),
+			"-c", "mcp_servers.dok3-orchestrator.args=['mcp']",
+			"-c", "mcp_servers.dok3-orchestrator.env.A2A_AGENT_ID="+strconv.Quote(agentID),
+		)
+		for _, key := range []string{"A2A_BRIDGE_STORE", "A2A_AGENTS_FILE", "A2A_POOL_FILE"} {
+			if value := os.Getenv(key); value != "" {
+				args = append(args, "-c", "mcp_servers.dok3-orchestrator.env."+key+"="+strconv.Quote(value))
+			}
+		}
 	}
 	if sandbox == "danger-full-access" {
 		args = append(args, "--dangerously-bypass-approvals-and-sandbox")
@@ -121,9 +135,9 @@ func runOnce(ctx context.Context, cwd, sandbox, promptText, threadID, agentID st
 	}
 	args = append(args, "exec")
 	if threadID != "" {
-		args = append(args, "resume", "--skip-git-repo-check", "--json", threadID, promptText)
+		args = append(args, "resume", "--skip-git-repo-check", "--json", "--", threadID, promptText)
 	} else {
-		args = append(args, "--skip-git-repo-check", "--json", promptText)
+		args = append(args, "--skip-git-repo-check", "--json", "--", promptText)
 	}
 	cmd := exec.CommandContext(ctx, cmdName, args...)
 	cmd.Dir = cwd
@@ -174,7 +188,7 @@ func childEnv(cwd string) []string {
 	for _, entry := range os.Environ() {
 		key, _, _ := strings.Cut(entry, "=")
 		switch key {
-		case "CODEX_SESSION_ID", "CODEX_THREAD_ID", "CODEX_TOOL_CALL_ID":
+		case "CODEX_SESSION_ID", "CODEX_THREAD_ID", "CODEX_TOOL_CALL_ID", "A2A_ALLOW_YOLO", "A2A_PRIVILEGED_WRITE_TOKEN":
 			continue
 		case "CODEX_HOME":
 			if targetHome != "" {
