@@ -9,24 +9,7 @@ import (
 
 	"github.com/LeeYudok/a2a-acp-bridge/internal/acp"
 	"github.com/LeeYudok/a2a-acp-bridge/internal/agents"
-	"github.com/LeeYudok/a2a-acp-bridge/internal/pi"
 )
-
-// PiDelegateResult 는 Pi 에이전트 위임 결과다.
-type PiDelegateResult struct {
-	Agent        string  `json:"agent"`
-	Protocol     string  `json:"protocol"`
-	SessionID    string  `json:"session_id"`
-	SessionName  string  `json:"session_name,omitempty"`
-	TaskID       string  `json:"task_id,omitempty"`
-	Sandbox      string  `json:"sandbox"`
-	Model        string  `json:"model,omitempty"`
-	Response     string  `json:"response"`
-	StopReason   string  `json:"stop_reason,omitempty"`
-	CostUSD      float64 `json:"cost_usd,omitempty"`
-	BoardWarning string  `json:"board_warning,omitempty"`
-	Async        bool    `json:"async,omitempty"`
-}
 
 // CommandDelegateResult 는 범용 CLI 명령 위임 결과다.
 type CommandDelegateResult struct {
@@ -37,8 +20,6 @@ type CommandDelegateResult struct {
 	BoardWarning string `json:"board_warning,omitempty"`
 	Async        bool   `json:"async,omitempty"`
 }
-
-const piProtocol = "Pi-print-json"
 
 func (d *Dispatcher) callDelegateAgent(ctx context.Context, args map[string]any) (any, error) {
 	agentID := strArg(args, "agent_id", "")
@@ -69,101 +50,6 @@ func (d *Dispatcher) callDelegateAgent(ctx context.Context, args map[string]any)
 	default:
 		return nil, fmt.Errorf("지원하지 않는 executor.type %q (에이전트: %s)", card.Executor.Type, agentID)
 	}
-}
-
-type piTurn struct {
-	agentID, from, cwd, sandbox, model, prompt, sid, sessionName, taskID string
-	command                                                              []string
-}
-
-func resolvePiSandbox(args map[string]any) string {
-	if s := strArg(args, "sandbox", ""); s != "" {
-		return s
-	}
-	pm := strArg(args, "permission_mode", "")
-	mode := strArg(args, "mode", "")
-	if pm == "acceptEdits" || mode == "accept-edits" || mode == "auto" {
-		return "workspace-write"
-	}
-	return pi.DefaultSandbox
-}
-
-func (d *Dispatcher) callDelegatePi(ctx context.Context, card agents.Card, args map[string]any) (PiDelegateResult, error) {
-	sessionName := strArg(args, "session_name", "")
-	sid, cwd := d.resolveAgentSession(card.ID, args, "session_id")
-	turn := piTurn{
-		agentID:     card.ID,
-		from:        d.caller(args),
-		cwd:         cwd,
-		sandbox:     resolvePiSandbox(args),
-		model:       strArg(args, "model", ""),
-		prompt:      strArg(args, "prompt", ""),
-		sid:         sid,
-		sessionName: sessionName,
-		command:     card.Executor.Command,
-	}
-	msg, err := d.startDelegation(turn.from, turn.agentID, turn.prompt, turn.sid)
-	if err != nil {
-		return PiDelegateResult{}, err
-	}
-	turn.taskID = msg.TaskID
-	if !boolArg(args, "async", false) {
-		return d.executePiTurn(ctx, turn)
-	}
-	d.asyncWG.Add(1)
-	go func() {
-		defer d.asyncWG.Done()
-		actx, cancel := d.asyncContext()
-		defer cancel()
-		_, _ = d.executePiTurn(actx, turn)
-	}()
-	return PiDelegateResult{
-		Agent:       turn.agentID,
-		Protocol:    piProtocol,
-		SessionID:   turn.sid,
-		SessionName: turn.sessionName,
-		TaskID:      turn.taskID,
-		Sandbox:     turn.sandbox,
-		Model:       turn.model,
-		Async:       true,
-	}, nil
-}
-
-func (d *Dispatcher) executePiTurn(ctx context.Context, t piTurn) (PiDelegateResult, error) {
-	stopHeartbeat := d.keepDelegationAlive(ctx, t.taskID)
-	defer stopHeartbeat()
-	res, err := pi.Run(ctx, pi.Options{
-		Command:   t.command,
-		Cwd:       t.cwd,
-		Prompt:    t.prompt,
-		SessionID: t.sid,
-		Sandbox:   t.sandbox,
-		Model:     t.model,
-	})
-	if err != nil {
-		_, _ = d.Board.UpsertTask(t.from, t.agentID, t.prompt, "failed", t.taskID, t.sid)
-		return PiDelegateResult{}, err
-	}
-	if t.sessionName != "" && res.SessionID != "" {
-		_, _ = d.Board.UpsertSession(t.sessionName, t.agentID, res.SessionID, t.cwd, t.sandbox, res.Model)
-	}
-	warning := ""
-	if _, err := d.Board.CompleteDelegation(t.agentID, t.from, res.Response, t.taskID, res.SessionID); err != nil {
-		warning = err.Error()
-	}
-	return PiDelegateResult{
-		Agent:        t.agentID,
-		Protocol:     piProtocol,
-		SessionID:    res.SessionID,
-		SessionName:  t.sessionName,
-		TaskID:       t.taskID,
-		Sandbox:      t.sandbox,
-		Model:        res.Model,
-		Response:     res.Response,
-		StopReason:   res.StopReason,
-		CostUSD:      res.CostUSD,
-		BoardWarning: warning,
-	}, nil
 }
 
 func (d *Dispatcher) getExtraPool(card agents.Card) *acp.SessionPool {
