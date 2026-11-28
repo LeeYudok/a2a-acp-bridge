@@ -1,0 +1,145 @@
+[English](README.md) | [한국어](README.ko.md) | [中文](README.zh.md) | **日本語**
+
+# dok3-orchestrator
+
+`dok3-orchestrator` は、複数の AI コーディングエージェント（`agy`、`codex`、`claude`、`hermes`、`pi`、および `agents.json` に登録した動的 CLI）が互いにタスクを委任し、共有ボードを通じて連携するための **単一バイナリ Go オーケストレーター＆MCP/A2A/ACP ブリッジ** です。
+
+- **組み込みエグゼキューター**: `agy`（ACP 常駐セッションプール）、`codex`（`codex exec --json`）、`claude`（`claude -p --output-format json`）
+- **動的エグゼキューター（`agents.json`）**: `pi`（`pi -p --mode json --session-id` マルチターン・セッション再開）、`hermes`（`hermes acp --accept-hooks` ACP 常駐セッション）、汎用 `command` CLI
+- **インターフェース**: MCP stdio サーバー（`dok3-orchestrator mcp`）、A2A HTTP サーバー（`serve-a2a`）、CLI（`ask-agent`、`ask-agy`、`ask-codex`、`ask-claude`、`coord`、`pool`、`cards`）
+- **外部依存ゼロ**: Go 1.22+ 標準ライブラリのみでビルド可能（Node.js / Python / 外部 Go パッケージ不要）。単一バイナリをコピーするだけで閉域網 Linux や SSH 先でも即座に動作します。
+
+```sh
+# 1. ビルドとインストール
+go build -o ~/.local/bin/dok3-orchestrator ./cmd/dok3-orchestrator
+
+# 2. AGY、Codex、Claude Code に MCP サーバーを登録
+agy mcp add --env A2A_AGENT_ID=agy dok3-orchestrator -- ~/.local/bin/dok3-orchestrator mcp
+codex mcp add --env A2A_AGENT_ID=codex dok3-orchestrator -- ~/.local/bin/dok3-orchestrator mcp
+claude mcp add dok3-orchestrator -e A2A_AGENT_ID=claude -- ~/.local/bin/dok3-orchestrator mcp
+
+# 3. ask-agent で Pi にマルチターン開発を委任
+dok3-orchestrator ask-agent --agent pi -s feat-x --sandbox workspace-write --from codex "認証ミドルウェアの単体テストを追加して"
+dok3-orchestrator ask-agent --agent pi -s feat-x --sandbox workspace-write --from codex "追加したテストを実行してパスすることを確認して"
+
+# 4. 名前付きセッション (-s) で AGY や Claude Code に委任
+dok3-orchestrator ask-agy -s backend -mode auto "ミドルウェアのエラー処理構造を確認して"
+dok3-orchestrator ask-claude -s review "直近コミットでエラーラップ漏れがないか確認して"
+```
+
+---
+
+## 0. エージェント向けクイックスタートガイド
+
+どの AI エージェント（Codex、Claude Code、AGY、Hermes など）でも、`dok3-orchestrator` MCP を使って以下の **4 ステップループ** で他のエージェントを指揮できます。
+
+### ステップ 1: 利用可能なエージェントとリースの確認（`a2a_discover_agents`）
+```json
+{}
+```
+- `agents[]` から `executable: true` のエージェントと `executor.type`（`acp` | `codex` | `claude` | `pi` | `command`）を確認します。
+- `coordinator_lease` で現在の指揮者リースの有無を確認します。
+
+### ステップ 2: 指揮者リースの取得（`a2a_coordinator_lease`）
+複数エージェントが同時に作業を上書きしないよう、まず単一の指揮者リースを取得します（`vacant` の場合は `expected_term: 0`）。
+```json
+{"action": "claim", "agent_id": "codex", "expected_term": 0}
+```
+
+### ステップ 3: タスクの委任（`a2a_delegate_to_agent`）
+共通ツール `a2a_delegate_to_agent` で任意の登録済みエージェントに委任します。並列作業では必ずエージェントごとに `cwd`（git worktree）を分離してください。
+
+- **Pi に開発を委任（書き込み許可 + `session_name` マルチターン）**:
+  ```json
+  {
+    "agent_id": "pi",
+    "from_agent": "codex",
+    "session_name": "feat-auth",
+    "sandbox": "workspace-write",
+    "cwd": "/path/to/worktree",
+    "prompt": "実装範囲、対象ファイル、パスすべきテストコマンド..."
+  }
+  ```
+- **Pi に読み取り専用コードレビューを委任（デフォルトは `read-only`）**:
+  ```json
+  {
+    "agent_id": "pi",
+    "from_agent": "codex",
+    "session_name": "review-auth",
+    "sandbox": "read-only",
+    "cwd": "/path/to/worktree",
+    "prompt": "変更ファイルの例外処理漏れとテストカバレッジを確認して"
+  }
+  ```
+- **マルチターン継続と非同期実行**:
+  - 同じ `session_name` で再度呼び出すと、前回の `session_id` を自動的に引き継ぎます。
+  - 長時間タスクは `"async": true` を指定して即座に `task_id` を受け取り、ステップ 4 で結果を回収します。
+
+### ステップ 4: 結果の回収（`a2a_task_status`・`a2a_receive_messages`）
+- `a2a_task_status({"task_id": "task-..."})`: `completed` / `failed` 状態を確認します。
+- `a2a_receive_messages({"agent_id": "codex"})`: 自分の受信箱に届いた `reply` メッセージを読み取ります。
+
+### エグゼキューター別機能比較
+
+| `executor.type` | 対象例 | マルチターン・再開 | 読み取り専用サンドボックス | 異常終了時の復旧 |
+| :--- | :--- | :--- | :--- | :--- |
+| `acp` | `agy`, `hermes` | 常駐プール + `session/resume` | `mode: "plan"` | 停止ワーカーを自動で 1 回再起動 |
+| `pi` | `pi` | `--session-id`（事前割り当て） | `read-only`（`--tools read,grep,find,ls`） | クラッシュ時に同一 `session_id` で 1 回自動再開（`recovered: true`） |
+| `codex` | `codex` | `exec resume <thread_id>` | `sandbox: "read-only"` | 同じ `session_name` で再呼び出し |
+| `claude` | `claude` | `--resume <session_id>` | `permission_mode: "plan"` | 同じ `session_name` で再呼び出し |
+| `command` | 汎用 CLI | ワンショット | コマンド自体に依存 | 再呼び出し |
+
+### `agents.json` 動的登録例（`~/.local/share/dok3-orchestrator/agents.json`）
+```json
+[
+  {
+    "id": "pi",
+    "family": "pi",
+    "name": "Pi Coding Agent",
+    "version": "1.7.0",
+    "protocols": ["Pi-print-json", "A2A-1.0"],
+    "endpoint": "pi -p --mode json",
+    "capabilities": {"code_generation": true, "code_review": true, "async_queue": true, "multi_turn": true, "session_resume": true},
+    "executor": {"type": "pi", "command": ["pi"]}
+  },
+  {
+    "id": "hermes",
+    "family": "hermes",
+    "name": "Hermes Agent",
+    "version": "0.23.5",
+    "protocols": ["ACP-stdio-jsonrpc-2.0", "A2A-1.0", "MCP"],
+    "endpoint": "hermes acp --accept-hooks",
+    "capabilities": {"streaming": true, "session_resume": true, "session_pool": true, "multi_turn": true},
+    "executor": {"type": "acp", "command": ["hermes", "acp", "--accept-hooks"]}
+  }
+]
+```
+
+---
+
+## 1. MCP ツール一覧（11 ツール）
+
+| ツール名 | 用途 | 必須引数 | 任意引数 |
+| :--- | :--- | :--- | :--- |
+| `a2a_discover_agents` | エージェントカード（`executable`、`executor`）、名前付きセッション、直近タスク、警告を確認 | — | — |
+| `a2a_pool` | 系列別の同時実行上限・下限の照会および設定（`status` \| `set`） | `action` | `family`, `min`, `max`, `max_total` |
+| `a2a_coordinator_lease` | 指揮者リースの管理（`status` \| `claim` \| `renew` \| `handoff`） | `action` | `agent_id`, `expected_term`, `ttl_seconds`, `force`, `reason`, `to_agent`, `active_agents` |
+| `a2a_delegate_to_agent` | 登録済みエージェント（`pi`、`hermes`、`codex`、`claude`、`agy` など）へ `executor` 経由で委任 | `agent_id`, `prompt` | `session_name`, `session_id`, `thread_id`, `sandbox`, `permission_mode`, `mode`, `model`, `async`, `cwd`, `from_agent` |
+| `acp_delegate_to_agy` | AGY（`agy acp`）へ直接委任 | `prompt` | `session_name`, `session_id`, `mode`, `model`, `async`, `cwd`, `from_agent` |
+| `a2a_delegate_to_codex` | Codex（`codex exec`）へ直接委任 | `prompt` | `session_name`, `thread_id`, `sandbox`, `async`, `cwd`, `from_agent` |
+| `a2a_delegate_to_claude` | Claude Code（`claude -p`）へ直接委任 | `prompt` | `session_name`, `session_id`, `permission_mode`, `async`, `cwd`, `from_agent` |
+| `acp_session_control` | 稼働中の ACP セッション制御（`status` \| `cancel` \| `set_mode` \| `set_model` \| `close`） | `action` | `session`, `mode`, `model`, `cwd` |
+| `a2a_send_message` | 共有ボードへメッセージ送信（`delegate` \| `review` \| `reply` \| `chat` \| `sync`） | `to_agent`, `content` | `from_agent`, `intent`, `task_id` |
+| `a2a_receive_messages` | エージェントまたは `user` 宛てのメッセージを受信 | `agent_id` | `unread_only`, `mark_read` |
+| `a2a_task_status` | タスク状態・履歴の照会または状態更新 | — | `task_id`, `state` |
+
+---
+
+## 2. ビルドとテスト
+
+```sh
+gofmt -l .
+go vet ./...
+go test -race ./...
+go build -o ~/.local/bin/dok3-orchestrator ./cmd/dok3-orchestrator
+```

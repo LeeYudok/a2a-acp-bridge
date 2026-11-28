@@ -1,0 +1,145 @@
+[English](README.md) | [한국어](README.ko.md) | **中文** | [日本語](README.ja.md)
+
+# dok3-orchestrator
+
+`dok3-orchestrator` 是一个**单二进制 Go 编排器与 MCP/A2A/ACP 桥接器**，让多种 AI 编程智能体（`agy`、`codex`、`claude`、`hermes`、`pi` 以及在 `agents.json` 中注册的动态 CLI）能够互相委派任务并通过共享看板协作。
+
+- **内置执行器**：`agy`（ACP 常驻会话池）、`codex`（`codex exec --json`）、`claude`（`claude -p --output-format json`）
+- **动态执行器（`agents.json`）**：`pi`（`pi -p --mode json --session-id` 多轮对话与会话恢复）、`hermes`（`hermes acp --accept-hooks` ACP 常驻会话）、通用 `command` CLI
+- **接口**：MCP stdio 服务器（`dok3-orchestrator mcp`）、A2A HTTP 服务器（`serve-a2a`）、CLI（`ask-agent`、`ask-agy`、`ask-codex`、`ask-claude`、`coord`、`pool`、`cards`）
+- **零外部依赖**：仅使用 Go 1.22+ 标准库（无需 Node.js、Python 或第三方 Go 包）。只需复制单个二进制文件即可在离线 Linux 或 SSH 环境中直接运行。
+
+```sh
+# 1. 构建并安装
+go build -o ~/.local/bin/dok3-orchestrator ./cmd/dok3-orchestrator
+
+# 2. 在 AGY、Codex、Claude Code 中注册 MCP 服务器
+agy mcp add --env A2A_AGENT_ID=agy dok3-orchestrator -- ~/.local/bin/dok3-orchestrator mcp
+codex mcp add --env A2A_AGENT_ID=codex dok3-orchestrator -- ~/.local/bin/dok3-orchestrator mcp
+claude mcp add dok3-orchestrator -e A2A_AGENT_ID=claude -- ~/.local/bin/dok3-orchestrator mcp
+
+# 3. 通过 ask-agent 向 Pi 委派多轮开发任务
+dok3-orchestrator ask-agent --agent pi -s feat-x --sandbox workspace-write --from codex "为认证中间件添加单元测试"
+dok3-orchestrator ask-agent --agent pi -s feat-x --sandbox workspace-write --from codex "运行新增测试并确认通过"
+
+# 4. 使用命名会话（-s）向 AGY 或 Claude Code 委派任务
+dok3-orchestrator ask-agy -s backend -mode auto "检查中间件的错误处理结构"
+dok3-orchestrator ask-claude -s review "检查最近提交是否遗漏错误包装"
+```
+
+---
+
+## 0. 智能体快速上手指南
+
+任何 AI 智能体（Codex、Claude Code、AGY、Hermes 等）都可以通过 `dok3-orchestrator` MCP 按以下 **4 步循环** 编排其他智能体：
+
+### 第 1 步：发现可用智能体与租约（`a2a_discover_agents`）
+```json
+{}
+```
+- 在 `agents[]` 中查看 `executable: true` 的智能体及 `executor.type`（`acp` | `codex` | `claude` | `pi` | `command`）。
+- 查看 `coordinator_lease`，确认当前是否已有协调者持有租约。
+
+### 第 2 步：抢占协调者租约（`a2a_coordinator_lease`）
+先获取唯一的协调者租约，防止多个智能体互相覆盖工作（`vacant` 时传 `expected_term: 0`）。
+```json
+{"action": "claim", "agent_id": "codex", "expected_term": 0}
+```
+
+### 第 3 步：委派任务（`a2a_delegate_to_agent`）
+使用统一工具 `a2a_delegate_to_agent` 向任意已注册智能体委派任务。并行任务请务必为每个工作目录分配独立的 `cwd`（git worktree）。
+
+- **向 Pi 委派开发任务（允许写入 + `session_name` 多轮对话）**：
+  ```json
+  {
+    "agent_id": "pi",
+    "from_agent": "codex",
+    "session_name": "feat-auth",
+    "sandbox": "workspace-write",
+    "cwd": "/path/to/worktree",
+    "prompt": "实现范围、目标文件以及需要通过的测试命令..."
+  }
+  ```
+- **向 Pi 委派只读代码审查（默认为 `read-only`）**：
+  ```json
+  {
+    "agent_id": "pi",
+    "from_agent": "codex",
+    "session_name": "review-auth",
+    "sandbox": "read-only",
+    "cwd": "/path/to/worktree",
+    "prompt": "检查变更文件中的边界条件遗漏与测试覆盖率"
+  }
+  ```
+- **多轮续接与异步执行**：
+  - 使用相同的 `session_name` 再次调用时，会自动沿用之前的 `session_id`。
+  - 耗时较长的任务可传 `"async": true` 立即获取 `task_id`，随后在第 4 步回收结果。
+
+### 第 4 步：回收结果（`a2a_task_status` 与 `a2a_receive_messages`）
+- `a2a_task_status({"task_id": "task-..."})`：检查 `completed` / `failed` 状态。
+- `a2a_receive_messages({"agent_id": "codex"})`：读取发回自己收件箱的 `reply` 消息。
+
+### 执行器能力对比
+
+| `executor.type` | 示例 | 多轮对话与恢复 | 只读沙箱 | 异常退出恢复 |
+| :--- | :--- | :--- | :--- | :--- |
+| `acp` | `agy`, `hermes` | 常驻池 + `session/resume` | `mode: "plan"` | 自动重启崩溃的 worker 一次 |
+| `pi` | `pi` | `--session-id`（预分配） | `read-only`（`--tools read,grep,find,ls`） | 崩溃时使用同一 `session_id` 自动恢复一次（`recovered: true`） |
+| `codex` | `codex` | `exec resume <thread_id>` | `sandbox: "read-only"` | 使用同一 `session_name` 重新调用 |
+| `claude` | `claude` | `--resume <session_id>` | `permission_mode: "plan"` | 使用同一 `session_name` 重新调用 |
+| `command` | 通用 CLI | 单次执行 | 取决于命令本身 | 重新调用 |
+
+### `agents.json` 动态注册示例（`~/.local/share/dok3-orchestrator/agents.json`）
+```json
+[
+  {
+    "id": "pi",
+    "family": "pi",
+    "name": "Pi Coding Agent",
+    "version": "1.7.0",
+    "protocols": ["Pi-print-json", "A2A-1.0"],
+    "endpoint": "pi -p --mode json",
+    "capabilities": {"code_generation": true, "code_review": true, "async_queue": true, "multi_turn": true, "session_resume": true},
+    "executor": {"type": "pi", "command": ["pi"]}
+  },
+  {
+    "id": "hermes",
+    "family": "hermes",
+    "name": "Hermes Agent",
+    "version": "0.23.5",
+    "protocols": ["ACP-stdio-jsonrpc-2.0", "A2A-1.0", "MCP"],
+    "endpoint": "hermes acp --accept-hooks",
+    "capabilities": {"streaming": true, "session_resume": true, "session_pool": true, "multi_turn": true},
+    "executor": {"type": "acp", "command": ["hermes", "acp", "--accept-hooks"]}
+  }
+]
+```
+
+---
+
+## 1. MCP 工具列表（11 个工具）
+
+| 工具名称 | 用途 | 必填参数 | 可选参数 |
+| :--- | :--- | :--- | :--- |
+| `a2a_discover_agents` | 查看智能体卡片（`executable`、`executor`）、命名会话、最近任务与警告 | — | — |
+| `a2a_pool` | 查询或设置按系列划分的并发上下限（`status` \| `set`） | `action` | `family`, `min`, `max`, `max_total` |
+| `a2a_coordinator_lease` | 管理协调者租约（`status` \| `claim` \| `renew` \| `handoff`） | `action` | `agent_id`, `expected_term`, `ttl_seconds`, `force`, `reason`, `to_agent`, `active_agents` |
+| `a2a_delegate_to_agent` | 通过 `executor` 向任意已注册智能体（`pi`、`hermes`、`codex`、`claude`、`agy` 等）委派任务 | `agent_id`, `prompt` | `session_name`, `session_id`, `thread_id`, `sandbox`, `permission_mode`, `mode`, `model`, `async`, `cwd`, `from_agent` |
+| `acp_delegate_to_agy` | 直接向 AGY（`agy acp`）委派任务 | `prompt` | `session_name`, `session_id`, `mode`, `model`, `async`, `cwd`, `from_agent` |
+| `a2a_delegate_to_codex` | 直接向 Codex（`codex exec`）委派任务 | `prompt` | `session_name`, `thread_id`, `sandbox`, `async`, `cwd`, `from_agent` |
+| `a2a_delegate_to_claude` | 直接向 Claude Code（`claude -p`）委派任务 | `prompt` | `session_name`, `session_id`, `permission_mode`, `async`, `cwd`, `from_agent` |
+| `acp_session_control` | 控制运行中的 ACP 会话（`status` \| `cancel` \| `set_mode` \| `set_model` \| `close`） | `action` | `session`, `mode`, `model`, `cwd` |
+| `a2a_send_message` | 向共享看板发送消息（`delegate` \| `review` \| `reply` \| `chat` \| `sync`） | `to_agent`, `content` | `from_agent`, `intent`, `task_id` |
+| `a2a_receive_messages` | 读取智能体或 `user` 收件箱中的消息 | `agent_id` | `unread_only`, `mark_read` |
+| `a2a_task_status` | 查询任务状态/历史或更新状态 | — | `task_id`, `state` |
+
+---
+
+## 2. 构建与测试
+
+```sh
+gofmt -l .
+go vet ./...
+go test -race ./...
+go build -o ~/.local/bin/dok3-orchestrator ./cmd/dok3-orchestrator
+```
