@@ -19,15 +19,20 @@ const (
 
 // Agent is the monitor view of one registered agent.
 type Agent struct {
-	ID                string `json:"id"`
-	Name              string `json:"name"`
-	Version           string `json:"version,omitempty"`
-	State             string `json:"state"`
-	CurrentTaskID     string `json:"current_task_id,omitempty"`
-	CurrentSession    string `json:"current_session,omitempty"`
-	LastActivityAt    string `json:"last_activity_at,omitempty"`
-	LastCoordinatorAt string `json:"last_coordinator_at,omitempty"`
-	IsCoordinator     bool   `json:"is_coordinator"`
+	Availability          string `json:"availability"`
+	ResumeAt              string `json:"resume_at,omitempty"`
+	StatusReason          string `json:"status_reason,omitempty"`
+	AvailabilityUpdatedAt string `json:"availability_updated_at,omitempty"`
+	CoordinatorCapable    bool   `json:"coordinator_capable"`
+	ID                    string `json:"id"`
+	Name                  string `json:"name"`
+	Version               string `json:"version,omitempty"`
+	State                 string `json:"state"`
+	CurrentTaskID         string `json:"current_task_id,omitempty"`
+	CurrentSession        string `json:"current_session,omitempty"`
+	LastActivityAt        string `json:"last_activity_at,omitempty"`
+	LastCoordinatorAt     string `json:"last_coordinator_at,omitempty"`
+	IsCoordinator         bool   `json:"is_coordinator"`
 }
 
 // Task is the safe monitor view of a board task. Titles and message bodies are omitted because
@@ -172,11 +177,16 @@ func Build(raw board.Snapshot, cards []agents.Card, now time.Time, staleAfter ti
 
 func buildAgent(card agents.Card, tasks []board.Task, sessions []board.NamedSession, coordinator *board.CoordinatorLease, now time.Time, staleAfter time.Duration) Agent {
 	out := Agent{
-		ID:            card.ID,
-		Name:          card.Name,
-		Version:       card.Version,
-		State:         "idle",
-		IsCoordinator: coordinator != nil && coordinator.Leader == card.ID && board.CoordinatorStatus(coordinator, now) == "active",
+		ID:                    card.ID,
+		Name:                  card.Name,
+		Version:               card.Version,
+		Availability:          agents.NormalizeAvailability(card.Availability),
+		ResumeAt:              card.ResumeAt,
+		StatusReason:          card.StatusReason,
+		AvailabilityUpdatedAt: card.AvailabilityUpdatedAt,
+		CoordinatorCapable:    card.CoordinatorCapable,
+		State:                 "idle",
+		IsCoordinator:         coordinator != nil && coordinator.Leader == card.ID && board.CoordinatorStatus(coordinator, now) == "active",
 	}
 	var latest *board.Task
 	var current *board.Task
