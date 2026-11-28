@@ -66,6 +66,7 @@ func runAgySessionsCmd(ctx context.Context, pool *acp.SessionPool, cwd string, a
 
 func runAskCodexCmd(ctx context.Context, d *dispatch.Dispatcher, cwd string, rest []string) error {
 	fs := flag.NewFlagSet("ask-codex", flag.ContinueOnError)
+	agent := fs.String("agent", "", "등록된 Codex 에이전트 ID")
 	tid := fs.String("thread-id", "", "이어갈 Codex 스레드 ID")
 	sname := fs.String("s", "", "acpx 스타일의 명명 세션")
 	sandbox := fs.String("sandbox", "", "샌드박스 모드 (새 실행 기본: workspace-write)")
@@ -86,6 +87,7 @@ func runAskCodexCmd(ctx context.Context, d *dispatch.Dispatcher, cwd string, res
 	defer cancel()
 	d.AsyncTimeout = *timeout
 	res, err := d.CallTool(cmdCtx, "a2a_delegate_to_codex", map[string]any{
+		"agent":        *agent,
 		"prompt":       fs.Arg(0),
 		"thread_id":    *tid,
 		"session_name": *sname,

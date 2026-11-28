@@ -117,6 +117,12 @@ Use `a2a_delegate_to_agent` for any registered agent. Isolate parallel tasks by 
 
 ---
 
+### Codex worker routing
+
+Set `agent` on `a2a_delegate_to_codex` or pass `ask-codex -agent ID` to run a registered Codex wrapper, for example a card with `"command": ["codex-wrapper", "-c", "model=example"]`. Codex executor commands are supported as well. The worker ID is passed to the `dok3-orchestrator` MCP server and used for board tasks and heartbeats.
+
+`sandbox: "danger-full-access"` requires `A2A_ALLOW_YOLO=1` and the active coordinator or operator. MCP uses the host-configured `A2A_AGENT_ID`. HTTP operators authenticate with a bearer token configured through `A2A_PRIVILEGED_WRITE_TOKEN`.
+
 ## 1. Architecture & Protocols
 
 ```
