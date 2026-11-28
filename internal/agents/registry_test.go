@@ -97,3 +97,33 @@ func TestDynamicAgentsFileLoadsCustomSlugs(t *testing.T) {
 		t.Fatalf("builtin agy should be executable: %+v ok=%v", agyCard, ok)
 	}
 }
+
+func TestRegistryAvailability(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agents.json")
+	t.Setenv("A2A_AGENTS_FILE", path)
+	data := []byte(`[
+		{"id":"limited","availability":"limited","coordinator_capable":true},
+		{"id":"legacy"},
+		{"id":"empty","availability":""},
+		{"id":"invalid","availability":"typo"},
+ {"id":"bad-type","availability":false}
+	]`)
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	cards, warnings := CardsWithWarnings()
+	if len(warnings) != 2 || warnings[0].Message != "agent invalid: invalid availability" ||
+		warnings[1].Message != "agent bad-type: invalid availability" {
+		t.Fatalf("warnings = %+v", warnings)
+	}
+	for _, card := range cards {
+		want := "unknown"
+		if card.ID == "limited" {
+			want = "limited"
+		}
+		if card.Availability != want || card.CoordinatorCapable != (card.ID == "limited") {
+			t.Errorf("card %s: availability = %q, coordinator_capable = %t", card.ID, card.Availability, card.CoordinatorCapable)
+		}
+	}
+}
