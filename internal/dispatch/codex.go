@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/LeeYudok/dok3-orchestrator/internal/board"
@@ -125,14 +126,13 @@ func codexCommand(cards []agents.Card, target string) ([]string, error) {
 		if card.ID != target {
 			continue
 		}
-		if len(card.Command) > 0 {
-			return card.Command, nil
-		}
-		if target != "codex" && card.Executor != nil {
+		if card.Executor != nil {
 			if card.Executor.Type != "codex" {
 				break
 			}
-			return card.Executor.Command, nil
+			if target != "codex" || !slices.Equal(card.Executor.Command, []string{"codex"}) || len(card.Command) > 0 {
+				return card.Executor.Command, nil
+			}
 		}
 		return nil, nil
 	}

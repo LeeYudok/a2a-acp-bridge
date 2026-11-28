@@ -70,6 +70,17 @@ func callTool(ctx context.Context, d *dispatch.Dispatcher, reqID any, params map
 	if args == nil {
 		args = map[string]any{}
 	}
+	if name == "a2a_coordinator_lease" {
+		action, _ := args["action"].(string)
+		if action != "" && action != "status" {
+			actor := d.PrivilegedActor(ctx)
+			requested, _ := args["agent_id"].(string)
+			if actor == "" || actor == "user" || (requested != "" && actor != requested) {
+				return result(reqID, textContent("Error: coordinator changes require the host-configured A2A_AGENT_ID", true))
+			}
+			args["agent_id"] = actor
+		}
+	}
 	res, err := d.CallTool(ctx, name, args)
 	if err != nil {
 		return result(reqID, textContent("Error: "+err.Error(), true))

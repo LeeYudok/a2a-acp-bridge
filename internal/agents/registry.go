@@ -75,6 +75,9 @@ func CardsWithWarnings() ([]Card, []RegistryWarning) {
 	}
 	for i := range base {
 		base[i].Availability = NormalizeAvailability(base[i].Availability)
+		if len(base[i].Command) > 0 && (base[i].Executor == nil || base[i].Executor.Type == "codex") {
+			base[i].Executor = &Executor{Type: "codex", Command: base[i].Command}
+		}
 		base[i].Executable = base[i].Executor != nil && len(base[i].Executor.Command) > 0
 	}
 	return base, warnings

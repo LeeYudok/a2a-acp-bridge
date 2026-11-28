@@ -12,7 +12,7 @@ func TestCodexNamedSessionReusesAndStoresSandbox(t *testing.T) {
 	script := filepath.Join(t.TempDir(), "fake-codex")
 	body := "#!/bin/sh\n" +
 		`printf '%s\n' '{"type":"thread.started","thread_id":"th-sandbox"}'` + "\n" +
-		`printf '{"type":"item.completed","item":{"type":"agent_message","text":"%s"}}\n' "$*"` + "\n"
+		`printf '{"type":"item.completed","item":{"type":"agent_message","text":"%s"}}\n' "$(printf '%s' "$*" | sed 's/"/\\\"/g')"` + "\n"
 	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
 		t.Fatal(err)
 	}
