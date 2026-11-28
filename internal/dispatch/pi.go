@@ -110,6 +110,11 @@ func (d *Dispatcher) callDelegatePi(ctx context.Context, card agents.Card, args 
 func (d *Dispatcher) executePiTurn(ctx context.Context, t piTurn) (PiDelegateResult, error) {
 	stopHeartbeat := d.keepDelegationAlive(ctx, t.taskID)
 	defer stopHeartbeat()
+	release, err := d.guardCheckout(t.cwd, t.from, t.agentID, t.prompt, t.taskID, t.sid)
+	if err != nil {
+		return PiDelegateResult{}, err
+	}
+	defer release()
 	opts := pi.Options{
 		Command:   t.command,
 		Cwd:       t.cwd,

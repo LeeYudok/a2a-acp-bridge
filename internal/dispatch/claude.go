@@ -73,6 +73,11 @@ func (d *Dispatcher) callDelegateClaude(ctx context.Context, args map[string]any
 func (d *Dispatcher) executeClaudeTurn(ctx context.Context, t claudeTurn) (ClaudeDelegateResult, error) {
 	stopHeartbeat := d.keepDelegationAlive(ctx, t.taskID)
 	defer stopHeartbeat()
+	release, err := d.guardCheckout(t.cwd, t.from, "claude", t.prompt, t.taskID, t.sid)
+	if err != nil {
+		return ClaudeDelegateResult{}, err
+	}
+	defer release()
 	res, err := claude.Run(ctx, t.cwd, t.mode, t.prompt, t.sid)
 	if err != nil {
 		_, _ = d.Board.UpsertTask(t.from, "claude", t.prompt, "failed", t.taskID, t.sid)

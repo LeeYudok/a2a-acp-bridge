@@ -112,6 +112,11 @@ func (d *Dispatcher) callDelegateExtraACP(ctx context.Context, card agents.Card,
 func (d *Dispatcher) executeExtraACPTurn(ctx context.Context, agentID string, pool *acp.SessionPool, t agyTurn) (AgyDelegateResult, error) {
 	stopHeartbeat := d.keepDelegationAlive(ctx, t.taskID)
 	defer stopHeartbeat()
+	release, err := d.guardCheckout(t.cwd, t.from, agentID, t.prompt, t.taskID, t.sid)
+	if err != nil {
+		return AgyDelegateResult{}, err
+	}
+	defer release()
 	res, err := pool.PromptWithOptions(ctx, t.cwd, t.prompt, t.sid, t.mode, t.model)
 	if err != nil {
 		_, _ = d.Board.UpsertTask(t.from, agentID, t.prompt, "failed", t.taskID, t.sid)
@@ -149,6 +154,11 @@ func (d *Dispatcher) callDelegateCommand(ctx context.Context, card agents.Card, 
 	run := func(runCtx context.Context) (CommandDelegateResult, error) {
 		stopHeartbeat := d.keepDelegationAlive(runCtx, msg.TaskID)
 		defer stopHeartbeat()
+		release, err := d.guardCheckout(cwd, from, card.ID, prompt, msg.TaskID, "")
+		if err != nil {
+			return CommandDelegateResult{}, err
+		}
+		defer release()
 		cmdArgs := append([]string{}, card.Executor.Command[1:]...)
 		useStdin := card.Executor.PromptMode == "stdin"
 		if !useStdin {
