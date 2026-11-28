@@ -166,7 +166,17 @@ dok3-orchestrator restore <task-id> <checkpoint-commit>
 
 A group pins one commit for 2–16 workers. It records each admission or execution result and its task ID, so other workers' results remain available when one fails or pool capacity is exhausted. The monitor includes each grouped task's `group_id`. MCP offers `a2a_delegate_group`, `a2a_group_status`, `a2a_task_checkpoint`, and `a2a_restore_checkpoint`.
 
-Checkpoint a completed or failed worktree after its writers have stopped. The checkpoint is a local Git commit reachable from `refs/dok3/checkpoints/`. It captures tracked and non-ignored untracked files at their current working-tree contents, including deletions. Restore creates a fresh worktree and task record using that commit. Retain the source task and checkout so the restore command can locate the Git repository. Git submodule contents, ignored untracked files, process state, and CLI conversation history are outside the file checkpoint.
+Checkpoint a completed or failed worktree after its writers have stopped. The checkpoint is a local Git commit reachable from `refs/dok3/checkpoints/`. It captures tracked and non-ignored untracked files at their current working-tree contents, including deletions. Restore creates a fresh worktree and task record using that commit. The source task must stay on the board. Once cleanup records the shared Git directory, restore can locate the checkpoint after worktree removal. Git submodule contents, ignored untracked files, process state, and CLI conversation history are outside the file checkpoint.
+
+### Clean up after publishing
+
+After a PR merges or a commit lands directly on the remote `main`, finish the task with:
+
+```sh
+dok3-orchestrator cleanup-worktree <task-id> <published-commit-sha>
+```
+
+The command fetches `origin/main` and verifies the published commit, the checkout HEAD and any unstaged or untracked changes before removal. It compares changes as Git content and refuses removal for staged, ignored, unmerged, or hidden-index changes. Cleanup closes named sessions that point into the removed checkout. Task history and local checkpoint refs remain available. The equivalent MCP tool is `a2a_cleanup_worktree`.
 
 ## 1. Architecture & Protocols
 

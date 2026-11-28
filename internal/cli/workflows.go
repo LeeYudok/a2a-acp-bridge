@@ -43,10 +43,12 @@ func runWorkflowCmd(ctx context.Context, d *dispatch.Dispatcher, sub string, res
 		tool, args["group_id"] = "a2a_group_status", rest[0]
 	case sub == "checkpoint" && len(rest) == 1:
 		tool, args["task_id"] = "a2a_task_checkpoint", rest[0]
+	case sub == "cleanup-worktree" && len(rest) == 2:
+		tool, args["task_id"], args["published_commit"] = "a2a_cleanup_worktree", rest[0], rest[1]
 	case sub == "restore" && len(rest) == 2:
 		tool, args["task_id"], args["commit"] = "a2a_restore_checkpoint", rest[0], rest[1]
 	default:
-		return fmt.Errorf("usage: group <group-id> | checkpoint <task-id> | restore <task-id> <commit>")
+		return fmt.Errorf("usage: group <group-id> | checkpoint <task-id> | restore <task-id> <commit> | cleanup-worktree <task-id> <published-commit>")
 	}
 	result, err := d.CallTool(ctx, tool, args)
 	return printResult(result, err)

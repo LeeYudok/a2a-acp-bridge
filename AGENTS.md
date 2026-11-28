@@ -120,6 +120,10 @@ go build -o ~/.local/bin/dok3-orchestrator ./cmd/dok3-orchestrator
 - `ask-group`은 하나의 기준 커밋을 고정하고 워커별로 전용 checkout을 만들어 병렬 위임한다. `group`에서 성공과 실패를 함께 조회한다.
 - `checkpoint`는 작업이 끝나고 쓰기가 멈춘 checkout의 Git 파일 상태를 로컬 ref로 저장한다. `restore`는 새 checkout에 파일을 복원한다. 실행 프로세스와 CLI 대화는 각 실행기의 세션 기능에서 관리한다.
 
+### 머지 후 worktree 정리
+
+- PR 머지나 직접 푸시로 변경 사항이 원격 `main`에 반영되면 `cleanup-worktree <task-id> <published-commit-sha>`를 실행한다. 검증을 통과한 작업 checkout을 제거하고 보드 이력과 체크포인트를 보존한다. 미반영·스테이징·무시 파일이 남으면 정리를 멈춘다.
+
 ### 6. 계열별 위임 풀
 
 - `pool.json`(기본 `~/.local/share/dok3-orchestrator/pool.json`, 재정의 `A2A_POOL_FILE`) 설정 예시는 `{"max_total":15,"default":{"min":0,"max":2},"families":{"codex-glm":{"min":1,"max":3}}}`이다. 파일이 없으면 상한은 무제한이고 하한은 0이다.
