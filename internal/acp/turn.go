@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/LeeYudok/a2a-acp-bridge/internal/gate"
+	"github.com/LeeYudok/dok3-orchestrator/internal/gate"
 )
 
 func (w *worker) runPromptTurn(ctx context.Context, promptText string, reused bool, mode, model string) (TurnResult, error) {

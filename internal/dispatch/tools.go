@@ -1,8 +1,8 @@
 package dispatch
 
 import (
-	"github.com/LeeYudok/a2a-acp-bridge/internal/agents"
-	"github.com/LeeYudok/a2a-acp-bridge/internal/claude"
+	"github.com/LeeYudok/dok3-orchestrator/internal/agents"
+	"github.com/LeeYudok/dok3-orchestrator/internal/claude"
 )
 
 // ToolSchema 는 MCP tools/list 항목이다

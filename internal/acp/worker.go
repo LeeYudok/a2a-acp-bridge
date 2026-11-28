@@ -90,7 +90,7 @@ func (w *worker) initialize() error {
 	initParams := map[string]any{
 		"protocolVersion":    1,
 		"clientCapabilities": map[string]any{},
-		"clientInfo":         map[string]any{"name": "a2a-acp-bridge", "version": "2.0.0"},
+		"clientInfo":         map[string]any{"name": "dok3-orchestrator", "version": "2.0.0"},
 	}
 	raw, _, _, err := w.sendRPC(reqID, "initialize", initParams, true)
 	if err != nil {

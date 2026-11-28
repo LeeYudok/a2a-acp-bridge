@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/LeeYudok/a2a-acp-bridge/internal/acp"
-	"github.com/LeeYudok/a2a-acp-bridge/internal/acp/acptest"
+	"github.com/LeeYudok/dok3-orchestrator/internal/acp"
+	"github.com/LeeYudok/dok3-orchestrator/internal/acp/acptest"
 )
 
 func TestMain(m *testing.M) { acptest.Main(m) }
