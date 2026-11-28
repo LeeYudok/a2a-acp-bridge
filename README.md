@@ -94,6 +94,8 @@ Use `a2a_delegate_to_agent` for any registered agent. Isolate parallel tasks by 
 [
   {
     "id": "pi",
+    "availability": "unknown",
+    "coordinator_capable": false,
     "family": "pi",
     "name": "Pi Coding Agent",
     "version": "1.7.0",
@@ -122,6 +124,18 @@ Use `a2a_delegate_to_agent` for any registered agent. Isolate parallel tasks by 
 Set `agent` on `a2a_delegate_to_codex` or pass `ask-codex -agent ID` to run a registered Codex wrapper, for example a card with `"command": ["codex-wrapper", "-c", "model=example"]`. Codex executor commands are supported as well. The worker ID is passed to the `dok3-orchestrator` MCP server and used for board tasks and heartbeats.
 
 `sandbox: "danger-full-access"` requires `A2A_ALLOW_YOLO=1` and the active coordinator or operator. MCP uses the host-configured `A2A_AGENT_ID`. HTTP operators authenticate with a bearer token configured through `A2A_PRIVILEGED_WRITE_TOKEN`.
+
+## Monitor snapshot
+
+`GET /monitor/snapshot` reports agent availability separately from activity `state`. Set `availability` to `available`, `limited`, `unavailable`, or `unknown` in a card. Missing or invalid values become `unknown`. Invalid values generate a discovery registry warning. Optional `resume_at` and `availability_updated_at` use RFC3339. Use a short, non-sensitive `status_reason` and set `coordinator_capable` to declare coordination capability. A past `resume_at` leaves availability unchanged.
+
+The issue's initial rollout values are shown below. Add these fields to the corresponding full cards as needed and update them to reflect current quotas.
+
+| Agent | Availability | Resume at | Status reason | Coordinator capable |
+| --- | --- | --- | --- | --- |
+| Codex, codex-glm, codex-deepseek | `available` | | | `true` |
+| Claude | `limited` | `2026-11-23T02:00:00+09:00` | Claude API quota | |
+| AGY | `limited` | | Antigravity quota | |
 
 ## 1. Architecture & Protocols
 
