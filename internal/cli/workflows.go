@@ -1,0 +1,53 @@
+package cli
+
+import (
+	"context"
+	"flag"
+	"fmt"
+
+	"github.com/LeeYudok/dok3-orchestrator/internal/dispatch"
+)
+
+func runGroupCmd(ctx context.Context, d *dispatch.Dispatcher, cwd string, rest []string) error {
+	fs := flag.NewFlagSet("ask-group", flag.ContinueOnError)
+	agents := fs.String("agents", "", "Comma-separated worker IDs")
+	base := fs.String("worktree", "HEAD", "Git revision for all worktrees")
+	source := fs.String("cwd", cwd, "Source repository")
+	sandbox := fs.String("sandbox", "", "Sandbox mode for Codex or Pi")
+	permissionMode := fs.String("permission-mode", "", "Claude permission mode")
+	mode := fs.String("mode", "", "ACP execution mode")
+	timeout := fs.Duration("timeout", defaultCommandTimeout, "Group execution timeout")
+	if err := fs.Parse(rest); err != nil {
+		return err
+	}
+	if fs.NArg() != 1 {
+		return fmt.Errorf("usage: ask-group -agents codex,claude [flags] <prompt>")
+	}
+	ctx, cancel, err := withCommandTimeout(ctx, *timeout)
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	result, err := d.CallTool(ctx, "a2a_delegate_group", map[string]any{
+		"agents": *agents, "worktree_base": *base, "cwd": *source, "prompt": fs.Arg(0),
+		"sandbox": *sandbox, "permission_mode": *permissionMode, "mode": *mode,
+	})
+	return printResult(result, err)
+}
+
+func runWorkflowCmd(ctx context.Context, d *dispatch.Dispatcher, sub string, rest []string) error {
+	var tool string
+	args := map[string]any{}
+	switch {
+	case sub == "group" && len(rest) == 1:
+		tool, args["group_id"] = "a2a_group_status", rest[0]
+	case sub == "checkpoint" && len(rest) == 1:
+		tool, args["task_id"] = "a2a_task_checkpoint", rest[0]
+	case sub == "restore" && len(rest) == 2:
+		tool, args["task_id"], args["commit"] = "a2a_restore_checkpoint", rest[0], rest[1]
+	default:
+		return fmt.Errorf("usage: group <group-id> | checkpoint <task-id> | restore <task-id> <commit>")
+	}
+	result, err := d.CallTool(ctx, tool, args)
+	return printResult(result, err)
+}

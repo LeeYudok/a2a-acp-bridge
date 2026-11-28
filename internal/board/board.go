@@ -36,6 +36,7 @@ type Message struct {
 
 // Task 는 공유 A2A 작업 단위다
 type Task struct {
+	GroupID    string        `json:"group_id,omitempty"`
 	Worktree   *TaskWorktree `json:"worktree,omitempty"`
 	TaskID     string        `json:"task_id"`
 	Creator    string        `json:"creator"`
@@ -63,9 +64,10 @@ type NamedSession struct {
 }
 
 type boardState struct {
-	Tasks    []Task         `json:"tasks"`
-	Messages []Message      `json:"messages"`
-	Sessions []NamedSession `json:"sessions"`
+	Groups   map[string]DelegationGroup `json:"groups,omitempty"`
+	Tasks    []Task                     `json:"tasks"`
+	Messages []Message                  `json:"messages"`
+	Sessions []NamedSession             `json:"sessions"`
 
 	// Coordinator 는 #20 이전 보드에 남은 리스를 읽기 위한 필드다. save 는 이 값을 쓰지 않는다.
 	Coordinator *CoordinatorLease `json:"coordinator,omitempty"`

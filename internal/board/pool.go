@@ -111,6 +111,10 @@ func (b *Board) PoolStatus(families map[string]string) (PoolStatus, error) {
 
 // StartDelegation checks capacity and records the working task and message in one board transaction.
 func (b *Board) StartDelegation(from, to, prompt, session string, families map[string]string) (Message, error) {
+	return b.StartGroupedDelegation(from, to, prompt, session, families, "", 0)
+}
+
+func (b *Board) StartGroupedDelegation(from, to, prompt, session string, families map[string]string, groupID string, member int) (Message, error) {
 	var msg Message
 	err := b.withPoolState(func(_ string, cfg poolConfig, st *boardState) error {
 		family := familyFor(families, to)
@@ -124,6 +128,9 @@ func (b *Board) StartDelegation(from, to, prompt, session string, families map[s
 		var err error
 		msg, err = addMessage(st, from, to, prompt, "delegate", "", "working", session)
 		if err != nil {
+			return err
+		}
+		if err := linkGroupTask(st, groupID, member, msg.TaskID); err != nil {
 			return err
 		}
 		return b.save(*st)

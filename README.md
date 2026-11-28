@@ -155,6 +155,19 @@ Use `worktree_base` in MCP delegation calls. For direct A2A delegation, authenti
 
 Each task detail records `worktree.base_commit` and `worktree.path`. The monitor exposes only `base_commit`. Checkouts stay under `worktrees/` beside the board file so you can inspect changes and remove the checkout with Git once finished. When starting a named session, specify the worktree on the first turn and omit the option on following turns to use the saved directory. To compare parallel workers, submit the same commit SHA to each delegation.
 
+### Group delegation and file checkpoints
+
+```sh
+dok3-orchestrator ask-group -agents codex,claude -worktree HEAD "Review this error handling"
+dok3-orchestrator group <group-id>
+dok3-orchestrator checkpoint <task-id>
+dok3-orchestrator restore <task-id> <checkpoint-commit>
+```
+
+A group pins one commit for 2–16 workers. It records each admission or execution result and its task ID, so other workers' results remain available when one fails or pool capacity is exhausted. The monitor includes each grouped task's `group_id`. MCP offers `a2a_delegate_group`, `a2a_group_status`, `a2a_task_checkpoint`, and `a2a_restore_checkpoint`.
+
+Checkpoint a completed or failed worktree after its writers have stopped. The checkpoint is a local Git commit reachable from `refs/dok3/checkpoints/`. It captures tracked and non-ignored untracked files at their current working-tree contents, including deletions. Restore creates a fresh worktree and task record using that commit. Retain the source task and checkout so the restore command can locate the Git repository. Git submodule contents, ignored untracked files, process state, and CLI conversation history are outside the file checkpoint.
+
 ## 1. Architecture & Protocols
 
 ```
