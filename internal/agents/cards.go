@@ -33,6 +33,7 @@ type Card struct {
 	Skills                []Skill         `json:"skills"`
 	Executor              *Executor       `json:"executor,omitempty"`
 	Executable            bool            `json:"executable"`
+	Command               []string        `json:"command,omitempty"`
 }
 
 // Discovery 는 a2a_discover_agents 도구와 /.well-known/agent.json 의 응답이다
