@@ -1,23 +1,116 @@
 # a2a-acp-bridge
 
-`a2a-acp-bridge`는 `agy`(Antigravity), `codex`(Codex CLI), `claude`(Claude Code) 세 에이전트가 서로에게 작업을 맡기고 결과를 주고받게 하는 Go 단일 바이너리다. AGY는 `agy acp`(ACP, 상주 세션 풀), Codex는 `codex exec --json`, Claude Code는 `claude -p --output-format json`으로 부른다. 세 에이전트 모두 호출자이자 위임 대상이다. 위임 기록은 공유 보드에 남고, MCP(모델 문맥 프로토콜) 서버·A2A HTTP 서버·CLI로 쓴다.
+`a2a-acp-bridge`는 여러 코딩 에이전트(`agy`, `codex`, `claude`, `hermes`, `pi` 및 `agents.json`에 등록한 동적 CLI)가 서로에게 작업을 맡기고 결과를 주고받게 하는 **중계 브리지(Go 단일 바이너리)** 다.
 
-외부 런타임(Node.js, Python)이나 서드파티 패키지 의존성이 없다. Go 1.22 이상 표준 라이브러리만으로 빌드한다. 폐쇄망 리눅스나 SSH 환경에 파일 하나만 복사하면 바로 동작한다. 2026-11-22 기준 설치본 `agy` 1.5.14, `codex-cli` 0.170.0, Claude Code 2.1.330에서 확인했다. AGY는 PR #6의 테스트와 실사용으로, Codex는 실제 `ask-codex` 호출로, Claude Code는 실제 `ask-claude` 왕복으로 확인했다.
+- **내장 실행기**: `agy`(ACP 상주 세션 풀), `codex`(`codex exec --json`), `claude`(`claude -p --output-format json`)
+- **동적 실행기 (`agents.json`)**: `pi`(`pi -p --mode json --session-id` 멀티턴·세션 재개), `hermes`(`hermes acp --accept-hooks` ACP 상주 세션), 일반 `command` CLI
+- **인터페이스**: MCP 서버(`a2a-acp-bridge mcp`), A2A HTTP 서버(`serve-a2a`), CLI(`ask-agent`, `ask-agy`, `ask-codex`, `ask-claude`, `coord`, `pool`, `cards`)
+- **의존성**: Go 1.22+ 표준 라이브러리만 사용(Node.js/Python/외부 패키지 없음). 단일 바이너리만 복사하면 폐쇄망·SSH에서도 즉시 동작.
 
 ```sh
 # 1. 빌드 및 설치
 go build -o ~/.local/bin/a2a-acp-bridge ./cmd/a2a-acp-bridge
 
-# 2. AGY, Codex, Claude Code에 MCP 서버 등록
-agy mcp add a2a-acp-bridge -- ~/.local/bin/a2a-acp-bridge mcp
-codex mcp add a2a-acp-bridge -- ~/.local/bin/a2a-acp-bridge mcp
-claude mcp add a2a-acp-bridge -- ~/.local/bin/a2a-acp-bridge mcp
+# 2. AGY, Codex, Claude Code에 MCP 서버 등록 (호출자 ID 고정 권장)
+agy mcp add --env A2A_AGENT_ID=agy a2a-acp-bridge -- ~/.local/bin/a2a-acp-bridge mcp
+codex mcp add --env A2A_AGENT_ID=codex a2a-acp-bridge -- ~/.local/bin/a2a-acp-bridge mcp
+claude mcp add a2a-acp-bridge -e A2A_AGENT_ID=claude -- ~/.local/bin/a2a-acp-bridge mcp
 
-# 3. 명명 세션(-s)으로 AGY에 작업 위임 (상주 프로세스 자동 재사용)
-a2a-acp-bridge ask-agy -s backend -mode auto "인증 미들웨어 에러 처리 구조 점검해줘"
+# 3. 공통 위임(ask-agent)으로 Pi에 개발·멀티턴 위임
+a2a-acp-bridge ask-agent --agent pi -s feat-x --sandbox workspace-write --from codex "인증 미들웨어 테스트 추가해줘"
+a2a-acp-bridge ask-agent --agent pi -s feat-x --sandbox workspace-write --from codex "방금 추가한 테스트 실행해서 통과 확인해줘"
 
-# 4. Claude Code에 읽기 전용 리뷰 위임 (기본 권한 모드 plan)
+# 4. 명명 세션(-s)으로 AGY·Claude Code 위임
+a2a-acp-bridge ask-agy -s backend -mode auto "에러 처리 구조 점검해줘"
 a2a-acp-bridge ask-claude -s review "최근 커밋의 에러 래핑 누락 여부 확인해줘"
+```
+
+---
+
+## 0. 에이전트용 빠른 활용 가이드
+
+어떤 에이전트(Codex·Claude·AGY·Hermes 등)든 `a2a-acp-bridge` MCP를 통해 다른 에이전트를 지휘하려면 아래 **4단계 루프**만 따르면 된다.
+
+### 1단계: 가용 에이전트·지휘권 확인 (`a2a_discover_agents`)
+```json
+{}
+```
+- `agents[]`에서 `executable: true`인 에이전트와 `executor.type`(`acp` | `codex` | `claude` | `pi` | `command`)을 확인한다.
+- `coordinator_lease`로 현재 지휘자 유무를 확인한다.
+
+### 2단계: 지휘권 선점 (`a2a_coordinator_lease`)
+여러 에이전트가 동시에 작업을 덮어쓰지 않도록 지휘권을 먼저 잡는다(`vacant`이면 `expected_term: 0` 또는 현재 `term`).
+```json
+{"action": "claim", "agent_id": "codex", "expected_term": 0}
+```
+
+### 3단계: 작업 위임 (`a2a_delegate_to_agent`)
+공통 도구 `a2a_delegate_to_agent` 하나로 모든 에이전트에 위임한다. 병렬 작업은 반드시 에이전트별 `cwd`(git worktree)를 분리한다.
+
+- **Pi에 개발 맡기기 (쓰기 허용 + `session_name` 멀티턴)**:
+  ```json
+  {
+    "agent_id": "pi",
+    "from_agent": "codex",
+    "session_name": "feat-auth",
+    "sandbox": "workspace-write",
+    "cwd": "/path/to/worktree",
+    "prompt": "구현 범위, 수정할 파일, 통과해야 할 테스트 명령..."
+  }
+  ```
+- **Pi에 읽기 전용 코드 리뷰 맡기기 (`read-only`가 기본값)**:
+  ```json
+  {
+    "agent_id": "pi",
+    "from_agent": "codex",
+    "session_name": "review-auth",
+    "sandbox": "read-only",
+    "cwd": "/path/to/worktree",
+    "prompt": "변경된 파일의 예외 처리와 테스트 누락을 검토해줘"
+  }
+  ```
+- **후속 턴(멀티턴 이어가기) & 비동기 실행**:
+  - 같은 `session_name`으로 다시 호출하면 이전 대화 맥락(`session_id`)을 그대로 이어받는다.
+  - 긴 작업은 `"async": true`로 던져 즉시 `task_id`를 받은 뒤 4단계로 회수한다.
+
+### 4단계: 결과 회수 (`a2a_task_status` · `a2a_receive_messages`)
+- `a2a_task_status({"task_id": "task-..."})`: `completed` / `failed` 상태 확인
+- `a2a_receive_messages({"agent_id": "codex"})`: 내 수신함에 도착한 `reply` 메시지 확인
+
+### 실행기별 지원 기능 한눈에 보기
+
+| `executor.type` | 대상 예시 | 멀티턴·재개 | 읽기 전용 샌드박스 | 비정상 종료 복구 |
+| :--- | :--- | :--- | :--- | :--- |
+| `acp` | `agy`, `hermes` | 상주 풀 + `session/resume` | `mode: "plan"` | 죽은 워커 자동 1회 재기동 |
+| `pi` | `pi` | `--session-id` (선할당) | `read-only` (`--tools read,grep,find,ls`) | 크래시 시 같은 `session_id` 1회 자동 재개 (`recovered: true`) |
+| `codex` | `codex` | `exec resume <thread_id>` | `sandbox: "read-only"` | 같은 `session_name` 재호출로 재개 |
+| `claude` | `claude` | `--resume <session_id>` | `permission_mode: "plan"` | 같은 `session_name` 재호출로 재개 |
+| `command` | 일반 CLI | 단발 실행 | 명령 자체에 따름 | 재호출 |
+
+### `agents.json` 동적 에이전트 등록 예시 (`~/.local/share/a2a-acp-bridge/agents.json`)
+```json
+[
+  {
+    "id": "pi",
+    "family": "pi",
+    "name": "Pi Coding Agent",
+    "version": "1.7.0",
+    "protocols": ["Pi-print-json", "A2A-1.0"],
+    "endpoint": "pi -p --mode json",
+    "capabilities": {"code_generation": true, "code_review": true, "async_queue": true, "multi_turn": true, "session_resume": true},
+    "executor": {"type": "pi", "command": ["pi"]}
+  },
+  {
+    "id": "hermes",
+    "family": "hermes",
+    "name": "Hermes Agent",
+    "version": "0.23.5",
+    "protocols": ["ACP-stdio-jsonrpc-2.0", "A2A-1.0", "MCP"],
+    "endpoint": "hermes acp --accept-hooks",
+    "capabilities": {"streaming": true, "session_resume": true, "session_pool": true, "multi_turn": true},
+    "executor": {"type": "acp", "command": ["hermes", "acp", "--accept-hooks"]}
+  }
+]
 ```
 
 ---
@@ -107,6 +200,10 @@ AI 코딩 에이전트 셋(`agy`, `codex`, `claude`)을 함께 쓸 때 프로세
 - 결과 JSON의 `result`, `session_id`, `stop_reason`, `total_cost_usd`를 `response`, `session_id`, `stop_reason`, `cost_usd`로 돌려준다. `is_error`가 true이면 오류로 처리한다.
 - 호출마다 비용이 든다. 응답의 `cost_usd`로 확인한다.
 
+**Pi**
+- 실행은 `pi -p --mode json --session-id <id>`다. `sandbox`는 `read-only`(기본값, `--tools read,grep,find,ls`) 또는 `workspace-write`다.
+- `session_name` 또는 `task_id` 기반 결정적 `session_id`(`a2a-pi-...`)를 실행 전에 먼저 보드에 기록하므로, 1턴째 도중 비정상 종료(`ctx.Err() == nil`)가 나도 같은 `session_id`로 1회 자동 재개한다(`recovered: true`).
+
 ### 2.4 공유 보드와 발신자 기록
 
 보드는 태스크, 메시지, 명명 세션을 `a2a_board.json`에 저장한다. 지휘권 리스는 `coord.json`에 따로 저장한다(8절). 두 파일은 서로 다른 flock으로 보호한다.
@@ -143,6 +240,7 @@ internal/
   acp/acptest/        테스트용 모의 ACP 에이전트(테스트 바이너리를 자식 프로세스로 재실행)
   codex/              codex exec/resume JSONL 러너
   claude/             claude -p JSON 러너
+  pi/                 pi -p --mode json 멀티턴·샌드박스 러너
   board/              공유 보드(태스크·메시지·명명 세션)와 coord.json 리스, 파일별 flock + 원자 저장
   agents/             A2A Agent Card(agy·codex·claude), 발신자 ID 목록·MCP 클라이언트 이름 추정
   mcp/                MCP stdio JSON-RPC 서버
@@ -216,12 +314,14 @@ MCP stdio 스트림이 깨지지 않도록 `ssh -q -o LogLevel=ERROR` 옵션을 
 
 ## 5. MCP 도구 상세 명세
 
-MCP 서버(`a2a-acp-bridge mcp`)는 아래 9개 도구를 노출한다(2026-11-22 기준, main `6c6d655`).
+MCP 서버(`a2a-acp-bridge mcp`)는 아래 11개 도구를 노출한다.
 
 | 도구 이름 | 언제 쓰나 | 필수 인자 | 선택 인자 |
 | :--- | :--- | :--- | :--- |
 | `a2a_discover_agents` | 사용 가능한 에이전트 카드(내장 `agy`·`codex`·`claude` + `agents.json` 동적 에이전트), 열린 명명 세션, 최근 태스크 10건, 레지스트리 경고를 확인할 때 | 없음 | 없음 |
+| `a2a_pool` | 계열별 위임 풀 상태 조회 및 동시 실행 상한·하한 변경 (`action`: `status` \| `set`) | `action` | `family`, `min`, `max`, `max_total` |
 | `a2a_coordinator_lease` | 지휘권 리스를 조회·선점·갱신·이양할 때 (`action`: `status`/`claim`/`renew`/`handoff`) | `action`; 변경 시 `agent_id` | `expected_term`, `ttl_seconds`, `force`, `reason`, `to_agent`, `active_agents` |
+| `a2a_delegate_to_agent` | 등록된 Agent Card의 `executor`로 어느 에이전트(`pi`, `hermes`, `codex`, `claude`, `agy` 등)에든 위임할 때 (CLI: `ask-agent`) | `agent_id`, `prompt` | `session_name`, `session_id`, `thread_id`, `sandbox`, `permission_mode`, `mode`, `model`, `async`, `cwd`, `from_agent` |
 | `acp_delegate_to_agy` | AGY(`agy acp`)에게 코드 작성·분석·리팩터링을 맡길 때 | `prompt` | `session_name`, `session_id`, `mode`, `model`, `async`, `cwd`, `from_agent` |
 | `a2a_delegate_to_codex` | Codex(`codex exec`)에게 교차 코드 리뷰나 비대화형 작업을 맡길 때 | `prompt` | `session_name`, `thread_id`, `sandbox`, `async`, `cwd`, `from_agent` |
 | `a2a_delegate_to_claude` | Claude Code(`claude -p`)에게 교차 리뷰나 분석을 맡길 때 | `prompt` | `session_name`, `session_id`, `permission_mode`, `async`, `cwd`, `from_agent` |
