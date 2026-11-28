@@ -95,6 +95,11 @@ func (d *Dispatcher) callDelegateCodex(ctx context.Context, args map[string]any)
 func (d *Dispatcher) executeCodexTurn(ctx context.Context, t codexTurn) (CodexDelegateResult, error) {
 	stopHeartbeat := d.keepDelegationAlive(ctx, t.taskID)
 	defer stopHeartbeat()
+	release, err := d.guardCheckout(t.cwd, t.from, t.target, t.prompt, t.taskID, t.tid)
+	if err != nil {
+		return CodexDelegateResult{}, err
+	}
+	defer release()
 	sandbox := codex.EffectiveSandbox(t.sandbox, t.tid)
 	res, err := codex.RunAgent(ctx, t.cwd, sandbox, t.prompt, t.tid, t.target, t.command)
 	if err != nil {

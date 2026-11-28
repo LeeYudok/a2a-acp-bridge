@@ -34,7 +34,8 @@ func (d *Dispatcher) startDelegation(ctx context.Context, args map[string]any, c
 	if err != nil {
 		return board.Message{}, err
 	}
-	msg, err := d.Board.StartDelegation(from, to, prompt, session, families)
+	group, _ := ctx.Value(groupContextKey{}).(groupMember)
+	msg, err := d.Board.StartGroupedDelegation(from, to, prompt, session, families, group.id, group.index)
 	if err != nil {
 		return board.Message{}, err
 	}
@@ -91,6 +92,10 @@ func discardUnpublishedWorktree(ctx context.Context, source, path string) error 
 }
 
 func gitWorktree(ctx context.Context, cwd string, args ...string) (string, error) {
+	return gitWithEnv(ctx, cwd, nil, args...)
+}
+
+func gitWithEnv(ctx context.Context, cwd string, env []string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "core.hooksPath=" + os.DevNull}, args...)...)
 	cmd.Dir = cwd
 	for _, entry := range os.Environ() {
@@ -99,6 +104,8 @@ func gitWorktree(ctx context.Context, cwd string, args ...string) (string, error
 		}
 	}
 	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0")
+	cmd.Env = append(cmd.Env, env...)
+	cmd.WaitDelay = 2 * time.Second
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	output, err := cmd.Output()
@@ -106,4 +113,13 @@ func gitWorktree(ctx context.Context, cwd string, args ...string) (string, error
 		return "", fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
 	}
 	return strings.TrimSpace(string(output)), nil
+}
+
+func (d *Dispatcher) guardCheckout(cwd, from, to, prompt, taskID, session string) (func(), error) {
+	release, err := d.Board.TryLockWorktree(cwd)
+	if err != nil {
+		_, stateErr := d.Board.UpsertTask(from, to, prompt, "failed", taskID, session)
+		return nil, errors.Join(fmt.Errorf("acquire task checkout: %w", err), stateErr)
+	}
+	return release, nil
 }

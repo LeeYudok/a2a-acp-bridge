@@ -71,6 +71,11 @@ func (d *Dispatcher) callDelegateAgy(ctx context.Context, args map[string]any) (
 func (d *Dispatcher) executeAgyTurn(ctx context.Context, t agyTurn) (AgyDelegateResult, error) {
 	stopHeartbeat := d.keepDelegationAlive(ctx, t.taskID)
 	defer stopHeartbeat()
+	release, err := d.guardCheckout(t.cwd, t.from, "agy", t.prompt, t.taskID, t.sid)
+	if err != nil {
+		return AgyDelegateResult{}, err
+	}
+	defer release()
 	pool, err := d.pool()
 	if err != nil {
 		return AgyDelegateResult{}, err
