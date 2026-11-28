@@ -41,3 +41,26 @@ func TestServeHandlesInitializeAndToolsList(t *testing.T) {
 		t.Fatalf("없는 도구 호출은 isError=true 여야 함: %s", lines[2])
 	}
 }
+
+func TestCoordinatorMutationRequiresHostIdentity(t *testing.T) {
+	d := &dispatch.Dispatcher{Board: board.New(filepath.Join(t.TempDir(), "board.json")), Caller: "claude"}
+	params := map[string]any{
+		"name":      "a2a_coordinator_lease",
+		"arguments": map[string]any{"action": "claim", "agent_id": "claude", "expected_term": 0},
+	}
+	ctx := context.Background()
+	callTool(ctx, d, 1, params)
+	if lease, err := d.Board.GetCoordinator(); err != nil || lease != nil {
+		t.Fatalf("unverified caller mutated lease: %+v, %v", lease, err)
+	}
+	d.PoolActor = "codex"
+	callTool(ctx, d, 2, params)
+	if lease, err := d.Board.GetCoordinator(); err != nil || lease != nil {
+		t.Fatalf("different host identity mutated lease: %+v, %v", lease, err)
+	}
+	d.PoolActor = "claude"
+	callTool(ctx, d, 3, params)
+	if lease, err := d.Board.GetCoordinator(); err != nil || lease == nil || lease.Leader != "claude" {
+		t.Fatalf("host-verified mutation failed: %+v, %v", lease, err)
+	}
+}
