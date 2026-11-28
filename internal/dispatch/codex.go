@@ -40,7 +40,6 @@ func (d *Dispatcher) callDelegateCodex(ctx context.Context, args map[string]any)
 		target = "codex"
 	}
 	cards := agents.Cards()
-	families := agents.Families(cards)
 	command, err := codexCommand(cards, target)
 	if err != nil {
 		return CodexDelegateResult{}, err
@@ -67,7 +66,7 @@ func (d *Dispatcher) callDelegateCodex(ctx context.Context, args map[string]any)
 		sessionName: sessionName,
 	}
 
-	msg, err := d.Board.StartDelegation(turn.from, target, turn.prompt, turn.tid, families)
+	msg, err := d.startDelegation(ctx, args, &turn.cwd, turn.from, target, turn.prompt, turn.tid)
 	if err != nil {
 		return CodexDelegateResult{}, err
 	}

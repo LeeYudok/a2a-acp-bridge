@@ -111,6 +111,10 @@ go build -o ~/.local/bin/dok3-orchestrator ./cmd/dok3-orchestrator
 
 - 역할은 `coord.json` 옆 `roles.json`에 저장한다. `role` CLI 또는 `a2a_agent_role`에서 조회하며, 현재 지휘자나 사용자가 한 줄 120자 이내 문구를 설정·삭제할 수 있다. 모니터는 활성 지휘자를 먼저 표시하고 가용한 역할·계열·모델·아이콘을 함께 반환한다.
 
+### 작업별 Git worktree
+
+- 위임에 `worktree_base`(CLI `-worktree`)를 주면 지정한 Git 리비전을 커밋으로 해석하고 보드 파일 옆 `worktrees/`에 전용 checkout을 만든다. 워커는 그 루트에서 시작한다. 태스크 상세에는 기준 커밋과 경로를, 공개 모니터에는 기준 커밋을 표시한다. 명명 세션을 이어갈 때는 이 옵션을 생략한다. 완료한 checkout은 변경 검토가 끝날 때까지 남는다.
+
 ### 6. 계열별 위임 풀
 
 - `pool.json`(기본 `~/.local/share/dok3-orchestrator/pool.json`, 재정의 `A2A_POOL_FILE`) 설정 예시는 `{"max_total":15,"default":{"min":0,"max":2},"families":{"codex-glm":{"min":1,"max":3}}}`이다. 파일이 없으면 상한은 무제한이고 하한은 0이다.

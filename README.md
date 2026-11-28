@@ -143,6 +143,18 @@ Use `role set <agent> "<label>"`, `role clear <agent>`, or `role list`. MCP expo
 
 The monitor shows the active coordinator first. Agent rows include optional role and update time, plus any card `family`, `model` and `icon` metadata. Built-in cards use `model: "auto"` because the CLI selects the model at runtime.
 
+### Task-specific Git worktrees
+
+Run a delegation in a dedicated checkout based on a commit, branch, or tag:
+
+```sh
+dok3-orchestrator ask-agent -agent codex -cwd /path/to/repo -worktree HEAD -sandbox workspace-write "Add the regression test"
+```
+
+Use `worktree_base` in MCP delegation calls. For direct A2A delegation, authenticate with the operator bearer token configured by `A2A_PRIVILEGED_WRITE_TOKEN`. The worker starts at the new checkout's root. Uncommitted changes from the source checkout stay in the source checkout.
+
+Each task detail records `worktree.base_commit` and `worktree.path`. The monitor exposes only `base_commit`. Checkouts stay under `worktrees/` beside the board file so you can inspect changes and remove the checkout with Git once finished. When starting a named session, specify the worktree on the first turn and omit the option on following turns to use the saved directory. To compare parallel workers, submit the same commit SHA to each delegation.
+
 ## 1. Architecture & Protocols
 
 ```
