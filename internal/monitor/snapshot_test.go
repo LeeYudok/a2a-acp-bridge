@@ -82,3 +82,32 @@ func TestBuildKeepsStaleWorkingTaskVisibleAfterNewerCompletion(t *testing.T) {
 		t.Fatalf("agent = %#v, want stale old-working", agent)
 	}
 }
+
+func TestSnapshotAvailabilityJSON(t *testing.T) {
+	cards := []agents.Card{{
+		ID: "claude", Availability: "limited", ResumeAt: "2026-11-23T02:00:00+09:00",
+		AvailabilityUpdatedAt: "2026-11-22T10:00:00Z", StatusReason: "API quota",
+		CoordinatorCapable: true,
+	}}
+	now := time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC)
+	payload, err := json.Marshal(Build(board.Snapshot{}, cards, now, DefaultStaleAfter))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var response struct {
+		Agents []map[string]any
+	}
+	if err := json.Unmarshal(payload, &response); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{
+		"availability": "limited", "resume_at": cards[0].ResumeAt,
+		"availability_updated_at": cards[0].AvailabilityUpdatedAt,
+		"status_reason":           "API quota", "coordinator_capable": true, "state": "idle",
+	}
+	for field, value := range want {
+		if got := response.Agents[0][field]; got != value {
+			t.Errorf("%s = %v, want %v", field, got, value)
+		}
+	}
+}

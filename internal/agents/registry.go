@@ -3,6 +3,7 @@ package agents
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -73,6 +74,7 @@ func CardsWithWarnings() ([]Card, []RegistryWarning) {
 		}
 	}
 	for i := range base {
+		base[i].Availability = NormalizeAvailability(base[i].Availability)
 		base[i].Executable = base[i].Executor != nil && len(base[i].Executor.Command) > 0
 	}
 	return base, warnings
@@ -102,12 +104,17 @@ func loadExtraCards(path string) ([]Card, []RegistryWarning) {
 	if len(raw) == 0 {
 		return nil, nil
 	}
-	var parsed []Card
+	var parsed []struct {
+		Card
+		RawAvailability json.RawMessage `json:"availability"`
+	}
 	if err := json.Unmarshal(raw, &parsed); err != nil {
 		return nil, []RegistryWarning{{Source: path, Message: err.Error()}}
 	}
 	out := make([]Card, 0, len(parsed))
-	for _, c := range parsed {
+	var warnings []RegistryWarning
+	for _, entry := range parsed {
+		c := entry.Card
 		c.ID = strings.TrimSpace(c.ID)
 		if !IsValidSlug(c.ID) || c.ID == User {
 			continue
@@ -124,9 +131,32 @@ func loadExtraCards(path string) ([]Card, []RegistryWarning) {
 		if c.Family != "" && !IsValidSlug(c.Family) {
 			c.Family = ""
 		}
+		if !readAvailability(entry.RawAvailability, &c.Availability) {
+			warnings = append(warnings, RegistryWarning{Source: path, Message: fmt.Sprintf("agent %s: invalid availability", c.ID)})
+		}
+		c.Availability = NormalizeAvailability(c.Availability)
 		out = append(out, c)
 	}
-	return out, nil
+	return out, warnings
+}
+
+// NormalizeAvailability returns the public availability value for a card.
+func NormalizeAvailability(value string) string {
+	value = strings.TrimSpace(value)
+	switch value {
+	case "available", "limited", "unavailable":
+		return value
+	default:
+		return "unknown"
+	}
+}
+
+func readAvailability(raw json.RawMessage, value *string) bool {
+	if len(raw) > 0 && json.Unmarshal(raw, value) != nil {
+		return false
+	}
+	trimmed := strings.TrimSpace(*value)
+	return trimmed == "" || NormalizeAvailability(trimmed) == trimmed
 }
 
 // IDs 는 보드 메시지를 받을 수 있는 에이전트 ID 목록이다

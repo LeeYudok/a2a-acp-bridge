@@ -18,16 +18,21 @@ type Executor struct {
 
 // Card 는 A2A 표준 에이전트 메타데이터다
 type Card struct {
-	Family       string          `json:"family,omitempty"`
-	ID           string          `json:"id"`
-	Name         string          `json:"name"`
-	Version      string          `json:"version"`
-	Protocols    []string        `json:"protocols"`
-	Endpoint     string          `json:"endpoint"`
-	Capabilities map[string]bool `json:"capabilities"`
-	Skills       []Skill         `json:"skills"`
-	Executor     *Executor       `json:"executor,omitempty"`
-	Executable   bool            `json:"executable"`
+	Availability          string          `json:"availability"`
+	ResumeAt              string          `json:"resume_at,omitempty"`
+	StatusReason          string          `json:"status_reason,omitempty"`
+	AvailabilityUpdatedAt string          `json:"availability_updated_at,omitempty"`
+	CoordinatorCapable    bool            `json:"coordinator_capable"`
+	Family                string          `json:"family,omitempty"`
+	ID                    string          `json:"id"`
+	Name                  string          `json:"name"`
+	Version               string          `json:"version"`
+	Protocols             []string        `json:"protocols"`
+	Endpoint              string          `json:"endpoint"`
+	Capabilities          map[string]bool `json:"capabilities"`
+	Skills                []Skill         `json:"skills"`
+	Executor              *Executor       `json:"executor,omitempty"`
+	Executable            bool            `json:"executable"`
 }
 
 // Discovery 는 a2a_discover_agents 도구와 /.well-known/agent.json 의 응답이다
