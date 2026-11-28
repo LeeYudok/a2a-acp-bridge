@@ -101,6 +101,8 @@ func (d *Dispatcher) CallTool(ctx context.Context, name string, args map[string]
 		return disc, err
 	case "a2a_delegate_group":
 		return d.callDelegateGroup(ctx, args)
+	case "a2a_cleanup_worktree":
+		return d.callCleanupWorktree(ctx, args)
 	case "a2a_task_checkpoint":
 		return d.callCheckpoint(ctx, args)
 	case "a2a_restore_checkpoint":

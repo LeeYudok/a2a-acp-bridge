@@ -24,6 +24,9 @@ func (d *Dispatcher) callCheckpoint(ctx context.Context, args map[string]any) (C
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
+	if task.Worktree.Path == "" {
+		return CheckpointResult{}, fmt.Errorf("task checkout was already cleaned")
+	}
 	release, err := d.Board.TryLockWorktree(task.Worktree.Path)
 	if err != nil {
 		return CheckpointResult{}, fmt.Errorf("checkout is busy: %w", err)
@@ -38,7 +41,7 @@ func (d *Dispatcher) checkpointSource(id string) (board.Task, error) {
 	if err != nil {
 		return board.Task{}, err
 	}
-	if task.Worktree == nil || task.Worktree.Path == "" {
+	if task.Worktree == nil || (task.Worktree.Path == "" && task.Worktree.GitDir == "") {
 		return board.Task{}, fmt.Errorf("task %q has no managed worktree", id)
 	}
 	if task.State != "completed" && task.State != "failed" {
@@ -97,7 +100,11 @@ func (d *Dispatcher) callRestoreCheckpoint(ctx context.Context, args map[string]
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	resolved, err := gitWorktree(ctx, source.Worktree.Path, "rev-parse", "--verify", "--end-of-options", checkpointRef(source.TaskID, commit)+"^{commit}")
+	repo := source.Worktree.Path
+	if repo == "" {
+		repo = source.Worktree.GitDir
+	}
+	resolved, err := gitWorktree(ctx, repo, "rev-parse", "--verify", "--end-of-options", checkpointRef(source.TaskID, commit)+"^{commit}")
 	if err != nil {
 		return board.Task{}, err
 	}
@@ -112,7 +119,7 @@ func (d *Dispatcher) callRestoreCheckpoint(ctx context.Context, args map[string]
 	if err != nil {
 		return board.Task{}, err
 	}
-	_, err = d.createTaskWorktree(ctx, source.Worktree.Path, root, task.TaskID, commit)
+	_, err = d.createTaskWorktree(ctx, repo, root, task.TaskID, commit)
 	if err != nil {
 		_, stateErr := d.Board.UpsertTask(task.Creator, task.Assignee, task.Title, "failed", task.TaskID, "")
 		return board.Task{}, errors.Join(err, stateErr)

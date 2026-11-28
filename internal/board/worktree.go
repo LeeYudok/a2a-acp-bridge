@@ -8,8 +8,10 @@ import (
 
 // TaskWorktree records the checkout created for a single delegation.
 type TaskWorktree struct {
-	BaseCommit string `json:"base_commit"`
-	Path       string `json:"path,omitempty"`
+	BaseCommit      string `json:"base_commit"`
+	GitDir          string `json:"git_dir,omitempty"`
+	PublishedCommit string `json:"published_commit,omitempty"`
+	Path            string `json:"path,omitempty"`
 }
 
 // WorktreeRoot returns the directory for Git checkouts alongside board state.
@@ -27,6 +29,9 @@ func (b *Board) SetTaskWorktree(taskID string, workspace TaskWorktree) error {
 		for i := range st.Tasks {
 			task := &st.Tasks[i]
 			if task.TaskID == taskID {
+				if previous := task.Worktree; workspace.Path == "" && previous != nil {
+					closeWorktreeSessions(st.Sessions, previous.Path)
+				}
 				task.Worktree = &workspace
 				task.UpdatedAt = nowSeconds()
 				return b.save(st)
@@ -64,4 +69,18 @@ func (b *Board) TryLockWorktree(cwd string) (func(), error) {
 		return noop, nil
 	}
 	return tryLockFile(filepath.Join(root, ".locks", name))
+}
+
+func closeWorktreeSessions(sessions []NamedSession, root string) {
+	if root == "" {
+		return
+	}
+	for i := range sessions {
+		session := &sessions[i]
+		rel, err := filepath.Rel(root, session.Cwd)
+		if !session.Closed && err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			session.Closed = true
+			session.UpdatedAt = nowSeconds()
+		}
+	}
 }

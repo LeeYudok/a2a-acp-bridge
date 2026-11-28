@@ -15,6 +15,9 @@ func workflowTools() []ToolSchema {
 			InputSchema: objectSchema(map[string]any{"group_id": strProp("Delegation group ID")}, "group_id")},
 		{Name: "a2a_task_checkpoint", Description: "Capture a finished task's tracked and non-ignored files in Git.",
 			InputSchema: objectSchema(map[string]any{"task_id": strProp("Finished task ID")}, "task_id")},
+		{Name: "a2a_cleanup_worktree", Description: "Remove a finished checkout after verifying publication on origin/main.",
+			InputSchema: objectSchema(map[string]any{
+				"task_id": strProp("Finished task ID"), "published_commit": strProp("Published commit or merge commit SHA")}, "task_id", "published_commit")},
 		{Name: "a2a_restore_checkpoint", Description: "Restore a task checkpoint into a new worktree.",
 			InputSchema: objectSchema(map[string]any{"task_id": strProp("Source task ID"), "commit": strProp("Checkpoint commit SHA")}, "task_id", "commit")},
 	}
