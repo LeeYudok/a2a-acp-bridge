@@ -86,7 +86,7 @@ func DefaultPath() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("홈 디렉터리 확인 실패: %w", err)
 	}
-	dir := filepath.Join(home, ".local", "share", "a2a-acp-bridge")
+	dir := filepath.Join(home, ".local", "share", "dok3-orchestrator")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", fmt.Errorf("보드 디렉터리 생성 실패: %w", err)
 	}

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/LeeYudok/a2a-acp-bridge/internal/board"
-	"github.com/LeeYudok/a2a-acp-bridge/internal/dispatch"
+	"github.com/LeeYudok/dok3-orchestrator/internal/board"
+	"github.com/LeeYudok/dok3-orchestrator/internal/dispatch"
 )
 
 func runCoordCmd(ctx context.Context, d *dispatch.Dispatcher, rest []string) error {

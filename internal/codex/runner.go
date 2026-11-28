@@ -13,7 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/LeeYudok/a2a-acp-bridge/internal/gate"
+	"github.com/LeeYudok/dok3-orchestrator/internal/gate"
 )
 
 // Result 는 Codex 실행 한 번의 결과다
