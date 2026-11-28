@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/LeeYudok/a2a-acp-bridge/internal/board"
+	"github.com/LeeYudok/dok3-orchestrator/internal/board"
 )
 
 func TestDelegateAgentPiMultiTurnAndSandbox(t *testing.T) {

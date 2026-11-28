@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/LeeYudok/a2a-acp-bridge/internal/acp"
-	"github.com/LeeYudok/a2a-acp-bridge/internal/acp/acptest"
-	"github.com/LeeYudok/a2a-acp-bridge/internal/agents"
-	"github.com/LeeYudok/a2a-acp-bridge/internal/board"
+	"github.com/LeeYudok/dok3-orchestrator/internal/acp"
+	"github.com/LeeYudok/dok3-orchestrator/internal/acp/acptest"
+	"github.com/LeeYudok/dok3-orchestrator/internal/agents"
+	"github.com/LeeYudok/dok3-orchestrator/internal/board"
 )
 
 func TestMain(m *testing.M) { acptest.Main(m) }

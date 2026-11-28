@@ -7,8 +7,8 @@ import (
 	"os/exec"
 	"strings"
 
-	"github.com/LeeYudok/a2a-acp-bridge/internal/acp"
-	"github.com/LeeYudok/a2a-acp-bridge/internal/agents"
+	"github.com/LeeYudok/dok3-orchestrator/internal/acp"
+	"github.com/LeeYudok/dok3-orchestrator/internal/agents"
 )
 
 // CommandDelegateResult 는 범용 CLI 명령 위임 결과다.

@@ -1,7 +1,7 @@
 // Package agents 는 브리지가 아는 에이전트의 A2A Agent Card 를 정의한다.
 package agents
 
-import "github.com/LeeYudok/a2a-acp-bridge/internal/board"
+import "github.com/LeeYudok/dok3-orchestrator/internal/board"
 
 // Skill 은 A2A Agent Card 의 개별 역량 항목이다
 type Skill struct {

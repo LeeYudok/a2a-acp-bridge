@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/LeeYudok/a2a-acp-bridge/internal/board"
+	"github.com/LeeYudok/dok3-orchestrator/internal/board"
 )
 
 // keepDelegationAlive refreshes the board until execution has finished or the context is canceled.

@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/LeeYudok/a2a-acp-bridge/internal/agents"
+	"github.com/LeeYudok/dok3-orchestrator/internal/agents"
 
-	"github.com/LeeYudok/a2a-acp-bridge/internal/codex"
+	"github.com/LeeYudok/dok3-orchestrator/internal/codex"
 )
 
 // CodexDelegateResult 는 a2a_delegate_to_codex 응답이다

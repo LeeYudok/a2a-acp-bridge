@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/LeeYudok/a2a-acp-bridge/internal/dispatch"
+	"github.com/LeeYudok/dok3-orchestrator/internal/dispatch"
 )
 
 func runPoolCmd(ctx context.Context, d *dispatch.Dispatcher, rest []string) error {
