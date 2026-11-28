@@ -59,7 +59,7 @@ func (d *Dispatcher) callDelegatePi(ctx context.Context, card agents.Card, args 
 	sid, cwd := d.resolveAgentSession(card.ID, args, "session_id")
 	sandbox := resolvePiSandbox(args)
 	model := strArg(args, "model", "")
-	if sid == "" && sessionName != "" {
+	if sid == "" && sessionName != "" && strArg(args, "worktree_base", "") == "" {
 		sid = deterministicPiSessionID(card.ID, sessionName, cwd, "")
 		_, _ = d.Board.UpsertSession(sessionName, card.ID, sid, cwd, sandbox, model)
 	}
@@ -74,13 +74,16 @@ func (d *Dispatcher) callDelegatePi(ctx context.Context, card agents.Card, args 
 		sessionName: sessionName,
 		command:     card.Executor.Command,
 	}
-	msg, err := d.startDelegation(turn.from, turn.agentID, turn.prompt, turn.sid)
+	msg, err := d.startDelegation(ctx, args, &turn.cwd, turn.from, turn.agentID, turn.prompt, turn.sid)
 	if err != nil {
 		return PiDelegateResult{}, err
 	}
 	turn.taskID = msg.TaskID
 	if turn.sid == "" {
-		turn.sid = deterministicPiSessionID(card.ID, "", cwd, turn.taskID)
+		turn.sid = deterministicPiSessionID(card.ID, sessionName, turn.cwd, turn.taskID)
+		if sessionName != "" {
+			_, _ = d.Board.UpsertSession(sessionName, card.ID, turn.sid, turn.cwd, sandbox, model)
+		}
 	}
 	if !boolArg(args, "async", false) {
 		return d.executePiTurn(ctx, turn)

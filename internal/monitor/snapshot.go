@@ -43,12 +43,13 @@ type Agent struct {
 // Task is the safe monitor view of a board task. Titles and message bodies are omitted because
 // delegated messages are copied into task titles by the bridge.
 type Task struct {
-	TaskID    string `json:"task_id"`
-	State     string `json:"state"`
-	Creator   string `json:"creator"`
-	Assignee  string `json:"assignee"`
-	CreatedAt string `json:"created_at,omitempty"`
-	UpdatedAt string `json:"updated_at,omitempty"`
+	BaseCommit string `json:"base_commit,omitempty"`
+	TaskID     string `json:"task_id"`
+	State      string `json:"state"`
+	Creator    string `json:"creator"`
+	Assignee   string `json:"assignee"`
+	CreatedAt  string `json:"created_at,omitempty"`
+	UpdatedAt  string `json:"updated_at,omitempty"`
 }
 
 // Session is the monitor view of a named session. Cwd and session IDs are omitted.
@@ -124,13 +125,18 @@ func Build(raw board.Snapshot, cards []agents.Card, now time.Time, staleAfter ti
 		if len(out.Tasks) >= taskLimit {
 			break
 		}
+		baseCommit := ""
+		if task.Worktree != nil {
+			baseCommit = task.Worktree.BaseCommit
+		}
 		out.Tasks = append(out.Tasks, Task{
-			TaskID:    task.TaskID,
-			State:     task.State,
-			Creator:   task.Creator,
-			Assignee:  task.Assignee,
-			CreatedAt: formatSeconds(task.CreatedAt),
-			UpdatedAt: formatSeconds(task.UpdatedAt),
+			BaseCommit: baseCommit,
+			TaskID:     task.TaskID,
+			State:      task.State,
+			Creator:    task.Creator,
+			Assignee:   task.Assignee,
+			CreatedAt:  formatSeconds(task.CreatedAt),
+			UpdatedAt:  formatSeconds(task.UpdatedAt),
 		})
 	}
 

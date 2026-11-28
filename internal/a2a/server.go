@@ -60,7 +60,7 @@ func NewMux(d *dispatch.Dispatcher) *http.ServeMux {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 			return
 		}
-		writeJSON(w, http.StatusOK, res)
+		writeJSON(w, http.StatusOK, hideWorktreePaths(res))
 	}
 	mux.HandleFunc("GET /.well-known/agent.json", handleCards)
 	mux.HandleFunc("GET /agents", handleCards)
@@ -93,12 +93,17 @@ func handlePost(d *dispatch.Dispatcher, w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, http.StatusBadRequest, map[string]any{"jsonrpc": "2.0", "id": req.ID, "error": "unknown method: " + req.Method})
 		return
 	}
+	actor := operatorActor(r, "A2A_PRIVILEGED_WRITE_TOKEN")
+	if base, _ := req.Params["worktree_base"].(string); base != "" && actor == "" {
+		writeJSON(w, http.StatusForbidden, map[string]any{"jsonrpc": "2.0", "id": req.ID, "error": "task worktrees require operator authentication"})
+		return
+	}
 	var res any
 	var err error
 	if toolName == "a2a_pool" {
 		res, err = d.CallPool(req.Params, poolActor(r))
 	} else {
-		res, err = d.CallTool(dispatch.WithPrivilegedActor(r.Context(), operatorActor(r, "A2A_PRIVILEGED_WRITE_TOKEN")), toolName, req.Params)
+		res, err = d.CallTool(dispatch.WithPrivilegedActor(r.Context(), actor), toolName, req.Params)
 	}
 	if err != nil {
 		status := http.StatusBadRequest
@@ -107,6 +112,9 @@ func handlePost(d *dispatch.Dispatcher, w http.ResponseWriter, r *http.Request) 
 		}
 		writeJSON(w, status, map[string]any{"jsonrpc": "2.0", "id": req.ID, "error": err.Error()})
 		return
+	}
+	if toolName == "a2a_task_status" && actor == "" {
+		res = hideWorktreePaths(res)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": res})
 }

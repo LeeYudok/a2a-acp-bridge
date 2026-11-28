@@ -41,7 +41,7 @@ func (d *Dispatcher) callDelegateAgy(ctx context.Context, args map[string]any) (
 		return AgyDelegateResult{}, err
 	}
 
-	msg, err := d.startDelegation(turn.from, "agy", turn.prompt, turn.sid)
+	msg, err := d.startDelegation(ctx, args, &turn.cwd, turn.from, "agy", turn.prompt, turn.sid)
 	if err != nil {
 		return AgyDelegateResult{}, err
 	}

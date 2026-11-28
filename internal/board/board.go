@@ -36,16 +36,17 @@ type Message struct {
 
 // Task 는 공유 A2A 작업 단위다
 type Task struct {
-	TaskID     string     `json:"task_id"`
-	Creator    string     `json:"creator"`
-	Assignee   string     `json:"assignee"`
-	Title      string     `json:"title"`
-	State      string     `json:"state"`
-	SessionRef string     `json:"session_ref"`
-	Artifacts  []Artifact `json:"artifacts"`
-	Messages   []Message  `json:"messages,omitempty"`
-	CreatedAt  float64    `json:"created_at"`
-	UpdatedAt  float64    `json:"updated_at"`
+	Worktree   *TaskWorktree `json:"worktree,omitempty"`
+	TaskID     string        `json:"task_id"`
+	Creator    string        `json:"creator"`
+	Assignee   string        `json:"assignee"`
+	Title      string        `json:"title"`
+	State      string        `json:"state"`
+	SessionRef string        `json:"session_ref"`
+	Artifacts  []Artifact    `json:"artifacts"`
+	Messages   []Message     `json:"messages,omitempty"`
+	CreatedAt  float64       `json:"created_at"`
+	UpdatedAt  float64       `json:"updated_at"`
 }
 
 // NamedSession 은 acpx 스타일의 이름 기반 영속 세션 레코드다

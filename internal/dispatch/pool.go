@@ -83,7 +83,3 @@ func poolInt(value any, key string) (int, error) {
 	}
 	return 0, fmt.Errorf("pool: %s 에 범위 내 정수를 지정해야 합니다", key)
 }
-
-func (d *Dispatcher) startDelegation(from, to, prompt, session string) (board.Message, error) {
-	return d.Board.StartDelegation(from, to, prompt, session, agents.Families(agents.Cards()))
-}
