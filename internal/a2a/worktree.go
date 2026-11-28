@@ -1,0 +1,33 @@
+package a2a
+
+import (
+	"github.com/LeeYudok/dok3-orchestrator/internal/agents"
+	"github.com/LeeYudok/dok3-orchestrator/internal/board"
+	"github.com/LeeYudok/dok3-orchestrator/internal/dispatch"
+)
+
+func hideWorktreePaths(result any) any {
+	switch value := result.(type) {
+	case board.Task:
+		return taskWithoutWorktreePath(value)
+	case agents.Discovery:
+		for i, task := range value.RecentTasks {
+			value.RecentTasks[i] = taskWithoutWorktreePath(task)
+		}
+		return value
+	case dispatch.TaskListResponse:
+		for i, task := range value.Tasks {
+			value.Tasks[i] = taskWithoutWorktreePath(task)
+		}
+		return value
+	default:
+		return result
+	}
+}
+
+func taskWithoutWorktreePath(task board.Task) board.Task {
+	if task.Worktree != nil {
+		task.Worktree = &board.TaskWorktree{BaseCommit: task.Worktree.BaseCommit}
+	}
+	return task
+}
