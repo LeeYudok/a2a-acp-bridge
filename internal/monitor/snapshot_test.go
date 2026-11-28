@@ -111,3 +111,27 @@ func TestSnapshotAvailabilityJSON(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildOrdersCoordinatorFirstAndShowsRoleMetadata(t *testing.T) {
+	now := time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC)
+	raw := board.Snapshot{
+		Tasks:       []board.Task{{TaskID: "active", Assignee: "busy", State: "working", UpdatedAt: float64(now.Unix())}},
+		Coordinator: &board.CoordinatorLease{Leader: "leader", LeaseUntil: float64(now.Add(time.Minute).Unix())},
+		Roles:       map[string]board.AgentRole{"leader": {Role: "Review lead", UpdatedAt: now.Format(time.RFC3339), UpdatedBy: "user"}},
+	}
+	out := Build(raw, []agents.Card{{ID: "busy"}, {ID: "leader", Family: "claude", Model: "example", Icon: "claude"}}, now, DefaultStaleAfter)
+	got := out.Agents[0]
+	if got.ID != "leader" || got.Role != "Review lead" || got.RoleUpdatedAt != now.Format(time.RFC3339) ||
+		got.Family != "claude" || got.Model != "example" || got.Icon != "claude" {
+		t.Fatalf("first agent = %+v", got)
+	}
+	payload, err := json.Marshal(out.Agents[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"role", "role_updated_at", "family", "model", "icon"} {
+		if strings.Contains(string(payload), `"`+field+`"`) {
+			t.Errorf("optional field %q present in %s", field, payload)
+		}
+	}
+}
