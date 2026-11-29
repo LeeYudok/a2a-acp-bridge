@@ -539,7 +539,7 @@ dok3-orchestrator serve-a2a -addr 127.0.0.1:8765
 
 ## 7. A2A HTTP 서버 API
 
-`dok3-orchestrator serve-a2a -addr 127.0.0.1:8765`로 기동하면 아래 HTTP 엔드포인트가 열린다. 느린 헤더 공격을 막기 위해 `ReadHeaderTimeout: 5s`와 요청 본문 `1 MiB` 상한이 기본 적용되어 있다. 인증이 없고 위임 도구가 로컬 에이전트를 실행하므로 기본 주소(`127.0.0.1`)를 바꾸지 않는다.
+`dok3-orchestrator serve-a2a -addr 127.0.0.1:8765`로 기동하면 아래 HTTP 엔드포인트가 열린다. 느린 헤더 공격을 막기 위해 `ReadHeaderTimeout: 5s`와 요청 본문 `1 MiB` 상한이 기본 적용되어 있다. 위임 도구가 로컬 에이전트를 실행하므로 `A2A_SERVER_TOKEN`(또는 토큰 파일 경로 `A2A_SERVER_TOKEN_FILE`)을 두면 모든 엔드포인트가 `Authorization: Bearer <토큰>` 을 요구한다(없으면 401). `A2A_PRIVILEGED_WRITE_TOKEN`·`A2A_POOL_WRITE_TOKEN` 도 같은 헤더로 관문을 통과하고 그 권한을 함께 얻는다. 토큰 없이는 루프백 주소IP(`127.0.0.1`·`::1`)에서만 뜨고(`localhost` 같은 이름은 인정하지 않는다), 그 밖의 주소는 기동을 거부한다(#56).
 
 | HTTP 메서드 및 경로 | 설명 |
 | :--- | :--- |
