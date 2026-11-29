@@ -31,14 +31,19 @@ func ServerToken() (string, error) {
 	return v, nil
 }
 
-// RequireToken 은 token 이 있으면 모든 요청에 Authorization: Bearer <token> 을 요구한다.
+// privilegedTokenEnvs 는 서버 관문도 통과시키는 운영자 토큰 환경변수다. 같은 Authorization 헤더를 쓰므로
+// 운영자는 자기 토큰 하나로 접근과 권한을 함께 얻는다(#56 리뷰).
+var privilegedTokenEnvs = []string{"A2A_PRIVILEGED_WRITE_TOKEN", "A2A_POOL_WRITE_TOKEN"}
+
+// RequireToken 은 token 이 있으면 모든 요청에 Authorization: Bearer 로 서버 토큰 또는 운영자 토큰을 요구한다.
+// 서버 토큰은 접근만 주고, 운영자 권한은 뒤의 operatorActor 가 따로 판정한다.
 func RequireToken(token string, next http.Handler) http.Handler {
 	if token == "" {
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		value, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if !ok || subtle.ConstantTimeCompare([]byte(token), []byte(value)) != 1 {
+		if !ok || !acceptedToken(token, value) {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="dok3-orchestrator"`)
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthorized"})
 			return
@@ -47,14 +52,22 @@ func RequireToken(token string, next http.Handler) http.Handler {
 	})
 }
 
-// isLoopback 은 addr 의 호스트가 루프백(127.0.0.0/8, ::1, localhost)인지 본다. 빈 호스트(모든 인터페이스)는 아니다.
+func acceptedToken(server, value string) bool {
+	match := subtle.ConstantTimeCompare([]byte(server), []byte(value)) == 1
+	for _, env := range privilegedTokenEnvs {
+		if k := os.Getenv(env); k != "" && subtle.ConstantTimeCompare([]byte(k), []byte(value)) == 1 {
+			match = true
+		}
+	}
+	return match
+}
+
+// isLoopback 은 addr 의 호스트가 루프백 IP 리터럴(127.0.0.0/8, ::1)인지 본다. 이름(localhost 포함)은 해석 결과가
+// 바뀔 수 있어 인정하지 않고, 빈 호스트(모든 인터페이스)도 아니다.
 func isLoopback(addr string) bool {
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
 		return false
-	}
-	if host == "localhost" {
-		return true
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
