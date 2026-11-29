@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 )
@@ -55,14 +56,14 @@ func startWorker(ctx context.Context, command []string, cwd string) (*worker, er
 	cmd.Dir = cwd
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		return nil, fmt.Errorf("agy stdin 파이프 실패: %w", err)
+		return nil, fmt.Errorf("%s stdin 파이프 실패: %w", filepath.Base(command[0]), err)
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return nil, fmt.Errorf("agy stdout 파이프 실패: %w", err)
+		return nil, fmt.Errorf("%s stdout 파이프 실패: %w", filepath.Base(command[0]), err)
 	}
 	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("agy acp 시작 실패: %w", err)
+		return nil, fmt.Errorf("%s 시작 실패: %w", filepath.Base(command[0]), err)
 	}
 
 	reader := bufio.NewScanner(stdout)
