@@ -64,7 +64,7 @@ func TestServerTokenSources(t *testing.T) {
 func TestCheckExposure(t *testing.T) {
 	for addr, wantErr := range map[string]bool{
 		"127.0.0.1:8765": false,
-		"localhost:8765": false,
+		"localhost:8765": true,
 		"[::1]:8765":     false,
 		"0.0.0.0:8765":   true,
 		":8765":          true,
@@ -76,5 +76,31 @@ func TestCheckExposure(t *testing.T) {
 		if err := checkExposure(addr, "t"); err != nil {
 			t.Errorf("%s 토큰 있음: %v", addr, err)
 		}
+	}
+}
+
+func TestRequireTokenAcceptsOperatorTokens(t *testing.T) {
+	t.Setenv("A2A_PRIVILEGED_WRITE_TOKEN", "op")
+	t.Setenv("A2A_POOL_WRITE_TOKEN", "pool")
+	var actor string
+	h := RequireToken("srv", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		actor = operatorActor(r, "A2A_PRIVILEGED_WRITE_TOKEN")
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	for tok, wantActor := range map[string]string{"srv": "", "op": "user", "pool": ""} {
+		r := httptest.NewRequest(http.MethodPost, "/a2a", nil)
+		r.Header.Set("Authorization", "Bearer "+tok)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusNoContent || actor != wantActor {
+			t.Errorf("%s: code=%d actor=%q want %q", tok, w.Code, actor, wantActor)
+		}
+	}
+	r := httptest.NewRequest(http.MethodPost, "/a2a", nil)
+	r.Header.Set("Authorization", "Bearer other")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusUnauthorized {
+		t.Errorf("모르는 토큰: %d", w.Code)
 	}
 }
