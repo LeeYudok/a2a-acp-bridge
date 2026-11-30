@@ -89,7 +89,7 @@ func handle(sc *bufio.Scanner, out io.Writer, req request) {
 		writeSessionList(out, req)
 	case "session/load":
 		fmt.Fprintln(out, `{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"REPLAY_OLD_NOISE"}}}}`)
-		fmt.Fprintf(out, `{"jsonrpc":"2.0","id":%d,"result":{"sessionId":"sess-loaded"}}`+"\n", *req.ID)
+		writeLoadedSession(out, req)
 	case "session/set_mode", "session/set_config_option", "session/set_model", "session/close":
 		fmt.Fprintf(out, `{"jsonrpc":"2.0","id":%d,"result":{}}`+"\n", *req.ID)
 	case "session/prompt":
@@ -100,7 +100,9 @@ func handle(sc *bufio.Scanner, out io.Writer, req request) {
 			return
 		}
 		fmt.Fprintln(out, `{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"tool_call","name":"edit_file"}}}`)
-		fmt.Fprintln(out, `{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"모의 ACP 응답"}}}}`)
+		if !strings.Contains(string(req.Params), EmptyPrompt) {
+			fmt.Fprintln(out, `{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"모의 ACP 응답"}}}}`)
+		}
 		fmt.Fprintf(out, `{"jsonrpc":"2.0","id":%d,"result":{"stopReason":"end_turn"}}`+"\n", *req.ID)
 	}
 }
@@ -132,3 +134,26 @@ func holdUntilCancel(sc *bufio.Scanner, out io.Writer, req request) {
 	}
 	fmt.Fprintf(out, `{"jsonrpc":"2.0","id":%d,"result":{"stopReason":"cancelled"}}`+"\n", *req.ID)
 }
+
+// writeLoadedSession 은 요청한 세션 ID 를 그대로 되살린다. RejectLoad 로 시작한 ID 는 거절한다.
+func writeLoadedSession(out io.Writer, req request) {
+	var params struct {
+		SessionID string `json:"sessionId"`
+	}
+	_ = json.Unmarshal(req.Params, &params)
+	if strings.HasPrefix(params.SessionID, RejectLoad) {
+		fmt.Fprintf(out, `{"jsonrpc":"2.0","id":%d,"error":{"code":-32002,"message":"session not found"}}`+"\n", *req.ID)
+		return
+	}
+	if params.SessionID == "" {
+		params.SessionID = "sess-loaded"
+	}
+	body, _ := json.Marshal(map[string]string{"sessionId": params.SessionID})
+	fmt.Fprintf(out, `{"jsonrpc":"2.0","id":%d,"result":%s}`+"\n", *req.ID, body)
+}
+
+// RejectLoad 로 시작하는 세션 ID 는 session/load 가 거절한다(재연결 실패 시험용)
+const RejectLoad = "gone-"
+
+// EmptyPrompt 가 프롬프트에 들어 있으면 모의 에이전트는 메시지 없이 end_turn 으로 턴을 마친다
+const EmptyPrompt = "__ACPTEST_EMPTY__"

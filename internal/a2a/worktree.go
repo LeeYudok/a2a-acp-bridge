@@ -29,5 +29,10 @@ func taskWithoutWorktreePath(task board.Task) board.Task {
 	if task.Worktree != nil {
 		task.Worktree = &board.TaskWorktree{BaseCommit: task.Worktree.BaseCommit}
 	}
+	if task.Job != nil {
+		job := *task.Job
+		job.Cwd = ""
+		task.Job = &job
+	}
 	return task
 }

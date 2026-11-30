@@ -26,52 +26,9 @@ type agyTurn struct {
 }
 
 func (d *Dispatcher) callDelegateAgy(ctx context.Context, args map[string]any) (AgyDelegateResult, error) {
-	sessionName := strArg(args, "session_name", "")
-	sid, cwd := d.resolveAgentSession("agy", args, "session_id")
-	turn := agyTurn{
-		from:        d.caller(args),
-		cwd:         cwd,
-		sid:         sid,
-		prompt:      strArg(args, "prompt", ""),
-		sessionName: sessionName,
-		mode:        strArg(args, "mode", ""),
-		model:       strArg(args, "model", ""),
-	}
-	if _, err := d.pool(); err != nil {
-		return AgyDelegateResult{}, err
-	}
-
-	msg, err := d.startDelegation(ctx, args, &turn.cwd, turn.from, "agy", turn.prompt, turn.sid)
-	if err != nil {
-		return AgyDelegateResult{}, err
-	}
-	turn.taskID = msg.TaskID
-	if !boolArg(args, "async", false) {
-		return d.executeAgyTurn(ctx, turn)
-	}
-	d.asyncWG.Add(1)
-	go func() {
-		defer d.asyncWG.Done()
-		actx, cancel := d.asyncContext()
-		defer cancel()
-		_, _ = d.executeAgyTurn(actx, turn)
-	}()
-	return AgyDelegateResult{
-		Agent:       "agy",
-		Protocol:    agyProtocol,
-		SessionID:   turn.sid,
-		SessionName: turn.sessionName,
-		TaskID:      turn.taskID,
-		StopReason:  "queued",
-		ToolCalls:   []string{},
-		Async:       true,
-	}, nil
-}
-
-func (d *Dispatcher) executeAgyTurn(ctx context.Context, t agyTurn) (AgyDelegateResult, error) {
 	pool, err := d.pool()
 	if err != nil {
 		return AgyDelegateResult{}, err
 	}
-	return d.executeExtraACPTurn(ctx, "agy", pool, t)
+	return d.delegateACP(ctx, "agy", pool, args)
 }

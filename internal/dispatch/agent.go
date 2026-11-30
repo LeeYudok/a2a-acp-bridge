@@ -34,6 +34,9 @@ func (d *Dispatcher) callDelegateAgent(ctx context.Context, args map[string]any)
 	if !card.Executable || card.Executor == nil || len(card.Executor.Command) == 0 {
 		return nil, fmt.Errorf("에이전트 %q 에 실행 가능한 executor 가 설정되지 않았습니다", agentID)
 	}
+	if card.Executor.Type != "acp" && usesJobOptions(args) {
+		return nil, fmt.Errorf("verify·resume=session·hold_lease 는 ACP 에이전트에서만 지원합니다 (에이전트: %s, executor: %s)", agentID, card.Executor.Type)
+	}
 	switch card.Executor.Type {
 	case "pi":
 		return d.callDelegatePi(ctx, card, args)
@@ -70,84 +73,7 @@ func (d *Dispatcher) getExtraPool(card agents.Card) *acp.SessionPool {
 }
 
 func (d *Dispatcher) callDelegateExtraACP(ctx context.Context, card agents.Card, args map[string]any) (AgyDelegateResult, error) {
-	sessionName := strArg(args, "session_name", "")
-	sid, cwd := d.resolveAgentSession(card.ID, args, "session_id")
-	turn := agyTurn{
-		from:        d.caller(args),
-		cwd:         cwd,
-		sid:         sid,
-		prompt:      strArg(args, "prompt", ""),
-		sessionName: sessionName,
-		mode:        strArg(args, "mode", ""),
-		model:       strArg(args, "model", ""),
-	}
-	msg, err := d.startDelegation(ctx, args, &turn.cwd, turn.from, card.ID, turn.prompt, turn.sid)
-	if err != nil {
-		return AgyDelegateResult{}, err
-	}
-	turn.taskID = msg.TaskID
-	pool := d.getExtraPool(card)
-	if !boolArg(args, "async", false) {
-		return d.executeExtraACPTurn(ctx, card.ID, pool, turn)
-	}
-	d.asyncWG.Add(1)
-	go func() {
-		defer d.asyncWG.Done()
-		actx, cancel := d.asyncContext()
-		defer cancel()
-		_, _ = d.executeExtraACPTurn(actx, card.ID, pool, turn)
-	}()
-	return AgyDelegateResult{
-		Agent:       card.ID,
-		Protocol:    agyProtocol,
-		SessionID:   turn.sid,
-		SessionName: turn.sessionName,
-		TaskID:      turn.taskID,
-		StopReason:  "queued",
-		ToolCalls:   []string{},
-		Async:       true,
-	}, nil
-}
-
-func (d *Dispatcher) executeExtraACPTurn(ctx context.Context, agentID string, pool *acp.SessionPool, t agyTurn) (AgyDelegateResult, error) {
-	stopHeartbeat := d.keepDelegationAlive(ctx, t.taskID)
-	defer stopHeartbeat()
-	release, err := d.guardCheckout(t.cwd, t.from, agentID, t.prompt, t.taskID, t.sid)
-	if err != nil {
-		return AgyDelegateResult{}, err
-	}
-	defer release()
-	res, err := pool.PromptNotify(ctx, t.cwd, t.prompt, t.sid, t.mode, t.model, func(sid string) {
-		// 턴 시작 전에 세션 ID 를 기록해, 실행 중에도 작업 ID 로 ACP 세션을 찾을 수 있게 한다(#58).
-		_, _ = d.Board.UpsertTask(t.from, agentID, t.prompt, "", t.taskID, sid)
-	})
-	if err != nil {
-		_, _ = d.Board.UpsertTask(t.from, agentID, t.prompt, "failed", t.taskID, t.sid)
-		return AgyDelegateResult{}, err
-	}
-	if t.sessionName != "" {
-		_, _ = d.Board.UpsertSession(t.sessionName, agentID, res.SessionID, t.cwd, t.mode, t.model)
-	}
-	warning := ""
-	finish := d.Board.CompleteDelegation
-	if res.StopReason == "cancelled" {
-		finish = d.Board.CancelDelegation // 취소된 턴은 성공 완료와 구분한다(#59)
-	}
-	if _, err := finish(agentID, t.from, res.Response, t.taskID, res.SessionID); err != nil {
-		warning = err.Error()
-	}
-	return AgyDelegateResult{
-		Agent:         agentID,
-		Protocol:      agyProtocol,
-		SessionID:     res.SessionID,
-		SessionName:   t.sessionName,
-		TaskID:        t.taskID,
-		Response:      res.Response,
-		ToolCalls:     res.ToolCalls,
-		StopReason:    res.StopReason,
-		ReusedProcess: res.ReusedProcess,
-		BoardWarning:  warning,
-	}, nil
+	return d.delegateACP(ctx, card.ID, d.getExtraPool(card), args)
 }
 
 func (d *Dispatcher) callDelegateCommand(ctx context.Context, card agents.Card, args map[string]any) (CommandDelegateResult, error) {
@@ -200,4 +126,9 @@ func (d *Dispatcher) callDelegateCommand(ctx context.Context, card agents.Card, 
 		_, _ = run(actx)
 	}()
 	return CommandDelegateResult{Agent: card.ID, Protocol: "CLI-oneshot", TaskID: msg.TaskID, Async: true}, nil
+}
+
+// usesJobOptions 는 ACP 작업 관리 옵션(#60)을 실제로 켰는지 본다. 기본값(manual·false·빈 값)은 무시한다.
+func usesJobOptions(args map[string]any) bool {
+	return strArg(args, "verify", "") != "" || strArg(args, "resume", "manual") != "manual" || boolArg(args, "hold_lease", false)
 }
