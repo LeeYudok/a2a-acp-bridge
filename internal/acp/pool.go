@@ -14,11 +14,12 @@ var ErrSessionNotFound = errors.New("세션을 찾을 수 없음")
 
 // TurnResult 는 ACP 프롬프트 턴 하나의 결과다
 type TurnResult struct {
-	SessionID     string
-	Response      string
-	ToolCalls     []string
-	StopReason    string
-	ReusedProcess bool
+	SessionID      string
+	Response       string
+	ToolCalls      []string
+	StopReason     string
+	ReusedProcess  bool
+	ExplicitCancel bool
 }
 
 // WorkerStatus 는 상주 ACP 워커 프로세스 상태 스냅샷이다
@@ -167,7 +168,8 @@ func (p *SessionPool) Cancel(sessionID string) error {
 	if !ok || !w.isAlive() {
 		return fmt.Errorf("%s: %w", sessionID, ErrSessionNotFound)
 	}
-	return w.sendCancel()
+	w.cancelTurn()
+	return nil
 }
 
 // SetMode 는 상주 또는 재연결한 ACP 세션의 실행 모드(auto|accept-edits|plan)를 바꾼다

@@ -89,6 +89,7 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	cmdName, baseArgs := resolveCommand(opts.Command)
 	args := buildArgs(baseArgs, opts, sandbox)
 	cmd := exec.CommandContext(ctx, cmdName, args...)
+	turnwatch.IsolateCommand(cmd)
 	if opts.Cwd != "" {
 		cmd.Dir = opts.Cwd
 	}

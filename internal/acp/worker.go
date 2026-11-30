@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"sync"
 	"sync/atomic"
+
+	"github.com/LeeYudok/dok3orchestrator/internal/turnwatch"
 )
 
 // worker 는 ACP 에이전트 자식 프로세스 하나와 그 위에 열린 세션 하나다.
@@ -31,9 +33,7 @@ type worker struct {
 	nextReqID      atomic.Int64
 	turnCount      atomic.Int64
 	activePrompt   atomic.Bool
-	turnGen        atomic.Int64 // 턴 세대 발급기
-	activeGen      atomic.Int64 // 실행 중인 턴의 세대, 유휴면 0
-	cancelledGen   atomic.Int64 // 마지막으로 취소된 턴의 세대
+	activeTurn     atomic.Pointer[turnControl]
 	exited         atomic.Bool
 }
 
@@ -78,6 +78,7 @@ func launchWorker(ctx context.Context, command []string, cwd string) (*worker, e
 	}
 	cmd := exec.CommandContext(ctx, command[0], command[1:]...)
 	cmd.Dir = cwd
+	turnwatch.IsolateCommand(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, fmt.Errorf("%s stdin 파이프 실패: %w", filepath.Base(command[0]), err)
@@ -212,35 +213,44 @@ func (w *worker) isAlive() bool {
 	return w != nil && !w.exited.Load()
 }
 
-// sendCancel 은 지금 실행 중인 턴에 취소를 보낸다. 유휴 워커면 아무것도 하지 않는다.
-func (w *worker) sendCancel() error {
-	gen := w.activeGen.Load()
-	if gen == 0 {
-		return nil
-	}
-	return w.sendCancelGen(gen)
+// turnControl belongs to one turn. A delayed cancellation cannot reach the next turn.
+type turnControl struct {
+	cancel   context.CancelFunc
+	done     <-chan struct{}
+	explicit atomic.Bool
 }
 
-// sendCancelGen 은 세대 gen 의 턴이 아직 실행 중일 때만 취소를 기록하고 session/cancel 을 쓴다.
-// 세대를 고정하므로 끝난 턴의 취소가 다음 턴에 닿지 않는다.
-func (w *worker) sendCancelGen(gen int64) error {
+func (w *worker) cancelTurn() {
+	if active := w.activeTurn.Load(); active != nil {
+		active.explicit.Store(true)
+		active.cancel()
+	}
+}
+
+func (w *worker) sendCancel(active *turnControl) {
 	w.writeMu.Lock()
 	defer w.writeMu.Unlock()
-	if w.activeGen.Load() != gen {
-		return nil
+	if w.activeTurn.Load() != active {
+		return
 	}
-	w.cancelledGen.Store(gen)
-	return writeJSONRPC(w.stdin, map[string]any{
+	_ = writeJSONRPC(w.stdin, map[string]any{
 		"jsonrpc": "2.0",
 		"method":  "session/cancel",
 		"params":  map[string]any{"sessionId": w.sessionID},
 	})
 }
 
-// turnCancelled 는 실행 중인 턴이 취소됐는지 알려 준다
 func (w *worker) turnCancelled() bool {
-	gen := w.activeGen.Load()
-	return gen != 0 && w.cancelledGen.Load() == gen
+	active := w.activeTurn.Load()
+	if active == nil {
+		return false
+	}
+	select {
+	case <-active.done:
+		return true
+	default:
+		return false
+	}
 }
 
 func (w *worker) gracefulClose() {
@@ -254,23 +264,13 @@ func (w *worker) gracefulClose() {
 }
 
 func (w *worker) killProcess() {
-	w.exited.Store(true)
+	if !w.exited.Swap(true) {
+		_ = turnwatch.KillCommand(w.cmd)
+	}
 	if w.stdout != nil {
 		_ = w.stdout.Close()
 	}
 	if w.stdin != nil {
 		_ = w.stdin.Close()
 	}
-	if w.cmd != nil && w.cmd.Process != nil {
-		_ = w.cmd.Process.Kill()
-	}
-}
-
-// beginTurn 은 writeMu 안에서 새 턴 세대를 발급해 실행 중 세대로 둔다
-func (w *worker) beginTurn() int64 {
-	w.writeMu.Lock()
-	defer w.writeMu.Unlock()
-	gen := w.turnGen.Add(1)
-	w.activeGen.Store(gen)
-	return gen
 }

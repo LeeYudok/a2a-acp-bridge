@@ -180,7 +180,7 @@ func (d *Dispatcher) runJobTurn(ctx context.Context, r *jobRun, job board.TaskJo
 		res.AllMessages = stripDoneMarkers(res.AllMessages)
 	}
 	switch {
-	case res.StopReason == "cancelled" && deadlineHit(ctx):
+	case res.StopReason == "cancelled" && !res.ExplicitCancel && deadlineHit(ctx):
 		return res, d.suspendJob(r, job, res, "실행 시간 상한에 걸려 턴을 멈춤", board.JobSuspended)
 	case res.StopReason == "cancelled":
 		out, err := d.closeJob(r, res, "canceled", res.Response, nil) // 취소는 성공 완료와 구분한다(#59)

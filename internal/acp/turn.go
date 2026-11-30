@@ -21,13 +21,16 @@ func (w *worker) runPromptTurn(ctx context.Context, promptText string, reused bo
 	if ctx.Err() != nil {
 		return TurnResult{}, context.Cause(ctx)
 	}
-	gen := w.beginTurn()
+	ctx, cancelTurn := context.WithCancel(ctx)
+	defer cancelTurn()
+	active := &turnControl{cancel: cancelTurn, done: ctx.Done()}
+	w.activeTurn.Store(active)
 	w.activePrompt.Store(true)
 	turnDone := make(chan struct{})
 	defer func() {
 		close(turnDone)
 		w.activePrompt.Store(false)
-		w.activeGen.Store(0) // writeMu 를 기다리지 않는다. 막힌 취소 쓰기가 끝난 턴을 붙잡지 않게 한다
+		w.activeTurn.Store(nil)
 	}()
 	// Give session/cancel a chance to finish. A wedged worker must also unblock reads.
 	forceCtx, cancel := context.WithCancel(context.Background())
@@ -49,7 +52,7 @@ func (w *worker) runPromptTurn(ctx context.Context, promptText string, reused bo
 	go func() {
 		select {
 		case <-ctx.Done():
-			_ = w.sendCancelGen(gen)
+			w.sendCancel(active)
 		case <-turnDone:
 		}
 	}()
@@ -58,6 +61,10 @@ func (w *worker) runPromptTurn(ctx context.Context, promptText string, reused bo
 	}
 	res := TurnResult{SessionID: w.sessionID, ToolCalls: []string{}, ReusedProcess: reused}
 	text, tools, stopReason, err := w.runTurnBody(ctx, promptText, mode, model)
+	if active.explicit.Load() {
+		res.StopReason, res.ExplicitCancel = "cancelled", true
+		return res, nil
+	}
 	if err != nil {
 		return TurnResult{}, err
 	}
@@ -69,6 +76,9 @@ func (w *worker) runPromptTurn(ctx context.Context, promptText string, reused bo
 // runTurnBody 는 모드·모델 적용과 프롬프트를 실행한다. 취소된 턴의 오류는 cancelled 로 바꿔
 // 재사용 워커 재시도가 취소된 프롬프트를 다시 실행하지 않게 한다.
 func (w *worker) runTurnBody(ctx context.Context, promptText, mode, model string) (string, []string, string, error) {
+	if ctx.Err() != nil {
+		return "", []string{}, "cancelled", nil
+	}
 	err := w.applyTurnOptionsLocked(mode, model)
 	if err == nil {
 		var text, stop string
@@ -135,7 +145,7 @@ func (w *worker) promptOnce(ctx context.Context, text string) (string, []string,
 var errCancelledBeforeSend = errors.New("프롬프트 전송 전 취소됨")
 
 // sendPromptRPC 는 writeMu 안에서 취소 여부를 확인하고 session/prompt 를 보낸다.
-// sendCancelGen 도 writeMu 안에서 취소를 기록하므로, 취소 알림이 프롬프트보다 먼저 쓰이면 여기서 걸러진다.
+// 취소된 턴은 프롬프트 전송 전에 여기서 걸러진다.
 func (w *worker) sendPromptRPC(ctx context.Context, reqID int, params any) (json.RawMessage, string, []string, error) {
 	req := map[string]any{"jsonrpc": "2.0", "id": reqID, "method": "session/prompt", "params": params}
 	w.writeMu.Lock()
