@@ -30,7 +30,7 @@ dok3orchestrator ask-claude -s review "Check recent commits for missing error wr
 ---
 
 
-> **Renamed (#63):** the project, Go module, binary and data folder were renamed from `dok3-orchestrator` to `dok3orchestrator`. On first start, an existing `~/.local/share/dok3-orchestrator` is moved to `~/.local/share/dok3orchestrator` and a symlink is left at the old path so processes that still run the old binary keep sharing the same board. Update MCP client configs to run `dok3orchestrator mcp`.
+> **Renamed (#63):** the project, Go module, binary and data folder were renamed from `dok3-orchestrator` to `dok3orchestrator`. On first start, an existing `~/.local/share/dok3-orchestrator` is moved to `~/.local/share/dok3orchestrator` (no symlink is left; restart processes that still run the old binary). Update MCP client configs to run `dok3orchestrator mcp`.
 
 ## 0. Agent Quick-Start Guide
 
