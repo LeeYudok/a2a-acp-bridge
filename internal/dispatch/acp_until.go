@@ -47,6 +47,20 @@ func stripDoneMarker(resp string) string {
 	return ""
 }
 
+// stripDoneMarkers 는 각 메시지에서 완료 표시 줄을 지우고 표시만 있던 메시지는 뺀다(#73)
+func stripDoneMarkers(msgs []string) []string {
+	if len(msgs) == 0 {
+		return msgs
+	}
+	out := make([]string, 0, len(msgs))
+	for _, msg := range msgs {
+		if cleaned := stripDoneMarker(msg); cleaned != "" {
+			out = append(out, cleaned)
+		}
+	}
+	return out
+}
+
 func continuePrompt(original string) string {
 	return "아직 완료 표시(" + doneMarker + ")가 없다. 이 세션에서 지금까지 한 일과 작업 폴더 상태를 확인하고, 남은 작업을 계속해서 끝내라. " +
 		"이미 끝낸 단계는 반복하지 마라.\n\n원래 요청:\n\n" + original

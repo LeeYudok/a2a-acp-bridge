@@ -158,6 +158,7 @@ func (d *Dispatcher) runJobTurn(ctx context.Context, r *jobRun, job board.TaskJo
 	done := hasDoneMarker(res.Response)
 	if job.UntilDone {
 		res.Response = stripDoneMarker(res.Response)
+		res.AllMessages = stripDoneMarkers(res.AllMessages)
 	}
 	switch {
 	case res.StopReason == "cancelled" && deadlineHit(ctx):
