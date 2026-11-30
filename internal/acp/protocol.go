@@ -54,10 +54,10 @@ func parseEnvelope(line string) (envelope, bool) {
 	return env, true
 }
 
-func appendUpdateFields(rawParams json.RawMessage, chunks *[]string, tools *[]string) {
+func appendUpdateFields(rawParams json.RawMessage, chunks *[]string, tools *[]string) bool {
 	var up updateParams
 	if err := json.Unmarshal(rawParams, &up); err != nil {
-		return
+		return false
 	}
 	switch up.Update.SessionUpdate {
 	case "agent_message_chunk":
@@ -69,6 +69,11 @@ func appendUpdateFields(rawParams json.RawMessage, chunks *[]string, tools *[]st
 			*tools = append(*tools, up.Update.Name)
 		}
 	}
+	switch up.Update.SessionUpdate {
+	case "agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan":
+		return true
+	}
+	return false
 }
 
 // replyToAgentRequest 는 에이전트가 보낸 역방향 JSON-RPC 요청(예: session/request_permission)에 응답한다.

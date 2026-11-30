@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/LeeYudok/dok3orchestrator/internal/gate"
+	"github.com/LeeYudok/dok3orchestrator/internal/turnwatch"
 )
 
 // runPromptTurn 은 turnMu 를 잡고 턴을 실행한다. onSession 은 턴을 예약한 직후(프롬프트 전송 전) 호출된다.
@@ -16,21 +18,41 @@ func (w *worker) runPromptTurn(ctx context.Context, promptText string, reused bo
 	w.turnMu.Lock()
 	defer w.turnMu.Unlock()
 
-	gen := w.beginTurn()
+	if ctx.Err() != nil {
+		return TurnResult{}, context.Cause(ctx)
+	}
+	ctx, cancelTurn := context.WithCancel(ctx)
+	defer cancelTurn()
+	active := &turnControl{cancel: cancelTurn, done: ctx.Done()}
+	w.activeTurn.Store(active)
 	w.activePrompt.Store(true)
 	turnDone := make(chan struct{})
 	defer func() {
 		close(turnDone)
 		w.activePrompt.Store(false)
-		w.activeGen.Store(0) // writeMu 를 기다리지 않는다. 막힌 취소 쓰기가 끝난 턴을 붙잡지 않게 한다
+		w.activeTurn.Store(nil)
 	}()
-	if ctx.Err() != nil {
-		_ = w.sendCancelGen(gen)
-	}
+	// Give session/cancel a chance to finish. A wedged worker must also unblock reads.
+	forceCtx, cancel := context.WithCancel(context.Background())
+	stopForce := w.killOnCancel(forceCtx)
+	defer func() {
+		stopForce()
+		cancel()
+	}()
+	stopGrace := context.AfterFunc(ctx, func() {
+		timer := time.NewTimer(turnwatch.PipeWait)
+		defer timer.Stop()
+		select {
+		case <-turnDone:
+		case <-timer.C:
+			cancel()
+		}
+	})
+	defer stopGrace()
 	go func() {
 		select {
 		case <-ctx.Done():
-			_ = w.sendCancelGen(gen)
+			w.sendCancel(active)
 		case <-turnDone:
 		}
 	}()
@@ -38,7 +60,11 @@ func (w *worker) runPromptTurn(ctx context.Context, promptText string, reused bo
 		onSession(w.sessionID)
 	}
 	res := TurnResult{SessionID: w.sessionID, ToolCalls: []string{}, ReusedProcess: reused}
-	text, tools, stopReason, err := w.runTurnBody(promptText, mode, model)
+	text, tools, stopReason, err := w.runTurnBody(ctx, promptText, mode, model)
+	if active.explicit.Load() {
+		res.StopReason, res.ExplicitCancel = "cancelled", true
+		return res, nil
+	}
 	if err != nil {
 		return TurnResult{}, err
 	}
@@ -49,12 +75,15 @@ func (w *worker) runPromptTurn(ctx context.Context, promptText string, reused bo
 
 // runTurnBody 는 모드·모델 적용과 프롬프트를 실행한다. 취소된 턴의 오류는 cancelled 로 바꿔
 // 재사용 워커 재시도가 취소된 프롬프트를 다시 실행하지 않게 한다.
-func (w *worker) runTurnBody(promptText, mode, model string) (string, []string, string, error) {
+func (w *worker) runTurnBody(ctx context.Context, promptText, mode, model string) (string, []string, string, error) {
+	if ctx.Err() != nil {
+		return "", []string{}, "cancelled", nil
+	}
 	err := w.applyTurnOptionsLocked(mode, model)
 	if err == nil {
 		var text, stop string
 		var tools []string
-		text, tools, stop, err = w.promptWithGate(promptText)
+		text, tools, stop, err = w.promptWithGate(ctx, promptText)
 		if err == nil {
 			return text, tools, stop, nil
 		}
@@ -67,8 +96,8 @@ func (w *worker) runTurnBody(promptText, mode, model string) (string, []string, 
 
 // promptWithGate 는 프롬프트를 보내고, 개인 게이트가 답을 요구하면 후속 프롬프트를 한 번 더 보낸다.
 // 어느 단계든 취소되면 후속을 보내지 않고 stopReason 을 cancelled 로 유지한다.
-func (w *worker) promptWithGate(promptText string) (string, []string, string, error) {
-	text, tools, stopReason, err := w.promptOnce(promptText)
+func (w *worker) promptWithGate(ctx context.Context, promptText string) (string, []string, string, error) {
+	text, tools, stopReason, err := w.promptOnce(ctx, promptText)
 	if err != nil || stopReason == "cancelled" {
 		return text, tools, stopReason, err
 	}
@@ -76,7 +105,7 @@ func (w *worker) promptWithGate(promptText string) (string, []string, string, er
 	if user == "" || !gate.NeedsReply(text) {
 		return text, tools, stopReason, nil
 	}
-	t2, tc2, sr2, err2 := w.promptOnce(gate.Followup(user, promptText))
+	t2, tc2, sr2, err2 := w.promptOnce(ctx, gate.Followup(user, promptText))
 	switch {
 	case sr2 == "cancelled":
 		return t2, tc2, sr2, nil
@@ -90,9 +119,9 @@ func (w *worker) promptWithGate(promptText string) (string, []string, string, er
 	return text, tools, stopReason, nil
 }
 
-func (w *worker) promptOnce(text string) (string, []string, string, error) {
+func (w *worker) promptOnce(ctx context.Context, text string) (string, []string, string, error) {
 	reqID := int(w.nextReqID.Add(1))
-	raw, msgText, tools, err := w.sendPromptRPC(reqID, map[string]any{
+	raw, msgText, tools, err := w.sendPromptRPC(ctx, reqID, map[string]any{
 		"sessionId": w.sessionID,
 		"prompt":    []map[string]string{{"type": "text", "text": text}},
 	})
@@ -116,8 +145,8 @@ func (w *worker) promptOnce(text string) (string, []string, string, error) {
 var errCancelledBeforeSend = errors.New("프롬프트 전송 전 취소됨")
 
 // sendPromptRPC 는 writeMu 안에서 취소 여부를 확인하고 session/prompt 를 보낸다.
-// sendCancelGen 도 writeMu 안에서 취소를 기록하므로, 취소 알림이 프롬프트보다 먼저 쓰이면 여기서 걸러진다.
-func (w *worker) sendPromptRPC(reqID int, params any) (json.RawMessage, string, []string, error) {
+// 취소된 턴은 프롬프트 전송 전에 여기서 걸러진다.
+func (w *worker) sendPromptRPC(ctx context.Context, reqID int, params any) (json.RawMessage, string, []string, error) {
 	req := map[string]any{"jsonrpc": "2.0", "id": reqID, "method": "session/prompt", "params": params}
 	w.writeMu.Lock()
 	if w.turnCancelled() {
@@ -129,7 +158,7 @@ func (w *worker) sendPromptRPC(reqID int, params any) (json.RawMessage, string, 
 	if err != nil {
 		return nil, "", nil, err
 	}
-	return w.readUntilResponse(reqID, false)
+	return w.readUntilResponse(reqID, false, func() { turnwatch.Report(ctx, "") })
 }
 
 func (w *worker) sendRPC(reqID int, method string, params any, suppressUpdates bool) (json.RawMessage, string, []string, error) {
@@ -145,10 +174,10 @@ func (w *worker) sendRPC(reqID int, method string, params any, suppressUpdates b
 	if err != nil {
 		return nil, "", nil, err
 	}
-	return w.readUntilResponse(reqID, suppressUpdates)
+	return w.readUntilResponse(reqID, suppressUpdates, nil)
 }
 
-func (w *worker) readUntilResponse(reqID int, suppressUpdates bool) (json.RawMessage, string, []string, error) {
+func (w *worker) readUntilResponse(reqID int, suppressUpdates bool, progress func()) (json.RawMessage, string, []string, error) {
 	chunks := []string{}
 	tools := []string{}
 	for w.reader.Scan() {
@@ -164,7 +193,9 @@ func (w *worker) readUntilResponse(reqID int, suppressUpdates bool) (json.RawMes
 			continue
 		}
 		if !suppressUpdates && env.Method == "session/update" && len(env.Params) > 0 {
-			appendUpdateFields(env.Params, &chunks, &tools)
+			if appendUpdateFields(env.Params, &chunks, &tools) && progress != nil {
+				progress()
+			}
 		}
 		if env.ID != nil && *env.ID == reqID {
 			if env.Error != nil {

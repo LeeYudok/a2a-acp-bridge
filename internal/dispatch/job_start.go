@@ -107,8 +107,9 @@ func jobSpec(agentID string, args map[string]any, cfg jobsConfig) (board.TaskJob
 	}
 	return board.TaskJob{
 		Agent: agentID, Verify: strArg(args, "verify", ""), Resume: resume, HoldLease: boolArg(args, "hold_lease", false),
-		UntilDone: boolArg(args, "until_done", true),
-		Phase:     board.JobRunning, MaxAttempts: attempts, Runner: runnerID, RunnerPID: os.Getpid(),
+		UntilDone:    boolArg(args, "until_done", true),
+		StallTimeout: cfg.StallTimeout,
+		Phase:        board.JobRunning, MaxAttempts: attempts, Runner: runnerID, RunnerPID: os.Getpid(),
 	}, nil
 }
 

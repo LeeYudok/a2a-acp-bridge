@@ -37,6 +37,7 @@ func (d *Dispatcher) failOver(r *jobRun, reason, lastReply string) bool {
 			t.Assignee, t.SessionRef = next, ""
 			t.Job.Agent, t.Job.Fallback = next, job.Fallback
 			t.Job.Attempts, t.Job.VerifyRuns, t.Job.Phase = 0, 0, board.JobRunning
+			t.Job.Settlement = nil
 			t.Job.Mode, t.Job.Model, t.Job.SessionName, t.Job.ReadOnly = "", "", "", job.ReadOnly
 			if _, isACP := backend.(acpBackend); isACP {
 				t.Job.Mode = mode

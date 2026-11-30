@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"time"
 
 	"github.com/LeeYudok/dok3orchestrator/internal/board"
 	"github.com/LeeYudok/dok3orchestrator/internal/datadir"
@@ -17,7 +18,8 @@ type jobsConfig struct {
 	// DefaultFallback 은 위임에 fallback 이 없을 때 쓰는 대체 에이전트 체인이다. 위임 대상은 빼고 쓴다.
 	DefaultFallback []string `json:"default_fallback,omitempty"`
 	// MaxAttempts 는 위임에 max_attempts 가 없을 때의 기본값이다(0 이면 내장 기본값).
-	MaxAttempts int `json:"max_attempts,omitempty"`
+	MaxAttempts  int    `json:"max_attempts,omitempty"`
+	StallTimeout string `json:"stall_timeout,omitempty"`
 	// Judge 는 완료 판정 기본값이다: "auto"(기본) 또는 "off".
 	Judge string `json:"judge,omitempty"`
 	// JudgeAgents 는 완료 판정자 후보 순서다. 비어 있으면 DefaultFallback 을 쓴다.
@@ -50,6 +52,12 @@ func loadJobsConfig() (jobsConfig, error) {
 	}
 	if cfg.Judge != "" && cfg.Judge != judgeAuto && cfg.Judge != judgeOff {
 		return jobsConfig{}, fmt.Errorf("jobs.json judge 는 %s 또는 %s 이어야 합니다: %q", judgeAuto, judgeOff, cfg.Judge)
+	}
+	if cfg.StallTimeout != "" {
+		idle, err := time.ParseDuration(cfg.StallTimeout)
+		if err != nil || idle <= 0 {
+			return jobsConfig{}, fmt.Errorf("jobs.json stall_timeout must be a positive duration: %q", cfg.StallTimeout)
+		}
 	}
 	return cfg, nil
 }

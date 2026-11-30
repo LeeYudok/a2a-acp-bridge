@@ -11,6 +11,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/LeeYudok/dok3orchestrator/internal/turnwatch"
 )
 
 // DefaultPermissionMode 는 권한 모드를 주지 않았을 때 쓰는 값이다. 읽기 전용이다.
@@ -71,6 +73,7 @@ func Run(ctx context.Context, cwd, permissionMode, prompt, sessionID string) (Re
 		args = append(parts[1:], args...)
 	}
 	cmd := exec.CommandContext(ctx, cmdName, args...)
+	turnwatch.IsolateCommand(cmd)
 	cmd.Dir = cwd
 	cmd.Stdin = strings.NewReader(prompt)
 	// 취소 뒤 claude 의 자식 프로세스가 stdout 을 붙잡고 있어도 Wait 가 끝나게 한다
