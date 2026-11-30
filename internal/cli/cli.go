@@ -102,6 +102,9 @@ func runServeCmd(d *dispatch.Dispatcher, rest []string) error {
 	if err := fs.Parse(rest); err != nil {
 		return err
 	}
+	if *every < minRecoverInterval {
+		return fmt.Errorf("serve-a2a: -recover-interval 은 %s 이상이어야 합니다: %s", minRecoverInterval, *every)
+	}
 	return a2a.ListenAndServe(d, *addr, func() { watchRecover(d, *every) })
 }
 

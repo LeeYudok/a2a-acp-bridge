@@ -119,4 +119,11 @@ func TestHealthzBypassesTokenAndLeaksNothing(t *testing.T) {
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("토큰 없는 /agents = %d, 원하는 값 401", rec.Code)
 	}
+	for _, req := range []*http.Request{httptest.NewRequest(http.MethodPost, "/healthz", nil), httptest.NewRequest(http.MethodGet, "/healthz/sub", nil)} {
+		rec = httptest.NewRecorder()
+		withHealthz(RequireToken("secret", http.NotFoundHandler())).ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("%s %s = %d, 원하는 값 401", req.Method, req.URL.Path, rec.Code)
+		}
+	}
 }

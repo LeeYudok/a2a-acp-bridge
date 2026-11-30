@@ -45,6 +45,9 @@ func (j jobFlags) apply(fs *flag.FlagSet, args map[string]any) map[string]any {
 // defaultRecoverInterval 은 상주 프로세스가 주인 잃은 작업을 넘겨받는 기본 주기다(#76)
 const defaultRecoverInterval = 30 * time.Second
 
+// minRecoverInterval 은 감시 주기 하한이다. 너무 짧으면 보드 잠금을 쉬지 않고 잡는다.
+const minRecoverInterval = time.Second
+
 // watchRecover 는 상주 프로세스에서 every 마다 고아 작업을 넘겨받고 결과를 stderr 에 남긴다(#67·#76).
 // Dispatcher.Close 가 감시를 먼저 멈춘다.
 func watchRecover(d *dispatch.Dispatcher, every time.Duration) {

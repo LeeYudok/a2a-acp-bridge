@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -91,5 +92,13 @@ func TestInboxPeekAndCoordCLI(t *testing.T) {
 	cur, err := b.GetCoordinator()
 	if err != nil || cur == nil || cur.Leader != "hermes" || cur.Term != 2 {
 		t.Fatalf("coord handoff 결과 불일치: cur=%+v, err=%v", cur, err)
+	}
+}
+
+func TestServeRejectsTooShortRecoverInterval(t *testing.T) {
+	for _, v := range []string{"0s", "-5s", "500ms"} {
+		if err := runServeCmd(nil, []string{"-addr", "127.0.0.1:0", "-recover-interval", v}); err == nil || !strings.Contains(err.Error(), "recover-interval") {
+			t.Fatalf("-recover-interval %s 를 받아들임: %v", v, err)
+		}
 	}
 }
