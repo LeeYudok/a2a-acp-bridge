@@ -6,8 +6,8 @@ import (
 	"encoding/hex"
 	"fmt"
 
-	"github.com/LeeYudok/dok3-orchestrator/internal/agents"
-	"github.com/LeeYudok/dok3-orchestrator/internal/pi"
+	"github.com/LeeYudok/dok3orchestrator/internal/agents"
+	"github.com/LeeYudok/dok3orchestrator/internal/pi"
 )
 
 // PiDelegateResult 는 Pi 에이전트 위임 결과다.

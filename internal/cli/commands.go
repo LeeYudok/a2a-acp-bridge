@@ -5,8 +5,8 @@ import (
 	"flag"
 	"fmt"
 
-	"github.com/LeeYudok/dok3-orchestrator/internal/acp"
-	"github.com/LeeYudok/dok3-orchestrator/internal/dispatch"
+	"github.com/LeeYudok/dok3orchestrator/internal/acp"
+	"github.com/LeeYudok/dok3orchestrator/internal/dispatch"
 )
 
 func runAskAgyCmd(ctx context.Context, d *dispatch.Dispatcher, cwd string, rest []string) error {

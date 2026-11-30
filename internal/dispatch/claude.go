@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/LeeYudok/dok3-orchestrator/internal/claude"
+	"github.com/LeeYudok/dok3orchestrator/internal/claude"
 )
 
 // ClaudeDelegateResult 는 a2a_delegate_to_claude 응답이다

@@ -1,37 +1,40 @@
 **English** | [한국어](README.ko.md) | [中文](README.zh.md) | [日本語](README.ja.md)
 
-# dok3-orchestrator
+# dok3orchestrator
 
-`dok3-orchestrator` is a **single-binary Go orchestrator & MCP/A2A/ACP bridge** that lets multiple AI coding agents (`agy`, `codex`, `claude`, `hermes`, `pi`, and any dynamic CLI registered in `agents.json`) delegate tasks to one another and coordinate through a shared board.
+`dok3orchestrator` is a **single-binary Go orchestrator & MCP/A2A/ACP bridge** that lets multiple AI coding agents (`agy`, `codex`, `claude`, `hermes`, `pi`, and any dynamic CLI registered in `agents.json`) delegate tasks to one another and coordinate through a shared board.
 
 - **Built-in executors**: `agy` (persistent ACP session pool), `codex` (`codex exec --json`), `claude` (`claude -p --output-format json`)
 - **Dynamic executors (`agents.json`)**: `pi` (`pi -p --mode json --session-id` multi-turn & session resume), `hermes` (`hermes acp --accept-hooks` persistent ACP), and generic `command` CLIs
-- **Interfaces**: MCP stdio server (`dok3-orchestrator mcp`), A2A HTTP server (`serve-a2a`), CLI (`ask-agent`, `ask-agy`, `ask-codex`, `ask-claude`, `coord`, `pool`, `cards`)
+- **Interfaces**: MCP stdio server (`dok3orchestrator mcp`), A2A HTTP server (`serve-a2a`), CLI (`ask-agent`, `ask-agy`, `ask-codex`, `ask-claude`, `coord`, `pool`, `cards`)
 - **Zero external dependencies**: Built with Go 1.22+ standard library only (no Node.js, Python, or third-party Go packages). Copy one binary to run anywhere, including air-gapped Linux or SSH hosts.
 
 ```sh
 # 1. Build and install
-go build -o ~/.local/bin/dok3-orchestrator ./cmd/dok3-orchestrator
+go build -o ~/.local/bin/dok3orchestrator ./cmd/dok3orchestrator
 
 # 2. Register MCP server in AGY, Codex, and Claude Code
-agy mcp add --env A2A_AGENT_ID=agy dok3-orchestrator -- ~/.local/bin/dok3-orchestrator mcp
-codex mcp add --env A2A_AGENT_ID=codex dok3-orchestrator -- ~/.local/bin/dok3-orchestrator mcp
-claude mcp add dok3-orchestrator -e A2A_AGENT_ID=claude -- ~/.local/bin/dok3-orchestrator mcp
+agy mcp add --env A2A_AGENT_ID=agy dok3orchestrator -- ~/.local/bin/dok3orchestrator mcp
+codex mcp add --env A2A_AGENT_ID=codex dok3orchestrator -- ~/.local/bin/dok3orchestrator mcp
+claude mcp add dok3orchestrator -e A2A_AGENT_ID=claude -- ~/.local/bin/dok3orchestrator mcp
 
 # 3. Delegate multi-turn development to Pi via ask-agent
-dok3-orchestrator ask-agent --agent pi -s feat-x --sandbox workspace-write --from codex "Add unit tests for auth middleware"
-dok3-orchestrator ask-agent --agent pi -s feat-x --sandbox workspace-write --from codex "Run the new tests and verify they pass"
+dok3orchestrator ask-agent --agent pi -s feat-x --sandbox workspace-write --from codex "Add unit tests for auth middleware"
+dok3orchestrator ask-agent --agent pi -s feat-x --sandbox workspace-write --from codex "Run the new tests and verify they pass"
 
 # 4. Delegate to AGY or Claude Code using named sessions (-s)
-dok3-orchestrator ask-agy -s backend -mode auto "Review error handling in middleware"
-dok3-orchestrator ask-claude -s review "Check recent commits for missing error wrapping"
+dok3orchestrator ask-agy -s backend -mode auto "Review error handling in middleware"
+dok3orchestrator ask-claude -s review "Check recent commits for missing error wrapping"
 ```
 
 ---
 
+
+> **Renamed (#63):** the project, Go module, binary and data folder were renamed from `dok3-orchestrator` to `dok3orchestrator`. On first start, an existing `~/.local/share/dok3-orchestrator` is moved to `~/.local/share/dok3orchestrator` and a symlink is left at the old path so processes that still run the old binary keep sharing the same board. Update MCP client configs to run `dok3orchestrator mcp`.
+
 ## 0. Agent Quick-Start Guide
 
-Any AI agent (Codex, Claude Code, AGY, Hermes, etc.) can orchestrate other agents via `dok3-orchestrator` MCP using this **4-step loop**:
+Any AI agent (Codex, Claude Code, AGY, Hermes, etc.) can orchestrate other agents via `dok3orchestrator` MCP using this **4-step loop**:
 
 ### Step 1: Discover available agents & lease (`a2a_discover_agents`)
 ```json
@@ -89,7 +92,7 @@ Use `a2a_delegate_to_agent` for any registered agent. Isolate parallel tasks by 
 | `claude` | `claude` | `--resume <session_id>` | `permission_mode: "plan"` | Re-call with same `session_name` |
 | `command` | Generic CLI | One-shot | Depends on CLI | Re-call |
 
-### Dynamic `agents.json` example (`~/.local/share/dok3-orchestrator/agents.json`)
+### Dynamic `agents.json` example (`~/.local/share/dok3orchestrator/agents.json`)
 ```json
 [
   {
@@ -121,7 +124,7 @@ Use `a2a_delegate_to_agent` for any registered agent. Isolate parallel tasks by 
 
 ### Codex worker routing
 
-Set `agent` on `a2a_delegate_to_codex` or pass `ask-codex -agent ID` to run a registered Codex wrapper, for example a card with `"command": ["codex-wrapper", "-c", "model=example"]`. Codex executor commands are supported as well. The worker ID is passed to the `dok3-orchestrator` MCP server and used for board tasks and heartbeats.
+Set `agent` on `a2a_delegate_to_codex` or pass `ask-codex -agent ID` to run a registered Codex wrapper, for example a card with `"command": ["codex-wrapper", "-c", "model=example"]`. Codex executor commands are supported as well. The worker ID is passed to the `dok3orchestrator` MCP server and used for board tasks and heartbeats.
 
 `sandbox: "danger-full-access"` requires `A2A_ALLOW_YOLO=1` and the active coordinator or operator. MCP uses the host-configured `A2A_AGENT_ID` for privileged calls and coordinator lease mutations. Local operators explicitly set `A2A_AGENT_ID=user`. HTTP operators authenticate with a bearer token configured through `A2A_PRIVILEGED_WRITE_TOKEN`.
 
@@ -148,7 +151,7 @@ The monitor shows the active coordinator first. Agent rows include optional role
 Run a delegation in a dedicated checkout based on a commit, branch, or tag:
 
 ```sh
-dok3-orchestrator ask-agent -agent codex -cwd /path/to/repo -worktree HEAD -sandbox workspace-write "Add the regression test"
+dok3orchestrator ask-agent -agent codex -cwd /path/to/repo -worktree HEAD -sandbox workspace-write "Add the regression test"
 ```
 
 Use `worktree_base` in MCP delegation calls. For direct A2A delegation, authenticate with the operator bearer token configured by `A2A_PRIVILEGED_WRITE_TOKEN`. The worker starts at the new checkout's root. Uncommitted changes from the source checkout stay in the source checkout.
@@ -158,10 +161,10 @@ Each task detail records `worktree.base_commit` and `worktree.path`. The monitor
 ### Group delegation and file checkpoints
 
 ```sh
-dok3-orchestrator ask-group -agents codex,claude -worktree HEAD "Review this error handling"
-dok3-orchestrator group <group-id>
-dok3-orchestrator checkpoint <task-id>
-dok3-orchestrator restore <task-id> <checkpoint-commit>
+dok3orchestrator ask-group -agents codex,claude -worktree HEAD "Review this error handling"
+dok3orchestrator group <group-id>
+dok3orchestrator checkpoint <task-id>
+dok3orchestrator restore <task-id> <checkpoint-commit>
 ```
 
 A group pins one commit for 2–16 workers. It records each admission or execution result and its task ID, so other workers' results remain available when one fails or pool capacity is exhausted. The monitor includes each grouped task's `group_id`. MCP offers `a2a_delegate_group`, `a2a_group_status`, `a2a_task_checkpoint`, and `a2a_restore_checkpoint`.
@@ -173,7 +176,7 @@ Checkpoint a completed, failed or canceled worktree after its writers have stopp
 After a PR merges or a commit lands directly on the remote `main`, finish the task with:
 
 ```sh
-dok3-orchestrator cleanup-worktree <task-id> <published-commit-sha>
+dok3orchestrator cleanup-worktree <task-id> <published-commit-sha>
 ```
 
 The command fetches `origin/main` and verifies the published commit, the checkout HEAD and any unstaged or untracked changes before removal. It compares changes as Git content and refuses removal for staged, ignored, unmerged, or hidden-index changes. Cleanup closes named sessions that point into the removed checkout. Task history and local checkpoint refs remain available. The equivalent MCP tool is `a2a_cleanup_worktree`.
@@ -189,7 +192,7 @@ ACP delegations (`acp_delegate_to_agy`, and `a2a_delegate_to_agent` for agents w
 | `resume` / `-resume` | `manual` (default) or `session`. Decides what happens after the running process disappears. |
 | `hold_lease` / `-hold-lease` | While the job runs, renews the coordinator lease of the delegating agent before it expires. Renewal stops when the job ends. |
 
-`job.phase` is `running`, `verifying`, `reconnecting`, `interrupted` or `done`. Async jobs run in the server process and do not depend on the request connection. `serve-a2a` recovers jobs when it starts. The MCP server does so when `A2A_RECOVER_JOBS=1`. `dok3-orchestrator recover` runs recovery once and waits for resumed jobs. Recovery takes over `working` jobs whose process is gone. A job with `resume=session` and a recorded session reconnects to that ACP session and continues under the same task ID with a prompt that tells the agent to check prior progress and skip finished steps. A job stopped in the `verifying` phase reruns the check before it sends another turn. Recovery reconnects in the background, so it does not delay server start. A job that cannot reconnect, has `resume=manual`, or has used all attempts becomes `input-required` with phase `interrupted` and the reason in `job.last_error`. Recovery never takes over a job whose process is still alive, and every board change checks that the current process owns the job and that the task has not ended. Cancelled turns end as `canceled`, failed checks end as `failed`, and an empty reply without a check ends as `input-required`. `job.verified` is `true` only when the `verify` command passed. `hold_lease` requires the delegating agent to match the host-configured `A2A_AGENT_ID`. Non-ACP agents reject `verify`, `resume=session` and `hold_lease`. Codex, Claude, Pi and command delegations do not store a job record yet. A host that is powered off cannot run jobs; recovery starts when the server starts again.
+`job.phase` is `running`, `verifying`, `reconnecting`, `interrupted` or `done`. Async jobs run in the server process and do not depend on the request connection. `serve-a2a` recovers jobs when it starts. The MCP server does so when `A2A_RECOVER_JOBS=1`. `dok3orchestrator recover` runs recovery once and waits for resumed jobs. Recovery takes over `working` jobs whose process is gone. A job with `resume=session` and a recorded session reconnects to that ACP session and continues under the same task ID with a prompt that tells the agent to check prior progress and skip finished steps. A job stopped in the `verifying` phase reruns the check before it sends another turn. Recovery reconnects in the background, so it does not delay server start. A job that cannot reconnect, has `resume=manual`, or has used all attempts becomes `input-required` with phase `interrupted` and the reason in `job.last_error`. Recovery never takes over a job whose process is still alive, and every board change checks that the current process owns the job and that the task has not ended. Cancelled turns end as `canceled`, failed checks end as `failed`, and an empty reply without a check ends as `input-required`. `job.verified` is `true` only when the `verify` command passed. `hold_lease` requires the delegating agent to match the host-configured `A2A_AGENT_ID`. Non-ACP agents reject `verify`, `resume=session` and `hold_lease`. Codex, Claude, Pi and command delegations do not store a job record yet. A host that is powered off cannot run jobs; recovery starts when the server starts again.
 
 ## 1. Architecture & Protocols
 
@@ -201,7 +204,7 @@ ACP delegations (`acp_delegate_to_agy`, and `a2a_delegate_to_agent` for agents w
          │                  │                  │                  │
          ▼                  ▼                  ▼                  ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
-│ dok3-orchestrator (Single Go Binary) · internal/ packages               │
+│ dok3orchestrator (Single Go Binary) · internal/ packages               │
 │ cli ─▶ mcp · a2a ─▶ dispatch (tool routing & coordinator lease)         │
 │                                                                         │
 │ ┌───────────────┐ ┌───────────────┐ ┌───────────────┐ ┌───────────────┐ │
@@ -212,8 +215,8 @@ ACP delegations (`acp_delegate_to_agy`, and `a2a_delegate_to_agent` for agents w
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 
-- **State & locking**: Tasks, messages, and named sessions are stored in `~/.local/share/dok3-orchestrator/a2a_board.json`; coordinator leases in `coord.json`. Each file is protected by its own `flock` and atomic temp-file replacement.
-- **Pi deterministic session & crash recovery**: Before starting `pi`, `dok3-orchestrator` pre-assigns a deterministic `session_id` (`a2a-pi-<hash/task_id>`) and persists it to the board. If `pi` exits abnormally mid-turn (`ctx.Err() == nil`), it automatically retries once with the same `--session-id` (`recovered: true`).
+- **State & locking**: Tasks, messages, and named sessions are stored in `~/.local/share/dok3orchestrator/a2a_board.json`; coordinator leases in `coord.json`. Each file is protected by its own `flock` and atomic temp-file replacement.
+- **Pi deterministic session & crash recovery**: Before starting `pi`, `dok3orchestrator` pre-assigns a deterministic `session_id` (`a2a-pi-<hash/task_id>`) and persists it to the board. If `pi` exits abnormally mid-turn (`ctx.Err() == nil`), it automatically retries once with the same `--session-id` (`recovered: true`).
 
 ---
 
@@ -242,5 +245,5 @@ ACP delegations (`acp_delegate_to_agy`, and `a2a_delegate_to_agent` for agents w
 gofmt -l .
 go vet ./...
 go test -race ./...
-go build -o ~/.local/bin/dok3-orchestrator ./cmd/dok3-orchestrator
+go build -o ~/.local/bin/dok3orchestrator ./cmd/dok3orchestrator
 ```

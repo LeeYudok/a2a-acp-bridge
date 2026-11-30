@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/LeeYudok/dok3-orchestrator/internal/agents"
-	"github.com/LeeYudok/dok3-orchestrator/internal/board"
+	"github.com/LeeYudok/dok3orchestrator/internal/agents"
+	"github.com/LeeYudok/dok3orchestrator/internal/board"
 )
 
 func (d *Dispatcher) startDelegation(ctx context.Context, args map[string]any, cwd *string, from, to, prompt, session string) (board.Message, error) {
