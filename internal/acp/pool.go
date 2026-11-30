@@ -91,6 +91,11 @@ func (p *SessionPool) PromptNotify(ctx context.Context, cwd, promptText, session
 	if err2 != nil {
 		return TurnResult{}, err
 	}
+	if w2.sessionID != w.sessionID {
+		// 재시도가 맥락 없는 새 세션으로 바뀌면 조용히 이어가지 않는다
+		p.evictWorker(w2.sessionID, w2)
+		return TurnResult{}, err
+	}
 	return w2.runPromptTurn(ctx, promptText, false, mode, model, onSession)
 }
 
@@ -127,6 +132,23 @@ func (p *SessionPool) evictWorker(sessionID string, target *worker) {
 		return
 	}
 	p.mu.Unlock()
+}
+
+// ErrReconnectFailed 는 요청한 세션에 다시 붙지 못하고 다른 세션이 열렸을 때 반환한다
+var ErrReconnectFailed = errors.New("ACP 세션 재연결 실패")
+
+// Reconnect 는 세션 sessionID 에 붙은 상주 워커를 확보한다. 런타임이 그 세션을 되살리지 못하면
+// 새로 열린 세션을 닫고 ErrReconnectFailed 를 반환한다. 재시작 후 작업 재개에 쓴다(#60).
+func (p *SessionPool) Reconnect(cwd, sessionID string) error {
+	w, _, err := p.acquireWorker(cwd, sessionID)
+	if err != nil {
+		return err
+	}
+	if w.sessionID != sessionID {
+		p.evictWorker(w.sessionID, w)
+		return fmt.Errorf("%s: %w", sessionID, ErrReconnectFailed)
+	}
+	return nil
 }
 
 // Cancel 은 실행 중인 ACP 세션에 비선점 session/cancel 알림을 보낸다

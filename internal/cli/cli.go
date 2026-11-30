@@ -18,7 +18,7 @@ import (
 
 const defaultCommandTimeout = 3 * time.Minute
 
-const usage = "서브커맨드가 필요합니다 (mcp | serve-a2a | cards | ask-agent | ask-group | group | checkpoint | restore | cleanup-worktree | ask-agy | agy-sessions | ask-codex | ask-claude | sessions | cancel | set-mode | set-model | close | send | inbox | coord | pool | role | watch)"
+const usage = "서브커맨드가 필요합니다 (mcp | serve-a2a | cards | ask-agent | ask-group | group | checkpoint | restore | cleanup-worktree | ask-agy | agy-sessions | ask-codex | ask-claude | sessions | cancel | set-mode | set-model | close | send | inbox | coord | pool | role | watch | recover)"
 
 // Run 은 os.Args[1:] 를 받아 서브커맨드를 실행한다
 func Run(args []string) error {
@@ -48,7 +48,13 @@ func Run(args []string) error {
 func dispatchSubcommand(ctx context.Context, d *dispatch.Dispatcher, cwd, sub string, rest []string) error {
 	switch sub {
 	case "mcp":
+		if os.Getenv("A2A_RECOVER_JOBS") == "1" {
+			logRecover(d)
+		}
 		return mcp.Serve(ctx, d, os.Stdin, os.Stdout)
+	case "recover":
+		rep, err := d.RecoverJobs()
+		return printResult(rep, err)
 	case "serve-a2a":
 		return runServeCmd(d, rest)
 	case "cards":
@@ -95,6 +101,7 @@ func runServeCmd(d *dispatch.Dispatcher, rest []string) error {
 	if err := fs.Parse(rest); err != nil {
 		return err
 	}
+	logRecover(d)
 	return a2a.ListenAndServe(d, *addr)
 }
 
