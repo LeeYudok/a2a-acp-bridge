@@ -128,7 +128,8 @@ go build -o ~/.local/bin/dok3orchestrator ./cmd/dok3orchestrator
 ### ACP 작업 관리와 재시작 복구
 
 - ACP 위임은 보드 태스크에 `job`(전체 프롬프트·cwd·완료 조건·재개 정책·시도 횟수·단계·실행 프로세스)을 저장한다. 완료 조건 `verify` 가 실패하면 출력을 붙여 같은 세션에서 `max_attempts` 까지 다시 시도한다.
-- `serve-a2a` 는 시작할 때, MCP 서버는 `A2A_RECOVER_JOBS=1` 일 때 주인 잃은 작업을 넘겨받는다. `resume=session` 이고 세션에 다시 붙으면 같은 작업 ID 로 잇고, 아니면 `input-required`·`interrupted` 로 두고 사유를 `job.last_error` 에 남긴다. 수동 복구는 `dok3orchestrator recover` 다.
+- 작업은 끝나기 전에 멈추지 않는다(#67): `until_done`(기본 true)은 에이전트가 마지막 줄에 `DOK3_DONE` 을 쓸 때까지 같은 세션에서 계속하게 하고, 런타임 오류는 시도가 남았으면 백오프 후 재시도하며, 실행 시간 상한은 취소가 아니라 보류(`suspended`, 상태 `working`)다. `resume` 기본값은 `session` 이다.
+- `serve-a2a` 는 시작할 때와 그 뒤 1분마다, MCP 서버는 `A2A_RECOVER_JOBS=1` 일 때 주인 잃은 작업을 넘겨받는다. `resume=session` 이고 세션에 다시 붙으면 같은 작업 ID 로 잇고, 아니면 `input-required`·`interrupted` 로 두고 사유를 `job.last_error` 에 남긴다. 수동 복구는 `dok3orchestrator recover` 다.
 
 ### 6. 계열별 위임 풀
 

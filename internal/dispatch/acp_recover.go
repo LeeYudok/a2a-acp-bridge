@@ -56,7 +56,7 @@ func orphanJob(t board.Task) bool {
 // resumeJob 은 재개를 백그라운드로 시작하고, 시작할 수 없으면 그 사유를 돌려준다
 func (d *Dispatcher) resumeJob(t board.Task) string {
 	j := t.Job
-	verifyFirst := j.Phase == board.JobVerifying && j.Verify != ""
+	verifyFirst := j.Phase == board.JobVerifying && j.Verify != "" && j.VerifyRuns < j.MaxAttempts
 	switch {
 	case j.Resume != board.ResumeSession:
 		return "재개 정책이 manual 이라 자동으로 다시 실행하지 않음"

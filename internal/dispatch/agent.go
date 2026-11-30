@@ -35,7 +35,7 @@ func (d *Dispatcher) callDelegateAgent(ctx context.Context, args map[string]any)
 		return nil, fmt.Errorf("에이전트 %q 에 실행 가능한 executor 가 설정되지 않았습니다", agentID)
 	}
 	if card.Executor.Type != "acp" && usesJobOptions(args) {
-		return nil, fmt.Errorf("verify·resume=session·hold_lease 는 ACP 에이전트에서만 지원합니다 (에이전트: %s, executor: %s)", agentID, card.Executor.Type)
+		return nil, fmt.Errorf("verify·hold_lease 는 ACP 에이전트에서만 지원합니다 (에이전트: %s, executor: %s)", agentID, card.Executor.Type)
 	}
 	switch card.Executor.Type {
 	case "pi":
@@ -128,7 +128,7 @@ func (d *Dispatcher) callDelegateCommand(ctx context.Context, card agents.Card, 
 	return CommandDelegateResult{Agent: card.ID, Protocol: "CLI-oneshot", TaskID: msg.TaskID, Async: true}, nil
 }
 
-// usesJobOptions 는 ACP 작업 관리 옵션(#60)을 실제로 켰는지 본다. 기본값(manual·false·빈 값)은 무시한다.
+// usesJobOptions 는 ACP 전용 작업 옵션(#60)을 실제로 켰는지 본다. resume·until_done·max_attempts 는 비 ACP 에서 무시한다(#68 에서 지원 예정).
 func usesJobOptions(args map[string]any) bool {
-	return strArg(args, "verify", "") != "" || strArg(args, "resume", "manual") != "manual" || boolArg(args, "hold_lease", false)
+	return strArg(args, "verify", "") != "" || boolArg(args, "hold_lease", false)
 }

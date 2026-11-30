@@ -32,6 +32,8 @@ type jobRun struct {
 	verifyFirst bool
 	// strict 는 턴마다 기록된 세션에 다시 붙고, 붙지 못하면 새 세션으로 넘어가지 않는다
 	strict bool
+	// handOff 는 보류로 끝나 잠금 해제 뒤 실행 주체를 비워야 함을 뜻한다
+	handOff bool
 }
 
 // delegateACP 는 ACP 에이전트 위임을 시작한다. 실행 명세를 보드에 저장해 재시작 후에도 이어갈 수 있게 한다(#60).
@@ -72,7 +74,7 @@ func (d *Dispatcher) delegateACP(ctx context.Context, agentID string, pool *acp.
 }
 
 func jobSpec(agentID string, args map[string]any) (board.TaskJob, error) {
-	resume := strArg(args, "resume", board.ResumeManual)
+	resume := strArg(args, "resume", board.ResumeSession)
 	if resume != board.ResumeManual && resume != board.ResumeSession {
 		return board.TaskJob{}, fmt.Errorf("resume 은 %s 또는 %s 이어야 합니다: %q", board.ResumeManual, board.ResumeSession, resume)
 	}
@@ -89,7 +91,8 @@ func jobSpec(agentID string, args map[string]any) (board.TaskJob, error) {
 	}
 	return board.TaskJob{
 		Agent: agentID, Verify: strArg(args, "verify", ""), Resume: resume, HoldLease: boolArg(args, "hold_lease", false),
-		Phase: board.JobRunning, MaxAttempts: attempts, Runner: runnerID, RunnerPID: os.Getpid(),
+		UntilDone: boolArg(args, "until_done", true),
+		Phase:     board.JobRunning, MaxAttempts: attempts, Runner: runnerID, RunnerPID: os.Getpid(),
 	}, nil
 }
 
@@ -108,6 +111,7 @@ func (d *Dispatcher) goAsync(fn func(context.Context)) {
 func (d *Dispatcher) runACPJob(ctx context.Context, r jobRun) (AgyDelegateResult, error) {
 	stop := d.keepJobAlive(ctx, r.t.taskID, r.t.from)
 	defer stop()
+	defer d.releaseSuspended(&r) // defer 는 역순이라 release() 다음에 실행된다
 	release, err := d.guardCheckout(r.t.cwd, r.t.from, r.agentID, r.t.prompt, r.t.taskID, r.t.sid)
 	if err != nil {
 		return AgyDelegateResult{}, err
@@ -121,14 +125,19 @@ func (d *Dispatcher) runACPJob(ctx context.Context, r jobRun) (AgyDelegateResult
 			return AgyDelegateResult{}, err
 		}
 		if !skipTurn {
+			if oc, stopped := d.stopBeforeTurn(ctx, &r, job, res); stopped {
+				return oc.out, oc.err
+			}
 			if job, err = d.prepareJobTurn(&r); err != nil {
 				return AgyDelegateResult{}, err
 			}
-			var done bool
-			var out AgyDelegateResult
-			res, done, out, err = d.runJobTurn(ctx, &r, job)
-			if done {
-				return out, err
+			var oc turnOutcome
+			res, oc = d.runJobTurn(ctx, &r, job)
+			if oc.done {
+				return oc.out, oc.err
+			}
+			if !oc.verify {
+				continue
 			}
 		}
 		skipTurn = false
@@ -173,42 +182,51 @@ func (d *Dispatcher) jobSnapshot(taskID string) (board.TaskJob, error) {
 	return *t.Job, nil
 }
 
-// runJobTurn 은 턴 하나를 실행한다. done 이면 작업이 끝났다.
-func (d *Dispatcher) runJobTurn(ctx context.Context, r *jobRun, job board.TaskJob) (acp.TurnResult, bool, AgyDelegateResult, error) {
+// runJobTurn 은 턴 하나를 실행하고 다음 행동(종료·검증·다음 턴)을 정한다(#67)
+func (d *Dispatcher) runJobTurn(ctx context.Context, r *jobRun, job board.TaskJob) (acp.TurnResult, turnOutcome) {
 	t := &r.t
-	res, err := r.pool.PromptNotify(ctx, t.cwd, r.prompt, t.sid, t.mode, t.model, func(sid string) {
+	prompt := r.prompt
+	if job.UntilDone {
+		prompt = withDoneContract(prompt)
+	}
+	res, err := r.pool.PromptNotify(ctx, t.cwd, prompt, t.sid, t.mode, t.model, func(sid string) {
 		// 턴 시작 전에 세션 ID 를 기록해, 실행 중에도 작업 ID 로 ACP 세션을 찾을 수 있게 한다(#58).
+		// 첫 턴이 오류로 끊겨도 재시도가 같은 세션에 다시 붙도록 여기서 바로 기억한다(#67).
+		t.sid = sid
 		_, _ = d.Board.UpdateOwnedJob(t.taskID, runnerID, func(task *board.Task) error {
 			task.SessionRef = sid
 			return nil
 		})
 	})
 	if err != nil {
-		state := "failed"
-		if ctx.Err() != nil {
-			state = "canceled"
-		}
-		out, _ := d.closeJob(r, acp.TurnResult{SessionID: t.sid}, state, "실행 오류: "+err.Error(), func(j *board.TaskJob) { j.LastError = err.Error() })
-		return res, true, out, err
+		return res, d.turnError(ctx, r, job, err)
 	}
 	t.sid = res.SessionID
 	if t.sessionName != "" {
 		_, _ = d.Board.UpsertSession(t.sessionName, r.agentID, res.SessionID, t.cwd, t.mode, t.model)
 	}
+	done := hasDoneMarker(res.Response)
+	if job.UntilDone {
+		res.Response = stripDoneMarker(res.Response)
+	}
 	switch {
+	case res.StopReason == "cancelled" && deadlineHit(ctx):
+		return res, d.suspendJob(r, job, res, "실행 시간 상한에 걸려 턴을 멈춤", board.JobSuspended)
 	case res.StopReason == "cancelled":
 		out, err := d.closeJob(r, res, "canceled", res.Response, nil) // 취소는 성공 완료와 구분한다(#59)
-		return res, true, out, err
+		return res, turnOutcome{done: true, out: out, err: err}
+	case job.UntilDone && !done:
+		return res, d.continueUntilDone(r, job, res) // 완료 표시가 없으면 verify 를 돌리지 않고 이어 간다
 	case job.Verify != "":
-		return res, false, AgyDelegateResult{}, nil
-	case strings.TrimSpace(res.Response) == "":
+		return res, turnOutcome{verify: true}
+	case !job.UntilDone && strings.TrimSpace(res.Response) == "":
 		out, err := d.closeJob(r, res, "input-required", "(빈 응답: 완료 여부를 확인해야 함)", func(j *board.TaskJob) {
 			j.Phase, j.LastError = board.JobInterrupted, "빈 응답"
 		})
-		return res, true, out, err
+		return res, turnOutcome{done: true, out: out, err: err}
 	}
 	out, err := d.closeJob(r, res, "completed", res.Response, func(j *board.TaskJob) { j.LastError = "" })
-	return res, true, out, err
+	return res, turnOutcome{done: true, out: out, err: err}
 }
 
 // runJobVerify 는 완료 조건을 검사한다. 실패하고 시도가 남았으면 다음 턴 프롬프트를 준비한다.
@@ -222,6 +240,9 @@ func (d *Dispatcher) runJobVerify(ctx context.Context, r *jobRun, job board.Task
 			j.Verified, j.LastError = true, ""
 		})
 		return res2, true, err
+	case deadlineHit(ctx):
+		oc := d.suspendJob(r, job, res, "완료 조건 검증 중 실행 시간 상한에 걸림", board.JobVerifying)
+		return oc.out, true, oc.err
 	case ctx.Err() != nil:
 		res2, err := d.closeJob(r, res, "canceled", "완료 조건 검증 중 취소됨", nil)
 		return res2, true, err
