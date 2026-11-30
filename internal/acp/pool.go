@@ -72,20 +72,14 @@ func (p *SessionPool) PromptWithOptions(ctx context.Context, cwd, promptText, se
 	return p.PromptNotify(ctx, cwd, promptText, sessionID, mode, model, nil)
 }
 
-// PromptNotify 는 PromptWithOptions 와 같되, 턴을 시작하기 전에 확정된 세션 ID 를 onSession 에 알린다.
+// PromptNotify 는 PromptWithOptions 와 같되, 턴을 예약한 직후 프롬프트 전송 전에 세션 ID 를 onSession 에 알린다.
 // 재사용 워커가 실패해 새 워커로 다시 시도하면 새 세션 ID 로 한 번 더 알린다.
 func (p *SessionPool) PromptNotify(ctx context.Context, cwd, promptText, sessionID, mode, model string, onSession func(string)) (TurnResult, error) {
-	notify := func(sid string) {
-		if onSession != nil {
-			onSession(sid)
-		}
-	}
 	w, reused, err := p.acquireWorker(cwd, sessionID)
 	if err != nil {
 		return TurnResult{}, err
 	}
-	notify(w.sessionID)
-	res, err := w.runPromptTurn(ctx, promptText, reused, mode, model)
+	res, err := w.runPromptTurn(ctx, promptText, reused, mode, model, onSession)
 	if err == nil {
 		return res, nil
 	}
@@ -97,8 +91,7 @@ func (p *SessionPool) PromptNotify(ctx context.Context, cwd, promptText, session
 	if err2 != nil {
 		return TurnResult{}, err
 	}
-	notify(w2.sessionID)
-	return w2.runPromptTurn(ctx, promptText, false, mode, model)
+	return w2.runPromptTurn(ctx, promptText, false, mode, model, onSession)
 }
 
 func (p *SessionPool) acquireWorker(cwd, sessionID string) (*worker, bool, error) {
