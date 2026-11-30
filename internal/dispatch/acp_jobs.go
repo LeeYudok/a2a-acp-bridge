@@ -122,6 +122,9 @@ func (d *Dispatcher) runACPJob(ctx context.Context, r jobRun) (AgyDelegateResult
 			return AgyDelegateResult{}, err
 		}
 		if !skipTurn {
+			if oc, stopped := d.stopBeforeTurn(ctx, &r, job, res); stopped {
+				return oc.out, oc.err
+			}
 			if job, err = d.prepareJobTurn(&r); err != nil {
 				return AgyDelegateResult{}, err
 			}
@@ -185,6 +188,8 @@ func (d *Dispatcher) runJobTurn(ctx context.Context, r *jobRun, job board.TaskJo
 	}
 	res, err := r.pool.PromptNotify(ctx, t.cwd, prompt, t.sid, t.mode, t.model, func(sid string) {
 		// 턴 시작 전에 세션 ID 를 기록해, 실행 중에도 작업 ID 로 ACP 세션을 찾을 수 있게 한다(#58).
+		// 첫 턴이 오류로 끊겨도 재시도가 같은 세션에 다시 붙도록 여기서 바로 기억한다(#67).
+		t.sid = sid
 		_, _ = d.Board.UpdateOwnedJob(t.taskID, runnerID, func(task *board.Task) error {
 			task.SessionRef = sid
 			return nil
@@ -198,17 +203,19 @@ func (d *Dispatcher) runJobTurn(ctx context.Context, r *jobRun, job board.TaskJo
 		_, _ = d.Board.UpsertSession(t.sessionName, r.agentID, res.SessionID, t.cwd, t.mode, t.model)
 	}
 	done := hasDoneMarker(res.Response)
-	res.Response = stripDoneMarker(res.Response)
+	if job.UntilDone {
+		res.Response = stripDoneMarker(res.Response)
+	}
 	switch {
 	case res.StopReason == "cancelled" && deadlineHit(ctx):
-		return res, d.suspendJob(r, res, "실행 시간 상한에 걸려 턴을 멈춤")
+		return res, d.suspendJob(r, job, res, "실행 시간 상한에 걸려 턴을 멈춤", board.JobSuspended)
 	case res.StopReason == "cancelled":
 		out, err := d.closeJob(r, res, "canceled", res.Response, nil) // 취소는 성공 완료와 구분한다(#59)
 		return res, turnOutcome{done: true, out: out, err: err}
+	case job.UntilDone && !done:
+		return res, d.continueUntilDone(ctx, r, job, res) // 완료 표시가 없으면 verify 를 돌리지 않고 이어 간다
 	case job.Verify != "":
 		return res, turnOutcome{verify: true}
-	case job.UntilDone && !done:
-		return res, d.continueUntilDone(r, job, res)
 	case !job.UntilDone && strings.TrimSpace(res.Response) == "":
 		out, err := d.closeJob(r, res, "input-required", "(빈 응답: 완료 여부를 확인해야 함)", func(j *board.TaskJob) {
 			j.Phase, j.LastError = board.JobInterrupted, "빈 응답"
@@ -231,7 +238,7 @@ func (d *Dispatcher) runJobVerify(ctx context.Context, r *jobRun, job board.Task
 		})
 		return res2, true, err
 	case deadlineHit(ctx):
-		oc := d.suspendJob(r, res, "완료 조건 검증 중 실행 시간 상한에 걸림")
+		oc := d.suspendJob(r, job, res, "완료 조건 검증 중 실행 시간 상한에 걸림", board.JobVerifying)
 		return oc.out, true, oc.err
 	case ctx.Err() != nil:
 		res2, err := d.closeJob(r, res, "canceled", "완료 조건 검증 중 취소됨", nil)

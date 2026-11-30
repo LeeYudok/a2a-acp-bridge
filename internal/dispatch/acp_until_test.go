@@ -2,6 +2,8 @@ package dispatch
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -38,6 +40,8 @@ func TestUntilDoneOffKeepsSingleTurn(t *testing.T) {
 }
 
 func TestRuntimeErrorRetriesInSameSession(t *testing.T) {
+	logPath := filepath.Join(t.TempDir(), "methods.log")
+	acptest.LogMethods(t, logPath)
 	old := retryBackoff
 	retryBackoff = func(int) time.Duration { return 0 }
 	t.Cleanup(func() { retryBackoff = old })
@@ -45,6 +49,36 @@ func TestRuntimeErrorRetriesInSameSession(t *testing.T) {
 	task := delegateAgy(t, d, map[string]any{"prompt": "죽었다 살아나기 " + acptest.CrashOnce})
 	if task.State != "completed" || task.Job.Attempts != 2 || task.SessionRef != "sess-mock-1" {
 		t.Fatalf("결과 = %s/%d/%s, 원하는 값 completed/2/sess-mock-1", task.State, task.Job.Attempts, task.SessionRef)
+	}
+	raw, _ := os.ReadFile(logPath)
+	if n := strings.Count(string(raw), "session/new"); n != 1 || !strings.Contains(string(raw), "session/load") {
+		t.Fatalf("재시도가 같은 세션에 붙지 않음: session/new %d회\n%s", n, raw)
+	}
+}
+
+func TestVerifyWaitsForDoneMarker(t *testing.T) {
+	d := newTestDispatcher(t, newMockPool(t))
+	task := delegateAgy(t, d, map[string]any{"prompt": "검증 " + acptest.PartialOnce, "verify": "true"})
+	if task.State != "completed" || task.Job.Attempts != 2 || !task.Job.Verified {
+		t.Fatalf("결과 = %s/%d/%v, 원하는 값 completed/2/true", task.State, task.Job.Attempts, task.Job.Verified)
+	}
+}
+
+func TestVerifyDeadlineKeepsVerifyingPhase(t *testing.T) {
+	d := newTestDispatcher(t, newMockPool(t))
+	d.AsyncTimeout = 500 * time.Millisecond
+	task := delegateAgy(t, d, map[string]any{"prompt": "검증 오래", "verify": "sleep 5", "max_attempts": float64(1), "async": true})
+	if task.State != "working" || task.Job.Phase != board.JobVerifying || task.Job.Runner != "" {
+		t.Fatalf("검증 중 시간 상한 = %s/%s/%q, 원하는 값 working/verifying/빈 runner", task.State, task.Job.Phase, task.Job.Runner)
+	}
+}
+
+func TestDeadlineWithManualResumeNeedsReview(t *testing.T) {
+	d := newTestDispatcher(t, newMockPool(t))
+	d.AsyncTimeout = 300 * time.Millisecond
+	task := delegateAgy(t, d, map[string]any{"prompt": "오래 " + acptest.HoldPrompt, "resume": "manual", "async": true})
+	if task.State != "input-required" || task.Job.Phase != board.JobInterrupted {
+		t.Fatalf("manual 보류 = %s/%s, 원하는 값 input-required/interrupted", task.State, task.Job.Phase)
 	}
 }
 
@@ -55,13 +89,10 @@ func TestDeadlineSuspendsAndRecoveryResumes(t *testing.T) {
 	if task.State != "working" || task.Job.Phase != board.JobSuspended {
 		t.Fatalf("시간 상한 뒤 = %s/%s, 원하는 값 working/suspended", task.State, task.Job.Phase)
 	}
-	if rep, _ := d.RecoverJobs(); len(rep.Resumed) != 0 {
-		t.Fatalf("살아 있는 자기 작업을 다시 넘겨받음: %+v", rep)
+	if task.Job.Runner != "" {
+		t.Fatalf("보류한 작업의 실행 주체가 남음: %q", task.Job.Runner)
 	}
-	_, _ = d.Board.UpdateTaskJob(task.TaskID, nil, func(t *board.Task) error {
-		t.Job.Runner, t.Job.RunnerPID = "old-runner", 0 // 프로세스가 끝난 상황
-		return nil
-	})
+	// 같은 상주 프로세스의 감시도 보류 작업을 넘겨받아 잇는다
 	if rep, err := d.RecoverJobs(); err != nil || len(rep.Resumed) != 1 {
 		t.Fatalf("RecoverJobs = %+v, %v", rep, err)
 	}
