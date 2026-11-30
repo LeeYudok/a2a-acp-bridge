@@ -74,6 +74,9 @@ func (d *Dispatcher) judge(ctx context.Context, r *jobRun, job board.TaskJob, re
 	view.ReadOnly, view.Mode, view.Model, view.Sandbox, view.PermissionMode = true, "", "", "", ""
 	var lastErr error
 	for _, id := range job.JudgeAgents {
+		if ctx.Err() != nil {
+			break // 작업 자체가 취소·만료됐으면 다음 판정자를 띄우지 않는다
+		}
 		if id == r.agentID || d.Board.CooldownUntil(id) > 0 {
 			continue
 		}
