@@ -2,8 +2,10 @@ package dispatch
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -133,5 +135,91 @@ func TestDoneMarkerParsing(t *testing.T) {
 	}
 	if got := stripDoneMarker("결과\n**DOK3_DONE**"); got != "결과" {
 		t.Fatalf("stripDoneMarker = %q", got)
+	}
+	if got := stripDoneMarkers([]string{"중간", "13\nDOK3_DONE", "DOK3_DONE", "\n`DOK3_DONE`\n"}); !slices.Equal(got, []string{"중간", "13"}) {
+		t.Fatalf("stripDoneMarkers = %q, 원하는 값 [중간 13]", got)
+	}
+}
+
+func TestCodexAllMessagesDoneMarkerHandling(t *testing.T) {
+	cases := []struct {
+		name      string
+		untilDone any
+		messages  []string
+		wantResp  string
+		wantMsgs  []string
+	}{
+		{
+			name:     "until_done 기본값에서 완료 표시 제거",
+			messages: []string{"13\nDOK3_DONE"},
+			wantResp: "13",
+			wantMsgs: []string{"13"},
+		},
+		{
+			name:      "until_done 에서 표시만 있는 메시지 제외",
+			untilDone: true,
+			messages:  []string{"중간 확인", "DOK3_DONE", "13\n**DOK3_DONE**"},
+			wantResp:  "13",
+			wantMsgs:  []string{"중간 확인", "13"},
+		},
+		{
+			name:      "until_done 마지막 표시 전용 메시지 제외",
+			untilDone: true,
+			messages:  []string{"13", "`DOK3_DONE`"},
+			wantResp:  "",
+			wantMsgs:  []string{"13"},
+		},
+		{
+			name:      "until_done=false 면 all_messages 그대로 유지",
+			untilDone: false,
+			messages:  []string{"중간 확인", "13\nDOK3_DONE", "DOK3_DONE"},
+			wantResp:  "DOK3_DONE",
+			wantMsgs:  []string{"중간 확인", "13\nDOK3_DONE", "DOK3_DONE"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			var lines []string
+			lines = append(lines, `{"type":"thread.started","thread_id":"th-done-marker"}`)
+			for _, msg := range tc.messages {
+				raw, err := json.Marshal(map[string]any{
+					"type": "item.completed",
+					"item": map[string]any{"type": "agent_message", "text": msg},
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				lines = append(lines, string(raw))
+			}
+			script := filepath.Join(dir, "fake-codex")
+			if err := os.WriteFile(script+".jsonl", []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(script, []byte("#!/bin/sh\ncat \"$0.jsonl\"\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("A2A_AGENTS_FILE", filepath.Join(dir, "agents.json"))
+			t.Setenv("A2A_POOL_FILE", filepath.Join(dir, "pool.json"))
+			t.Setenv("A2A_CODEX_COMMAND", script)
+			t.Setenv("A2A_CODEX_AGENT_ID", "")
+
+			d := newTestDispatcher(t, nil)
+			args := map[string]any{"prompt": "5 더하기 8"}
+			if tc.untilDone != nil {
+				args["until_done"] = tc.untilDone
+			}
+			res, err := d.callDelegateCodex(context.Background(), args)
+			if err != nil {
+				t.Fatalf("Codex 위임 실패: %v", err)
+			}
+			if res.Response != tc.wantResp {
+				t.Fatalf("response = %q, 원하는 값 %q", res.Response, tc.wantResp)
+			}
+			if !slices.Equal(res.AllMessages, tc.wantMsgs) {
+				t.Fatalf("all_messages = %q, 원하는 값 %q", res.AllMessages, tc.wantMsgs)
+			}
+		})
 	}
 }
