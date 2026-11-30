@@ -17,6 +17,8 @@ type AgyDelegateResult struct {
 	ReusedProcess bool     `json:"reused_process"`
 	BoardWarning  string   `json:"board_warning,omitempty"`
 	Async         bool     `json:"async,omitempty"`
+	extra         jobTurn  // 실행기별 부가 정보(Codex 메시지·비용·모델). 결과 변환에만 쓴다
+	recovered     bool     // 런타임 오류 뒤 재시도로 끝났다
 }
 
 const agyProtocol = "ACP-stdio-jsonrpc-2.0"

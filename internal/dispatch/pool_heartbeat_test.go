@@ -64,7 +64,7 @@ printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"s
 	}
 	t.Setenv("A2A_CODEX_COMMAND", script)
 	d := &Dispatcher{Board: board.New(boardPath), DefaultCwd: dir}
-	got, err := d.callDelegateCodex(context.Background(), map[string]any{"prompt": "work"})
+	got, err := d.callDelegateCodex(context.Background(), map[string]any{"prompt": "work", "until_done": false})
 	if err != nil || got.Response != "still available" || !strings.Contains(got.BoardWarning, "JSON") {
 		t.Fatalf("got = %+v, err = %v", got, err)
 	}

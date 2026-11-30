@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/LeeYudok/dok3orchestrator/internal/acp"
 	"github.com/LeeYudok/dok3orchestrator/internal/acp/acptest"
@@ -15,7 +16,10 @@ import (
 	"github.com/LeeYudok/dok3orchestrator/internal/board"
 )
 
-func TestMain(m *testing.M) { acptest.Main(m) }
+func TestMain(m *testing.M) {
+	retryBackoff = func(int) time.Duration { return 0 } // 오류 재시도 백오프를 테스트에서 없앤다
+	acptest.Main(m)
+}
 
 func newTestDispatcher(t *testing.T, pool *acp.SessionPool) *Dispatcher {
 	t.Helper()

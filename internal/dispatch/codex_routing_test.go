@@ -32,7 +32,7 @@ func TestCodexWrapperRoutingAndPermission(t *testing.T) {
 	t.Setenv("A2A_BRIDGE_STORE", filepath.Join(dir, "bridge.json"))
 	t.Setenv("A2A_ALLOW_YOLO", "")
 	d := newTestDispatcher(t, nil)
-	args := map[string]any{"agent": "123", "prompt": "test", "sandbox": "danger-full-access", "from_agent": "user"}
+	args := map[string]any{"agent": "123", "prompt": "test", "until_done": false, "sandbox": "danger-full-access", "from_agent": "user"}
 	user := WithPrivilegedActor(context.Background(), "user")
 	if _, err := d.callDelegateCodex(user, args); err == nil || !strings.Contains(err.Error(), "A2A_ALLOW_YOLO") {
 		t.Fatalf("disabled full access error = %v", err)

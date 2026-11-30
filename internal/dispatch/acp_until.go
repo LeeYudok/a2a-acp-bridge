@@ -62,13 +62,16 @@ func deadlineHit(ctx context.Context) bool {
 }
 
 // continueUntilDone 은 완료 표시 없이 끝난 턴 뒤에 같은 세션으로 계속하게 한다. 시도를 다 쓰면 사람 확인으로 넘긴다.
-func (d *Dispatcher) continueUntilDone(r *jobRun, job board.TaskJob, res acp.TurnResult) turnOutcome {
+func (d *Dispatcher) continueUntilDone(r *jobRun, job board.TaskJob, res jobTurn) turnOutcome {
 	if job.Attempts < job.MaxAttempts {
 		r.prompt = continuePrompt(r.t.prompt)
 		r.strict = r.strict || r.t.sid != ""
 		return turnOutcome{}
 	}
 	reason := fmt.Sprintf("완료 표시(%s) 없이 시도 %d/%d 회를 모두 씀", doneMarker, job.Attempts, job.MaxAttempts)
+	if d.failOver(r, reason, res.Response) {
+		return turnOutcome{}
+	}
 	out, err := d.closeJob(r, res, "input-required", res.Response+"\n\n"+reason, func(j *board.TaskJob) {
 		j.Phase, j.LastError = board.JobInterrupted, reason
 	})
@@ -78,7 +81,7 @@ func (d *Dispatcher) continueUntilDone(r *jobRun, job board.TaskJob, res acp.Tur
 // turnError 는 런타임 오류를 처리한다. 시간 상한이면 보류, 명시 취소면 canceled,
 // 시도가 남았으면 백오프 후 같은 세션에 다시 붙어 이어 가고, 다 썼으면 failed 로 닫는다.
 func (d *Dispatcher) turnError(ctx context.Context, r *jobRun, job board.TaskJob, err error) turnOutcome {
-	res := acp.TurnResult{SessionID: r.t.sid, ToolCalls: []string{}}
+	res := jobTurn{TurnResult: acp.TurnResult{SessionID: r.t.sid, ToolCalls: []string{}}}
 	switch {
 	case deadlineHit(ctx):
 		return d.suspendJob(r, job, res, "실행 시간 상한에 걸림: "+err.Error(), board.JobSuspended)
@@ -96,7 +99,11 @@ func (d *Dispatcher) turnError(ctx context.Context, r *jobRun, job board.TaskJob
 			return d.turnError(ctx, r, job, err)
 		}
 		r.prompt = errorResumePrompt(r.t.prompt, err)
+		r.recovered = true
 		r.strict = r.t.sid != ""
+		return turnOutcome{}
+	}
+	if d.failOver(r, fmt.Sprintf("실행 오류로 시도 %d/%d 회를 모두 씀: %v", job.Attempts, job.MaxAttempts, err), "") {
 		return turnOutcome{}
 	}
 	out, _ := d.closeJob(r, res, "failed", "실행 오류: "+err.Error(), func(j *board.TaskJob) { j.LastError = err.Error() })
@@ -105,13 +112,13 @@ func (d *Dispatcher) turnError(ctx context.Context, r *jobRun, job board.TaskJob
 
 // stopBeforeTurn 은 새 턴을 시작하기 전에 컨텍스트를 확인한다. 시간 상한이면 시도를 쓰지 않고 보류하고,
 // 명시 취소면 canceled 로 닫는다(#67).
-func (d *Dispatcher) stopBeforeTurn(ctx context.Context, r *jobRun, job board.TaskJob, res acp.TurnResult) (turnOutcome, bool) {
+func (d *Dispatcher) stopBeforeTurn(ctx context.Context, r *jobRun, job board.TaskJob, res jobTurn) (turnOutcome, bool) {
 	switch {
 	case deadlineHit(ctx):
 		return d.suspendJob(r, job, res, "실행 시간 상한에 걸려 다음 턴을 보내지 않음", board.JobSuspended), true
 	case ctx.Err() != nil:
-		out, err := d.closeJob(r, res, "canceled", "다음 턴 전에 취소됨", nil)
-		return turnOutcome{done: true, out: out, err: err}, true
+		out, _ := d.closeJob(r, res, "canceled", "다음 턴 전에 취소됨", nil)
+		return turnOutcome{done: true, out: out, err: ctx.Err()}, true
 	}
 	return turnOutcome{}, false
 }
@@ -120,7 +127,7 @@ func (d *Dispatcher) stopBeforeTurn(ctx context.Context, r *jobRun, job board.Ta
 // 실행 주체를 비워, 상주 서버의 복구 감시(같은 프로세스 포함)가 같은 세션에서 잇게 한다. phase 가
 // verifying 이면 그대로 두어 복구가 검증부터 다시 하게 한다. 재개 정책이 manual 이거나 시도를 다 썼으면
 // 바로 사람 확인(input-required)으로 넘긴다.
-func (d *Dispatcher) suspendJob(r *jobRun, job board.TaskJob, res acp.TurnResult, reason, phase string) turnOutcome {
+func (d *Dispatcher) suspendJob(r *jobRun, job board.TaskJob, res jobTurn, reason, phase string) turnOutcome {
 	out := agyResult(r.agentID, r.t, res, "")
 	out.StopReason = "suspended"
 	if fresh, err := d.jobSnapshot(r.t.taskID); err == nil {
@@ -145,7 +152,7 @@ func (d *Dispatcher) suspendJob(r *jobRun, job board.TaskJob, res acp.TurnResult
 	return turnOutcome{done: true, out: out}
 }
 
-// releaseSuspended 는 보류한 작업의 실행 주체를 비워 복구 감시가 넘겨받게 한다. runACPJob 이
+// releaseSuspended 는 보류한 작업의 실행 주체를 비워 복구 감시가 넘겨받게 한다. runJob 이
 // 작업 폴더 잠금을 푼 다음에 불러, 넘겨받은 쪽의 guardCheckout 이 잠금 충돌로 실패하지 않게 한다.
 func (d *Dispatcher) releaseSuspended(r *jobRun) {
 	if !r.handOff {

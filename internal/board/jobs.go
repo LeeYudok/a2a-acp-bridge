@@ -32,24 +32,28 @@ var (
 
 // TaskJob 은 서버 재시작 뒤에도 작업을 이어가기 위해 보드에 저장하는 실행 명세다(#60)
 type TaskJob struct {
-	Agent       string `json:"agent"`
-	Prompt      string `json:"prompt"`
-	Cwd         string `json:"cwd"`
-	Mode        string `json:"mode,omitempty"`
-	Model       string `json:"model,omitempty"`
-	SessionName string `json:"session_name,omitempty"`
-	Verify      string `json:"verify,omitempty"`
-	Resume      string `json:"resume"`
-	HoldLease   bool   `json:"hold_lease,omitempty"`
-	UntilDone   bool   `json:"until_done,omitempty"` // 완료 표시가 나올 때까지 같은 세션에서 계속한다(#67)
-	Phase       string `json:"phase"`
-	Attempts    int    `json:"attempts"`
-	VerifyRuns  int    `json:"verify_runs,omitempty"` // verify 명령을 시작한 횟수. 검증 단계 보류·재개도 max_attempts 로 묶는다
-	MaxAttempts int    `json:"max_attempts"`
-	Runner      string `json:"runner,omitempty"`
-	RunnerPID   int    `json:"runner_pid,omitempty"`
-	LastError   string `json:"last_error,omitempty"`
-	Verified    bool   `json:"verified,omitempty"` // verify 명령이 통과해 끝났을 때만 true
+	Agent          string   `json:"agent"`
+	Prompt         string   `json:"prompt"`
+	Cwd            string   `json:"cwd"`
+	Mode           string   `json:"mode,omitempty"`
+	Sandbox        string   `json:"sandbox,omitempty"`         // Codex·Pi 샌드박스
+	PermissionMode string   `json:"permission_mode,omitempty"` // Claude 권한 모드
+	Model          string   `json:"model,omitempty"`
+	SessionName    string   `json:"session_name,omitempty"`
+	Verify         string   `json:"verify,omitempty"`
+	Resume         string   `json:"resume"`
+	HoldLease      bool     `json:"hold_lease,omitempty"`
+	UntilDone      bool     `json:"until_done,omitempty"` // 완료 표시가 나올 때까지 같은 세션에서 계속한다(#67)
+	Phase          string   `json:"phase"`
+	Attempts       int      `json:"attempts"`
+	VerifyRuns     int      `json:"verify_runs,omitempty"` // verify 명령을 시작한 횟수. 검증 단계 보류·재개도 max_attempts 로 묶는다
+	MaxAttempts    int      `json:"max_attempts"`
+	Runner         string   `json:"runner,omitempty"`
+	RunnerPID      int      `json:"runner_pid,omitempty"`
+	LastError      string   `json:"last_error,omitempty"`
+	Verified       bool     `json:"verified,omitempty"` // verify 명령이 통과해 끝났을 때만 true
+	Fallback       []string `json:"fallback,omitempty"` // 남은 대체 에이전트(#68)
+	Handoffs       []string `json:"handoffs,omitempty"` // "이전→다음: 사유" 넘김 이력
 }
 
 // UpdateTaskJob 은 보드 잠금 안에서 태스크의 작업 명세를 고친다. create 가 있으면 명세가 없을 때 만든다.
