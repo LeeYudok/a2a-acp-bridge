@@ -176,3 +176,20 @@ func TestPiDeterministicSessionIsRecordedBeforeFirstTurn(t *testing.T) {
 		t.Fatalf("Pi 세션 = %q/%s", task.SessionRef, task.Job.Phase)
 	}
 }
+
+func TestReadOnlyJobStaysReadOnlyAcrossHandoffs(t *testing.T) {
+	writeFakeClaude(t, `printf '{"type":"result","is_error":false,"result":"검토 끝\\nDOK3_DONE","session_id":"s-ro"}'`+"\n")
+	d := newTestDispatcher(t, newMockPool(t))
+	task := delegateAgy(t, d, map[string]any{
+		"prompt": "검토 " + acptest.EmptyPrompt, "mode": "plan", "max_attempts": float64(1), "fallback": []any{"claude"},
+	})
+	if task.State != "completed" || task.Job.Agent != "claude" || !task.Job.ReadOnly {
+		t.Fatalf("넘김 = %s/%s/read_only %v", task.State, task.Job.Agent, task.Job.ReadOnly)
+	}
+	if _, mode, err := d.backendFor("claude", *task.Job); err != nil || mode != "plan" {
+		t.Fatalf("넘긴 뒤 Claude 권한 = %q (%v), 원하는 값 plan", mode, err)
+	}
+	if _, sandbox, _ := d.backendFor("pi", *task.Job); sandbox != "read-only" {
+		t.Fatalf("2차 넘김 Pi 샌드박스 = %q, 원하는 값 read-only", sandbox)
+	}
+}

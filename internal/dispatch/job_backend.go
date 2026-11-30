@@ -129,7 +129,7 @@ func finishTurn(t *agyTurn, sid, response, stop string, onSession func(string), 
 
 // readOnlyJob 은 작업이 읽기 전용으로 시작됐는지 본다. 다른 실행기로 넘길 때 같은 쓰기 권한을 고르는 기준이다.
 func readOnlyJob(job board.TaskJob) bool {
-	return job.Sandbox == "read-only" || job.PermissionMode == "plan" || job.Mode == "plan"
+	return job.ReadOnly || job.Sandbox == "read-only" || job.PermissionMode == "plan" || job.Mode == "plan"
 }
 
 // backendFor 는 에이전트 ID 와 저장된 작업 명세로 실행기를 만든다. 재시작 복구와 대체 에이전트 넘김이 쓴다.

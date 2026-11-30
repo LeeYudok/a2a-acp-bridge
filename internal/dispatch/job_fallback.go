@@ -18,7 +18,8 @@ func (d *Dispatcher) failOver(r *jobRun, reason, lastReply string) bool {
 	if err != nil {
 		return false
 	}
-	job.Mode, job.Model = "", "" // ACP 모드·모델은 이전 실행기 것이라 넘기지 않는다
+	job.ReadOnly = readOnlyJob(job) // 모드를 지우기 전에 읽기 전용 여부를 고정한다
+	job.Mode, job.Model = "", ""    // ACP 모드·모델은 이전 실행기 것이라 넘기지 않는다
 	for len(job.Fallback) > 0 {
 		next := job.Fallback[0]
 		job.Fallback = job.Fallback[1:]
@@ -32,7 +33,7 @@ func (d *Dispatcher) failOver(r *jobRun, reason, lastReply string) bool {
 			t.Assignee, t.SessionRef = next, ""
 			t.Job.Agent, t.Job.Fallback = next, job.Fallback
 			t.Job.Attempts, t.Job.VerifyRuns, t.Job.Phase = 0, 0, board.JobRunning
-			t.Job.Mode, t.Job.Model, t.Job.SessionName = "", "", ""
+			t.Job.Mode, t.Job.Model, t.Job.SessionName, t.Job.ReadOnly = "", "", "", job.ReadOnly
 			if _, isACP := backend.(acpBackend); isACP {
 				t.Job.Mode = mode
 			}
