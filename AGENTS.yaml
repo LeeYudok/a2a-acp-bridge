@@ -116,7 +116,7 @@ secret_files:
 - host: local
   path: 'process environment of serve-a2a (set by the operator)'
   keys: [A2A_PRIVILEGED_WRITE_TOKEN, A2A_POOL_WRITE_TOKEN]
-  used_by: 'a2a (operator writes: coordinator lease, roles, pool settings)'
+  used_by: 'a2a operator writes: A2A_PRIVILEGED_WRITE_TOKEN for roles, worktree_base delegation and worktree paths, Codex danger-full-access; A2A_POOL_WRITE_TOKEN for pool settings'
 
 env_keys:
   cli: [A2A_AGENT_ID, A2A_RECOVER_JOBS]
