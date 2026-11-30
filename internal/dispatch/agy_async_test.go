@@ -59,3 +59,23 @@ func TestAsyncAgyTaskExposesSessionWhileRunning(t *testing.T) {
 	}
 	d.Wait()
 }
+
+func TestCancelledAsyncAgyTaskIsNotCompleted(t *testing.T) {
+	d := newTestDispatcher(t, newMockPool(t))
+	task := startHeldAgyTask(t, d)
+	if _, err := d.CallTool(context.Background(), "acp_session_control", map[string]any{"action": "cancel", "session": task.SessionRef}); err != nil {
+		t.Fatalf("cancel 실패: %v", err)
+	}
+	d.Wait()
+	got, err := d.Board.GetTask(task.TaskID)
+	if err != nil {
+		t.Fatalf("작업 조회 실패: %v", err)
+	}
+	if got.State != "canceled" {
+		t.Fatalf("취소 후 상태 = %q, 원하는 값 canceled", got.State)
+	}
+	last := got.Messages[len(got.Messages)-1]
+	if last.Content == "" {
+		t.Fatal("취소 응답 본문이 비어 있음")
+	}
+}

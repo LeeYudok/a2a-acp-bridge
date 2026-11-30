@@ -15,7 +15,7 @@ type ToolSchema struct {
 var (
 	modeEnum   = []string{"auto", "accept-edits", "plan"}
 	intentEnum = []string{"delegate", "review", "reply", "chat", "sync"}
-	stateEnum  = []string{"submitted", "working", "input-required", "completed", "failed"}
+	stateEnum  = []string{"submitted", "working", "input-required", "completed", "failed", "canceled"}
 )
 
 // fromProp 은 위임 도구의 발신자 인자다. 생략하면 Dispatcher.Caller(없으면 user)로 기록한다
