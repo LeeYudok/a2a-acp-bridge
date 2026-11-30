@@ -30,8 +30,9 @@ type worker struct {
 	nextReqID      atomic.Int64
 	turnCount      atomic.Int64
 	activePrompt   atomic.Bool
-	cancelling     atomic.Bool
-	turnGen        atomic.Int64 // 턴마다 증가한다. 다른 턴에서 시작된 취소를 거른다
+	turnGen        atomic.Int64 // 턴 세대 발급기
+	activeGen      atomic.Int64 // 실행 중인 턴의 세대, 유휴면 0
+	cancelledGen   atomic.Int64 // 마지막으로 취소된 턴의 세대
 	exited         atomic.Bool
 }
 
@@ -193,21 +194,35 @@ func (w *worker) isAlive() bool {
 	return w != nil && !w.exited.Load()
 }
 
-// sendCancel 은 writeMu 안에서 취소 플래그를 세우고 session/cancel 을 쓴다.
-// 플래그와 알림이 한 구간에 있어, 다음 턴의 프롬프트 뒤로 이전 취소가 밀려 쓰이지 않는다.
+// sendCancel 은 지금 실행 중인 턴에 취소를 보낸다. 유휴 워커면 아무것도 하지 않는다.
 func (w *worker) sendCancel() error {
-	gen := w.turnGen.Load()
+	gen := w.activeGen.Load()
+	if gen == 0 {
+		return nil
+	}
+	return w.sendCancelGen(gen)
+}
+
+// sendCancelGen 은 세대 gen 의 턴이 아직 실행 중일 때만 취소를 기록하고 session/cancel 을 쓴다.
+// 세대를 고정하므로 끝난 턴의 취소가 다음 턴에 닿지 않는다.
+func (w *worker) sendCancelGen(gen int64) error {
 	w.writeMu.Lock()
 	defer w.writeMu.Unlock()
-	if w.turnGen.Load() != gen {
-		return nil // 요청 뒤 다른 턴이 시작됐다. 이전 턴의 취소를 새 턴에 적용하지 않는다
+	if w.activeGen.Load() != gen {
+		return nil
 	}
-	w.cancelling.Store(true)
+	w.cancelledGen.Store(gen)
 	return writeJSONRPC(w.stdin, map[string]any{
 		"jsonrpc": "2.0",
 		"method":  "session/cancel",
 		"params":  map[string]any{"sessionId": w.sessionID},
 	})
+}
+
+// turnCancelled 는 실행 중인 턴이 취소됐는지 알려 준다
+func (w *worker) turnCancelled() bool {
+	gen := w.activeGen.Load()
+	return gen != 0 && w.cancelledGen.Load() == gen
 }
 
 func (w *worker) gracefulClose() {
@@ -230,10 +245,11 @@ func (w *worker) killProcess() {
 	}
 }
 
-// beginTurnCancelScope 는 writeMu 안에서 턴 세대를 올리고 취소 플래그를 비운다
-func (w *worker) beginTurnCancelScope() {
+// beginTurn 은 writeMu 안에서 새 턴 세대를 발급해 실행 중 세대로 둔다
+func (w *worker) beginTurn() int64 {
 	w.writeMu.Lock()
-	w.turnGen.Add(1)
-	w.cancelling.Store(false)
-	w.writeMu.Unlock()
+	defer w.writeMu.Unlock()
+	gen := w.turnGen.Add(1)
+	w.activeGen.Store(gen)
+	return gen
 }

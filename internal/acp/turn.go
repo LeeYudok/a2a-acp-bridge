@@ -11,25 +11,26 @@ import (
 )
 
 // runPromptTurn 은 turnMu 를 잡고 턴을 실행한다. onSession 은 턴을 예약한 직후(프롬프트 전송 전) 호출된다.
-// 그 사이 들어온 취소는 cancelling 에 남아 있어 프롬프트를 보내지 않고 cancelled 로 끝낸다(#58·#59 리뷰).
+// 취소는 턴 세대 단위로 기록되어, 전송 전 취소는 프롬프트를 보내지 않고 cancelled 로 끝난다(#58·#59).
 func (w *worker) runPromptTurn(ctx context.Context, promptText string, reused bool, mode, model string, onSession func(string)) (TurnResult, error) {
 	w.turnMu.Lock()
 	defer w.turnMu.Unlock()
 
-	w.beginTurnCancelScope()
+	gen := w.beginTurn()
 	w.activePrompt.Store(true)
 	turnDone := make(chan struct{})
 	defer func() {
 		close(turnDone)
 		w.activePrompt.Store(false)
-		// 종료 시엔 writeMu 를 기다리지 않는다. 막힌 취소 쓰기가 끝난 턴의 반환을 붙잡지 않게 한다.
-		w.turnGen.Add(1)
-		w.cancelling.Store(false)
+		w.activeGen.Store(0) // writeMu 를 기다리지 않는다. 막힌 취소 쓰기가 끝난 턴을 붙잡지 않게 한다
 	}()
+	if ctx.Err() != nil {
+		_ = w.sendCancelGen(gen)
+	}
 	go func() {
 		select {
 		case <-ctx.Done():
-			_ = w.sendCancel()
+			_ = w.sendCancelGen(gen)
 		case <-turnDone:
 		}
 	}()
@@ -37,21 +38,31 @@ func (w *worker) runPromptTurn(ctx context.Context, promptText string, reused bo
 		onSession(w.sessionID)
 	}
 	res := TurnResult{SessionID: w.sessionID, ToolCalls: []string{}, ReusedProcess: reused}
-	if err := w.applyTurnOptionsLocked(mode, model); err != nil {
-		if w.cancelling.Load() {
-			res.StopReason = "cancelled"
-			return res, nil
-		}
-		return TurnResult{}, err
-	}
-
-	text, tools, stopReason, err := w.promptWithGate(promptText)
+	text, tools, stopReason, err := w.runTurnBody(promptText, mode, model)
 	if err != nil {
 		return TurnResult{}, err
 	}
 	w.turnCount.Add(1)
 	res.Response, res.ToolCalls, res.StopReason = text, tools, stopReason
 	return res, nil
+}
+
+// runTurnBody 는 모드·모델 적용과 프롬프트를 실행한다. 취소된 턴의 오류는 cancelled 로 바꿔
+// 재사용 워커 재시도가 취소된 프롬프트를 다시 실행하지 않게 한다.
+func (w *worker) runTurnBody(promptText, mode, model string) (string, []string, string, error) {
+	err := w.applyTurnOptionsLocked(mode, model)
+	if err == nil {
+		var text, stop string
+		var tools []string
+		text, tools, stop, err = w.promptWithGate(promptText)
+		if err == nil {
+			return text, tools, stop, nil
+		}
+	}
+	if w.turnCancelled() {
+		return "", []string{}, "cancelled", nil
+	}
+	return "", nil, "", err
 }
 
 // promptWithGate 는 프롬프트를 보내고, 개인 게이트가 답을 요구하면 후속 프롬프트를 한 번 더 보낸다.
@@ -69,7 +80,7 @@ func (w *worker) promptWithGate(promptText string) (string, []string, string, er
 	switch {
 	case sr2 == "cancelled":
 		return t2, tc2, sr2, nil
-	case err2 != nil && w.cancelling.Load():
+	case err2 != nil && w.turnCancelled():
 		return "", nil, "cancelled", nil
 	case err2 != nil:
 		return text, tools, stopReason, nil
@@ -95,7 +106,7 @@ func (w *worker) promptOnce(text string) (string, []string, string, error) {
 		StopReason string `json:"stopReason"`
 	}
 	_ = json.Unmarshal(raw, &res)
-	if res.StopReason == "" && w.cancelling.Load() {
+	if res.StopReason == "" && w.turnCancelled() {
 		res.StopReason = "cancelled"
 	}
 	return msgText, tools, res.StopReason, nil
@@ -105,11 +116,11 @@ func (w *worker) promptOnce(text string) (string, []string, string, error) {
 var errCancelledBeforeSend = errors.New("프롬프트 전송 전 취소됨")
 
 // sendPromptRPC 는 writeMu 안에서 취소 여부를 확인하고 session/prompt 를 보낸다.
-// sendCancel 은 cancelling 을 먼저 세우고 writeMu 를 잡으므로, 취소가 프롬프트보다 먼저 쓰이는 일은 없다.
+// sendCancelGen 도 writeMu 안에서 취소를 기록하므로, 취소 알림이 프롬프트보다 먼저 쓰이면 여기서 걸러진다.
 func (w *worker) sendPromptRPC(reqID int, params any) (json.RawMessage, string, []string, error) {
 	req := map[string]any{"jsonrpc": "2.0", "id": reqID, "method": "session/prompt", "params": params}
 	w.writeMu.Lock()
-	if w.cancelling.Load() {
+	if w.turnCancelled() {
 		w.writeMu.Unlock()
 		return nil, "", nil, errCancelledBeforeSend
 	}
@@ -174,7 +185,7 @@ func (w *worker) replyIfAgentRequest(env envelope) bool {
 	}
 	w.writeMu.Lock()
 	defer w.writeMu.Unlock()
-	return replyToAgentRequest(w.stdin, env, w.cancelling.Load())
+	return replyToAgentRequest(w.stdin, env, w.turnCancelled())
 }
 
 func (w *worker) applyTurnOptionsLocked(mode, model string) error {
