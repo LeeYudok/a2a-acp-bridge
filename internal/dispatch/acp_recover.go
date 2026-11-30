@@ -62,13 +62,14 @@ func orphanJob(t board.Task) bool {
 func (d *Dispatcher) resumeJob(t board.Task) string {
 	j := t.Job
 	verifyFirst := j.Phase == board.JobVerifying && j.Verify != "" && j.VerifyRuns < j.MaxAttempts
+	settling := j.Phase == board.JobSettling && j.Settlement != nil
 	fresh := j.FreshResume && t.SessionRef == "" // 세션이 생기기 전에 한도로 보류한 작업은 새로 시작한다
 	switch {
 	case j.Resume != board.ResumeSession:
 		return "재개 정책이 manual 이라 자동으로 다시 실행하지 않음"
-	case !verifyFirst && !fresh && t.SessionRef == "":
+	case !settling && !verifyFirst && !fresh && t.SessionRef == "":
 		return "런타임 세션 ID 가 기록되지 않아 재연결할 수 없음"
-	case !verifyFirst && j.Attempts >= j.MaxAttempts:
+	case !settling && !verifyFirst && j.Attempts >= j.MaxAttempts:
 		return fmt.Sprintf("시도 횟수 %d/%d 를 모두 씀", j.Attempts, j.MaxAttempts)
 	}
 	backend, mode, err := d.backendFor(j.Agent, *j)
