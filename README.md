@@ -76,7 +76,7 @@ Use `a2a_delegate_to_agent` for any registered agent. Isolate parallel tasks by 
   - Pass `"async": true` for long tasks to receive a `task_id` immediately, then collect results in Step 4.
 
 ### Step 4: Collect results (`a2a_task_status` & `a2a_receive_messages`)
-- `a2a_task_status({"task_id": "task-..."})`: Check `completed` / `failed` state.
+- `a2a_task_status({"task_id": "task-..."})`: Check `completed` / `failed` / `canceled` state. A cancelled ACP turn is recorded as `canceled`, not `completed`.
 - `a2a_receive_messages({"agent_id": "codex"})`: Read `reply` messages sent back to your inbox.
 
 ### Executor Comparison
@@ -166,7 +166,7 @@ dok3-orchestrator restore <task-id> <checkpoint-commit>
 
 A group pins one commit for 2–16 workers. It records each admission or execution result and its task ID, so other workers' results remain available when one fails or pool capacity is exhausted. The monitor includes each grouped task's `group_id`. MCP offers `a2a_delegate_group`, `a2a_group_status`, `a2a_task_checkpoint`, and `a2a_restore_checkpoint`.
 
-Checkpoint a completed or failed worktree after its writers have stopped. The checkpoint is a local Git commit reachable from `refs/dok3/checkpoints/`. It captures tracked and non-ignored untracked files at their current working-tree contents, including deletions. Restore creates a fresh worktree and task record using that commit. The source task must stay on the board. Once cleanup records the shared Git directory, restore can locate the checkpoint after worktree removal. Git submodule contents, ignored untracked files, process state, and CLI conversation history are outside the file checkpoint.
+Checkpoint a completed, failed or canceled worktree after its writers have stopped. The checkpoint is a local Git commit reachable from `refs/dok3/checkpoints/`. It captures tracked and non-ignored untracked files at their current working-tree contents, including deletions. Restore creates a fresh worktree and task record using that commit. The source task must stay on the board. Once cleanup records the shared Git directory, restore can locate the checkpoint after worktree removal. Git submodule contents, ignored untracked files, process state, and CLI conversation history are outside the file checkpoint.
 
 ### Clean up after publishing
 

@@ -92,7 +92,11 @@ func (d *Dispatcher) executeAgyTurn(ctx context.Context, t agyTurn) (AgyDelegate
 		_, _ = d.Board.UpsertSession(t.sessionName, "agy", res.SessionID, t.cwd, t.mode, t.model)
 	}
 	warning := ""
-	if _, err := d.Board.CompleteDelegation("agy", t.from, res.Response, t.taskID, res.SessionID); err != nil {
+	finish := d.Board.CompleteDelegation
+	if res.StopReason == "cancelled" {
+		finish = d.Board.CancelDelegation
+	}
+	if _, err := finish("agy", t.from, res.Response, t.taskID, res.SessionID); err != nil {
 		warning = err.Error()
 	}
 	return AgyDelegateResult{

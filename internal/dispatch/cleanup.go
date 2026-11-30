@@ -28,7 +28,7 @@ func (d *Dispatcher) callCleanupWorktree(ctx context.Context, args map[string]an
 	if err != nil {
 		return CleanupResult{}, err
 	}
-	if task.Worktree == nil || (task.State != "completed" && task.State != "failed") {
+	if task.Worktree == nil || (task.State != "completed" && task.State != "failed" && task.State != "canceled") {
 		return CleanupResult{}, fmt.Errorf("task %q must have a finished worktree", id)
 	}
 	result := CleanupResult{TaskID: id, PublishedCommit: published, Cleaned: true}

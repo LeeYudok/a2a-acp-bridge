@@ -174,6 +174,15 @@ func (b *Board) CompleteDelegation(from, to, content, taskID, session string) (M
 	return b.recordMessage(from, to, content, "reply", taskID, "completed", session)
 }
 
+// CancelDelegation 은 취소로 끝난 위임의 응답을 기록하고 태스크를 canceled 로 닫는다(#59).
+// 빈 응답이면 취소 사실을 본문으로 남겨 성공 완료와 구분되게 한다.
+func (b *Board) CancelDelegation(from, to, content, taskID, session string) (Message, error) {
+	if content == "" {
+		content = "(취소됨: 응답 없음)"
+	}
+	return b.recordMessage(from, to, content, "reply", taskID, "canceled", session)
+}
+
 func (b *Board) recordMessage(fromAgent, toAgent, content, intent, taskID, state, session string) (Message, error) {
 	var msg Message
 	err := b.withLock(func() error {
