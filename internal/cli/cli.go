@@ -101,8 +101,7 @@ func runServeCmd(d *dispatch.Dispatcher, rest []string) error {
 	if err := fs.Parse(rest); err != nil {
 		return err
 	}
-	watchRecover(d)
-	return a2a.ListenAndServe(d, *addr)
+	return a2a.ListenAndServe(d, *addr, func() { watchRecover(d) })
 }
 
 func withCommandTimeout(parent context.Context, d time.Duration) (context.Context, context.CancelFunc, error) {

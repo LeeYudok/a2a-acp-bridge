@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"sync"
 	"time"
@@ -128,7 +129,8 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 
 // ListenAndServe 는 ReadHeaderTimeout 이 걸린 A2A HTTP 서버를 띄운다.
 // 토큰(ServerToken)이 있으면 모든 요청에 Bearer 토큰을 요구하고, 없으면 루프백 주소에서만 뜬다(#56).
-func ListenAndServe(d *dispatch.Dispatcher, addr string) error {
+// onListen 은 주소를 확보한 뒤 요청을 받기 전에 한 번 호출된다(nil 가능).
+func ListenAndServe(d *dispatch.Dispatcher, addr string, onListen func()) error {
 	token, err := ServerToken()
 	if err != nil {
 		return err
@@ -136,10 +138,16 @@ func ListenAndServe(d *dispatch.Dispatcher, addr string) error {
 	if err := checkExposure(addr, token); err != nil {
 		return err
 	}
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	if onListen != nil {
+		onListen()
+	}
 	srv := &http.Server{
-		Addr:              addr,
 		Handler:           RequireToken(token, NewMux(d)),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
-	return srv.ListenAndServe()
+	return srv.Serve(ln)
 }

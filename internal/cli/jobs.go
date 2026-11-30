@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"context"
 	"flag"
 	"fmt"
 	"os"
@@ -36,9 +35,10 @@ func (j jobFlags) apply(args map[string]any) map[string]any {
 	return args
 }
 
-// watchRecover 는 상주 프로세스에서 1분마다 고아 작업을 넘겨받고 결과를 stderr 에 남긴다(#67)
+// watchRecover 는 상주 프로세스에서 1분마다 고아 작업을 넘겨받고 결과를 stderr 에 남긴다(#67).
+// Dispatcher.Close 가 감시를 먼저 멈춘다.
 func watchRecover(d *dispatch.Dispatcher) {
-	go d.WatchJobs(context.Background(), time.Minute, func(rep dispatch.RecoverReport, err error) {
+	d.StartWatch(time.Minute, func(rep dispatch.RecoverReport, err error) {
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "작업 복구 실패: %v\n", err)
 			return
@@ -47,16 +47,4 @@ func watchRecover(d *dispatch.Dispatcher) {
 			fmt.Fprintf(os.Stderr, "작업 복구: 재개 %v, 확인 필요 %v\n", rep.Resumed, rep.Interrupted)
 		}
 	})
-}
-
-// logRecover 는 시작할 때 주인 잃은 작업을 넘겨받고 결과를 stderr 에 남긴다
-func logRecover(d *dispatch.Dispatcher) {
-	rep, err := d.RecoverJobs()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "작업 복구 실패: %v\n", err)
-		return
-	}
-	if len(rep.Resumed)+len(rep.Interrupted) > 0 {
-		fmt.Fprintf(os.Stderr, "작업 복구: 재개 %v, 확인 필요 %v\n", rep.Resumed, rep.Interrupted)
-	}
 }

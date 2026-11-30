@@ -62,8 +62,8 @@ func deadlineHit(ctx context.Context) bool {
 }
 
 // continueUntilDone 은 완료 표시 없이 끝난 턴 뒤에 같은 세션으로 계속하게 한다. 시도를 다 쓰면 사람 확인으로 넘긴다.
-func (d *Dispatcher) continueUntilDone(r *jobRun, job board.TaskJob, res acp.TurnResult) turnOutcome {
-	if job.Attempts < job.MaxAttempts {
+func (d *Dispatcher) continueUntilDone(ctx context.Context, r *jobRun, job board.TaskJob, res acp.TurnResult) turnOutcome {
+	if job.Attempts < job.MaxAttempts || ctx.Err() != nil {
 		r.prompt = continuePrompt(r.t.prompt)
 		r.strict = r.strict || r.t.sid != ""
 		return turnOutcome{}
@@ -81,11 +81,11 @@ func (d *Dispatcher) turnError(ctx context.Context, r *jobRun, job board.TaskJob
 	res := acp.TurnResult{SessionID: r.t.sid, ToolCalls: []string{}}
 	switch {
 	case deadlineHit(ctx):
-		return d.suspendJob(r, res, "실행 시간 상한에 걸림: "+err.Error())
+		return d.suspendJob(r, job, res, "실행 시간 상한에 걸림: "+err.Error(), board.JobSuspended)
 	case ctx.Err() != nil:
 		out, _ := d.closeJob(r, res, "canceled", "실행 오류: "+err.Error(), func(j *board.TaskJob) { j.LastError = err.Error() })
 		return turnOutcome{done: true, out: out, err: err}
-	case job.Attempts < job.MaxAttempts && !errors.Is(err, acp.ErrReconnectFailed):
+	case job.Attempts < job.MaxAttempts:
 		_, _ = d.Board.UpdateOwnedJob(r.t.taskID, runnerID, func(t *board.Task) error {
 			t.Job.LastError = "재시도 예정: " + err.Error()
 			return nil
@@ -103,15 +103,38 @@ func (d *Dispatcher) turnError(ctx context.Context, r *jobRun, job board.TaskJob
 	return turnOutcome{done: true, out: out, err: err}
 }
 
-// suspendJob 은 실행 시간 상한에 걸린 작업을 닫지 않고 working 으로 둔다. 이 프로세스가 끝나면
-// 상주 서버의 복구 감시가 같은 세션에서 이어 간다(#67).
-func (d *Dispatcher) suspendJob(r *jobRun, res acp.TurnResult, reason string) turnOutcome {
-	_, err := d.Board.UpdateOwnedJob(r.t.taskID, runnerID, func(t *board.Task) error {
-		t.Job.Phase, t.Job.LastError = board.JobSuspended, reason
-		return nil
-	})
+// stopBeforeTurn 은 새 턴을 시작하기 전에 컨텍스트를 확인한다. 시간 상한이면 시도를 쓰지 않고 보류하고,
+// 명시 취소면 canceled 로 닫는다(#67).
+func (d *Dispatcher) stopBeforeTurn(ctx context.Context, r *jobRun, job board.TaskJob, res acp.TurnResult) (turnOutcome, bool) {
+	switch {
+	case deadlineHit(ctx):
+		return d.suspendJob(r, job, res, "실행 시간 상한에 걸려 다음 턴을 보내지 않음", board.JobSuspended), true
+	case ctx.Err() != nil:
+		out, err := d.closeJob(r, res, "canceled", "다음 턴 전에 취소됨", nil)
+		return turnOutcome{done: true, out: out, err: err}, true
+	}
+	return turnOutcome{}, false
+}
+
+// suspendJob 은 실행 시간 상한에 걸린 작업을 닫지 않는다(#67). 이어 갈 수 있으면 state 는 working 으로 두고
+// 실행 주체를 비워, 상주 서버의 복구 감시(같은 프로세스 포함)가 같은 세션에서 잇게 한다. phase 가
+// verifying 이면 그대로 두어 복구가 검증부터 다시 하게 한다. 재개 정책이 manual 이거나 시도를 다 썼으면
+// 바로 사람 확인(input-required)으로 넘긴다.
+func (d *Dispatcher) suspendJob(r *jobRun, job board.TaskJob, res acp.TurnResult, reason, phase string) turnOutcome {
 	out := agyResult(r.agentID, r.t, res, "")
 	out.StopReason = "suspended"
+	resumable := job.Resume == board.ResumeSession &&
+		(phase == board.JobVerifying || (job.Attempts < job.MaxAttempts && r.t.sid != ""))
+	if !resumable {
+		d.interruptJob(r.t.taskID, reason+". 자동으로 이어 갈 수 없음(재개 정책·시도 횟수·세션 확인)")
+		out.StopReason = "interrupted"
+		return turnOutcome{done: true, out: out}
+	}
+	_, err := d.Board.UpdateOwnedJob(r.t.taskID, runnerID, func(t *board.Task) error {
+		t.Job.Phase, t.Job.LastError = phase, "보류: "+reason
+		t.Job.Runner, t.Job.RunnerPID = "", 0
+		return nil
+	})
 	if err != nil {
 		out.BoardWarning = err.Error()
 	}
@@ -120,6 +143,9 @@ func (d *Dispatcher) suspendJob(r *jobRun, res acp.TurnResult, reason string) tu
 
 // WatchJobs 는 ctx 가 끝날 때까지 interval 마다 고아 작업을 넘겨받는다. 상주 서버가 쓴다(#67).
 func (d *Dispatcher) WatchJobs(ctx context.Context, interval time.Duration, report func(RecoverReport, error)) {
+	if interval <= 0 {
+		interval = time.Minute
+	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
@@ -132,5 +158,31 @@ func (d *Dispatcher) WatchJobs(ctx context.Context, interval time.Duration, repo
 			return
 		case <-ticker.C:
 		}
+	}
+}
+
+// StartWatch 는 WatchJobs 를 백그라운드로 띄운다. Close 가 먼저 멈추고 끝날 때까지 기다린다.
+func (d *Dispatcher) StartWatch(interval time.Duration, report func(RecoverReport, error)) {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	d.watchMu.Lock()
+	d.watchStop = func() {
+		cancel()
+		<-done
+	}
+	d.watchMu.Unlock()
+	go func() {
+		defer close(done)
+		d.WatchJobs(ctx, interval, report)
+	}()
+}
+
+func (d *Dispatcher) stopWatch() {
+	d.watchMu.Lock()
+	stop := d.watchStop
+	d.watchStop = nil
+	d.watchMu.Unlock()
+	if stop != nil {
+		stop()
 	}
 }
