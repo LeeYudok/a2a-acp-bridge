@@ -8,8 +8,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/LeeYudok/dok3orchestrator/internal/acp"
-	"github.com/LeeYudok/dok3orchestrator/internal/agents"
 	"github.com/LeeYudok/dok3orchestrator/internal/board"
 )
 
@@ -33,6 +31,10 @@ func (d *Dispatcher) RecoverJobs() (RecoverReport, error) {
 	}
 	for _, t := range claimed {
 		if reason := d.resumeJob(t); reason != "" {
+			if d.recoverByFallback(t, "실행 프로세스가 중단됨. "+reason) {
+				rep.Resumed = append(rep.Resumed, t.TaskID)
+				continue
+			}
 			d.interruptJob(t.TaskID, "실행 프로세스가 중단됨. "+reason)
 			rep.Interrupted = append(rep.Interrupted, t.TaskID)
 			continue
@@ -65,30 +67,19 @@ func (d *Dispatcher) resumeJob(t board.Task) string {
 	case !verifyFirst && j.Attempts >= j.MaxAttempts:
 		return fmt.Sprintf("시도 횟수 %d/%d 를 모두 씀", j.Attempts, j.MaxAttempts)
 	}
-	pool, err := d.acpPoolFor(j.Agent)
+	backend, mode, err := d.backendFor(j.Agent, *j)
 	if err != nil {
 		return err.Error()
 	}
 	r := jobRun{
-		agentID: j.Agent, pool: pool, prompt: resumePrompt(j.Prompt), verifyFirst: verifyFirst, strict: true,
+		agentID: j.Agent, backend: backend, prompt: resumePrompt(j.Prompt), verifyFirst: verifyFirst, strict: true,
 		t: agyTurn{
 			from: t.Creator, cwd: j.Cwd, prompt: j.Prompt, sid: t.SessionRef,
-			sessionName: j.SessionName, mode: j.Mode, model: j.Model, taskID: t.TaskID,
+			sessionName: j.SessionName, mode: mode, model: j.Model, taskID: t.TaskID,
 		},
 	}
-	d.goAsync(func(ctx context.Context) { _, _ = d.runACPJob(ctx, r) })
+	d.goAsync(func(ctx context.Context) { _, _ = d.runJob(ctx, r) })
 	return ""
-}
-
-func (d *Dispatcher) acpPoolFor(agentID string) (*acp.SessionPool, error) {
-	if agentID == "agy" {
-		return d.pool()
-	}
-	card, ok := agents.Find(agentID)
-	if !ok || card.Executor == nil || card.Executor.Type != "acp" {
-		return nil, fmt.Errorf("ACP 에이전트 %q 를 찾을 수 없음", agentID)
-	}
-	return d.getExtraPool(card), nil
 }
 
 // interruptJob 은 자동으로 이어갈 수 없는 작업을 사람이 확인할 상태로 둔다

@@ -33,7 +33,7 @@ func runAskAgyCmd(ctx context.Context, d *dispatch.Dispatcher, cwd string, rest 
 	}
 	defer cancel()
 	d.AsyncTimeout = *timeout
-	res, err := d.CallTool(cmdCtx, "acp_delegate_to_agy", job.apply(map[string]any{
+	res, err := d.CallTool(cmdCtx, "acp_delegate_to_agy", job.apply(fs, map[string]any{
 		"worktree_base": *worktree,
 		"prompt":        fs.Arg(0),
 		"session_id":    *sid,
@@ -78,6 +78,7 @@ func runAskCodexCmd(ctx context.Context, d *dispatch.Dispatcher, cwd string, res
 	workDir := fs.String("cwd", cwd, "작업 디렉터리")
 	timeout := fs.Duration("timeout", defaultCommandTimeout, "실행 타임아웃 (예: 3m, 10m)")
 	from := fs.String("from", "", "보드에 기록할 발신자 (agy|codex|claude|user, 기본: A2A_AGENT_ID 또는 user)")
+	job := addJobFlags(fs)
 	if err := fs.Parse(rest); err != nil {
 		return err
 	}
@@ -90,7 +91,7 @@ func runAskCodexCmd(ctx context.Context, d *dispatch.Dispatcher, cwd string, res
 	}
 	defer cancel()
 	d.AsyncTimeout = *timeout
-	res, err := d.CallTool(cmdCtx, "a2a_delegate_to_codex", map[string]any{
+	res, err := d.CallTool(cmdCtx, "a2a_delegate_to_codex", job.apply(fs, map[string]any{
 		"worktree_base": *worktree,
 		"agent":         *agent,
 		"prompt":        fs.Arg(0),
@@ -100,7 +101,7 @@ func runAskCodexCmd(ctx context.Context, d *dispatch.Dispatcher, cwd string, res
 		"async":         *noWait,
 		"cwd":           explicitFlag(fs, "cwd", *workDir),
 		"from_agent":    *from,
-	})
+	}))
 	return printResult(res, err)
 }
 
@@ -196,6 +197,7 @@ func runAskClaudeCmd(ctx context.Context, d *dispatch.Dispatcher, cwd string, re
 	workDir := fs.String("cwd", cwd, "작업 디렉터리")
 	timeout := fs.Duration("timeout", defaultCommandTimeout, "실행 타임아웃 (예: 3m, 10m)")
 	from := fs.String("from", "", "보드에 기록할 발신자 (agy|codex|claude|user, 기본: A2A_AGENT_ID 또는 user)")
+	job := addJobFlags(fs)
 	if err := fs.Parse(rest); err != nil {
 		return err
 	}
@@ -208,7 +210,7 @@ func runAskClaudeCmd(ctx context.Context, d *dispatch.Dispatcher, cwd string, re
 	}
 	defer cancel()
 	d.AsyncTimeout = *timeout
-	res, err := d.CallTool(cmdCtx, "a2a_delegate_to_claude", map[string]any{
+	res, err := d.CallTool(cmdCtx, "a2a_delegate_to_claude", job.apply(fs, map[string]any{
 		"worktree_base":   *worktree,
 		"prompt":          fs.Arg(0),
 		"session_id":      *sid,
@@ -217,7 +219,7 @@ func runAskClaudeCmd(ctx context.Context, d *dispatch.Dispatcher, cwd string, re
 		"async":           *noWait,
 		"cwd":             explicitFlag(fs, "cwd", *workDir),
 		"from_agent":      *from,
-	})
+	}))
 	return printResult(res, err)
 }
 
@@ -248,7 +250,7 @@ func runAskAgentCmd(ctx context.Context, d *dispatch.Dispatcher, cwd string, res
 	}
 	defer cancel()
 	d.AsyncTimeout = *timeout
-	res, err := d.CallTool(cmdCtx, "a2a_delegate_to_agent", job.apply(map[string]any{
+	res, err := d.CallTool(cmdCtx, "a2a_delegate_to_agent", job.apply(fs, map[string]any{
 		"worktree_base":   *worktree,
 		"agent_id":        *agentID,
 		"prompt":          fs.Arg(0),

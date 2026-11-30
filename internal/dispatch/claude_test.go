@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/LeeYudok/dok3orchestrator/internal/board"
 )
 
 func TestClaudeDelegationRecordsCallerAndSession(t *testing.T) {
@@ -83,7 +85,8 @@ func TestAsyncDelegationHonorsTimeout(t *testing.T) {
 		t.Fatalf("async 작업이 타임아웃을 무시함: %s", elapsed)
 	}
 	task, err := d.Board.GetTask(raw.(ClaudeDelegateResult).TaskID)
-	if err != nil || task.State != "failed" {
-		t.Fatalf("타임아웃된 태스크 상태 = %q (%v), 원하는 값 failed", task.State, err)
+	// 시간 상한은 실패가 아니라 보류다. 이어 갈 세션이 없으면 사람 확인으로 넘긴다(#67)
+	if err != nil || task.State != "input-required" || task.Job.Phase != board.JobInterrupted {
+		t.Fatalf("타임아웃된 태스크 상태 = %q (%v), 원하는 값 input-required/interrupted", task.State, err)
 	}
 }
