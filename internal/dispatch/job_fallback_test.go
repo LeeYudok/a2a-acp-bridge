@@ -178,6 +178,7 @@ func TestPiDeterministicSessionIsRecordedBeforeFirstTurn(t *testing.T) {
 }
 
 func TestReadOnlyJobStaysReadOnlyAcrossHandoffs(t *testing.T) {
+	writeCards(t, `[{"id":"pi","executor":{"type":"pi","command":["pi"]}}]`) // 개발 머신의 agents.json 에 기대지 않는다
 	writeFakeClaude(t, `printf '{"type":"result","is_error":false,"result":"검토 끝\\nDOK3_DONE","session_id":"s-ro"}'`+"\n")
 	d := newTestDispatcher(t, newMockPool(t))
 	task := delegateAgy(t, d, map[string]any{
