@@ -52,9 +52,10 @@ type TaskJob struct {
 	Runner         string   `json:"runner,omitempty"`
 	RunnerPID      int      `json:"runner_pid,omitempty"`
 	LastError      string   `json:"last_error,omitempty"`
-	Verified       bool     `json:"verified,omitempty"` // verify 명령이 통과해 끝났을 때만 true
-	Fallback       []string `json:"fallback,omitempty"` // 남은 대체 에이전트(#68)
-	Handoffs       []string `json:"handoffs,omitempty"` // "이전→다음: 사유" 넘김 이력
+	NotBefore      float64  `json:"not_before,omitempty"` // 이 시각(Unix 초) 전에는 복구가 넘겨받지 않는다(#82)
+	Verified       bool     `json:"verified,omitempty"`   // verify 명령이 통과해 끝났을 때만 true
+	Fallback       []string `json:"fallback,omitempty"`   // 남은 대체 에이전트(#68)
+	Handoffs       []string `json:"handoffs,omitempty"`   // "이전→다음: 사유" 넘김 이력
 }
 
 // UpdateTaskJob 은 보드 잠금 안에서 태스크의 작업 명세를 고친다. create 가 있으면 명세가 없을 때 만든다.
@@ -173,4 +174,37 @@ func findTask(tasks []Task, taskID string) int {
 // terminalState 는 더 이상 실행하지 않는 태스크 상태인지 알려 준다
 func terminalState(state string) bool {
 	return state == "completed" || state == "failed" || state == "canceled"
+}
+
+// SetCooldown 은 에이전트를 until(Unix 초)까지 쓰지 않도록 기록한다(#82)
+func (b *Board) SetCooldown(agent string, until float64) error {
+	return b.withLock(func() error {
+		st, err := b.load()
+		if err != nil {
+			return err
+		}
+		if st.Cooldowns == nil {
+			st.Cooldowns = map[string]float64{}
+		}
+		if until > st.Cooldowns[agent] {
+			st.Cooldowns[agent] = until
+		}
+		return b.save(st)
+	})
+}
+
+// CooldownUntil 은 에이전트의 한도 대기가 끝나는 시각을 돌려준다. 대기 중이 아니면 0 이다.
+func (b *Board) CooldownUntil(agent string) float64 {
+	var until float64
+	_ = b.withLock(func() error {
+		st, err := b.load()
+		if err != nil {
+			return err
+		}
+		if v := st.Cooldowns[agent]; v > nowSeconds() {
+			until = v
+		}
+		return nil
+	})
+	return until
 }

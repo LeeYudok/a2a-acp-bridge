@@ -71,6 +71,8 @@ type boardState struct {
 	Tasks    []Task                     `json:"tasks"`
 	Messages []Message                  `json:"messages"`
 	Sessions []NamedSession             `json:"sessions"`
+	// Cooldowns 는 사용량 한도에 걸린 에이전트가 다시 쓰일 수 있는 시각(Unix 초)이다(#82)
+	Cooldowns map[string]float64 `json:"cooldowns,omitempty"`
 
 	// Coordinator 는 #20 이전 보드에 남은 리스를 읽기 위한 필드다. save 는 이 값을 쓰지 않는다.
 	Coordinator *CoordinatorLease `json:"coordinator,omitempty"`
