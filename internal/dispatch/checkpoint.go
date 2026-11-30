@@ -44,7 +44,7 @@ func (d *Dispatcher) checkpointSource(id string) (board.Task, error) {
 	if task.Worktree == nil || (task.Worktree.Path == "" && task.Worktree.GitDir == "") {
 		return board.Task{}, fmt.Errorf("task %q has no managed worktree", id)
 	}
-	if task.State != "completed" && task.State != "failed" {
+	if task.State != "completed" && task.State != "failed" && task.State != "canceled" {
 		return board.Task{}, fmt.Errorf("task %q must be completed or failed to use checkpoints", id)
 	}
 	return task, nil

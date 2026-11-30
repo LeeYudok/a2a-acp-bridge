@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -94,6 +95,10 @@ func handle(sc *bufio.Scanner, out io.Writer, req request) {
 	case "session/prompt":
 		fmt.Fprintln(out, `{"jsonrpc":"2.0","id":900,"method":"session/request_permission","params":{"options":[{"optionId":"allow-once","kind":"allow_once"}]}}`)
 		sc.Scan() // 권한 응답을 읽고 버린다
+		if strings.Contains(string(req.Params), HoldPrompt) {
+			holdUntilCancel(sc, out, req)
+			return
+		}
 		fmt.Fprintln(out, `{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"tool_call","name":"edit_file"}}}`)
 		fmt.Fprintln(out, `{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"모의 ACP 응답"}}}}`)
 		fmt.Fprintf(out, `{"jsonrpc":"2.0","id":%d,"result":{"stopReason":"end_turn"}}`+"\n", *req.ID)
@@ -112,4 +117,18 @@ func writeSessionList(out io.Writer, req request) {
 	}
 	body, _ := json.Marshal(map[string]any{"sessions": sessions, "nextCursor": "next-page"})
 	fmt.Fprintf(out, `{"jsonrpc":"2.0","id":%d,"result":%s}`+"\n", *req.ID, body)
+}
+
+// HoldPrompt 가 프롬프트에 들어 있으면 모의 에이전트는 session/cancel 알림이 올 때까지 턴을 끝내지 않는다.
+// 취소를 받으면 메시지 없이 stopReason "cancelled" 로 턴을 마친다.
+const HoldPrompt = "__ACPTEST_HOLD__"
+
+func holdUntilCancel(sc *bufio.Scanner, out io.Writer, req request) {
+	for sc.Scan() {
+		var msg request
+		if json.Unmarshal(sc.Bytes(), &msg) == nil && msg.Method == "session/cancel" {
+			break
+		}
+	}
+	fmt.Fprintf(out, `{"jsonrpc":"2.0","id":%d,"result":{"stopReason":"cancelled"}}`+"\n", *req.ID)
 }
