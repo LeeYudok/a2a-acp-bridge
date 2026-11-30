@@ -10,7 +10,6 @@ import (
 	"github.com/LeeYudok/dok3orchestrator/internal/board"
 
 	"github.com/LeeYudok/dok3orchestrator/internal/agents"
-
 	"github.com/LeeYudok/dok3orchestrator/internal/codex"
 )
 
@@ -28,11 +27,6 @@ type CodexDelegateResult struct {
 }
 
 const codexProtocol = "Codex-JSONL-exec"
-
-type codexTurn struct {
-	from, target, cwd, sandbox, prompt, tid, sessionName, taskID string
-	command                                                      []string
-}
 
 func (d *Dispatcher) callDelegateCodex(ctx context.Context, args map[string]any) (CodexDelegateResult, error) {
 	target := strArg(args, "agent", os.Getenv("A2A_CODEX_AGENT_ID"))
@@ -55,74 +49,21 @@ func (d *Dispatcher) callDelegateCodex(ctx context.Context, args map[string]any)
 	if err := d.checkCodexSandbox(ctx, sandbox); err != nil {
 		return CodexDelegateResult{}, err
 	}
-	turn := codexTurn{
-		command:     command,
-		from:        d.caller(args),
-		target:      target,
-		cwd:         cwd,
-		tid:         tid,
-		sandbox:     sandbox,
-		prompt:      strArg(args, "prompt", ""),
-		sessionName: sessionName,
-	}
-
-	msg, err := d.startDelegation(ctx, args, &turn.cwd, turn.from, target, turn.prompt, turn.tid)
-	if err != nil {
-		return CodexDelegateResult{}, err
-	}
-	turn.taskID = msg.TaskID
-	if !boolArg(args, "async", false) {
-		return d.executeCodexTurn(ctx, turn)
-	}
-	d.asyncWG.Add(1)
-	go func() {
-		defer d.asyncWG.Done()
-		actx, cancel := d.asyncContext()
-		defer cancel()
-		_, _ = d.executeCodexTurn(actx, turn)
-	}()
-	return CodexDelegateResult{
-		Agent:       turn.target,
-		Protocol:    codexProtocol,
-		ThreadID:    turn.tid,
-		SessionName: turn.sessionName,
-		TaskID:      turn.taskID,
-		AllMessages: []string{},
-		Async:       true,
-	}, nil
+	// 명명 세션에는 실제로 쓴 샌드박스를 남긴다(다음 위임이 같은 샌드박스로 잇는다)
+	t := agyTurn{from: d.caller(args), cwd: cwd, sid: tid, prompt: strArg(args, "prompt", ""), sessionName: sessionName, mode: codex.EffectiveSandbox(sandbox, tid)}
+	res, err := d.startJob(ctx, args, target, codexBackend{target: target, sandbox: sandbox, command: command}, t, jobExtra{sandbox: sandbox})
+	return codexResult(res), err
 }
 
-func (d *Dispatcher) executeCodexTurn(ctx context.Context, t codexTurn) (CodexDelegateResult, error) {
-	stopHeartbeat := d.keepDelegationAlive(ctx, t.taskID)
-	defer stopHeartbeat()
-	release, err := d.guardCheckout(t.cwd, t.from, t.target, t.prompt, t.taskID, t.tid)
-	if err != nil {
-		return CodexDelegateResult{}, err
-	}
-	defer release()
-	sandbox := codex.EffectiveSandbox(t.sandbox, t.tid)
-	res, err := codex.RunAgent(ctx, t.cwd, sandbox, t.prompt, t.tid, t.target, t.command)
-	if err != nil {
-		_, _ = d.Board.UpsertTask(t.from, t.target, t.prompt, "failed", t.taskID, t.tid)
-		return CodexDelegateResult{}, err
-	}
-	if t.sessionName != "" && res.ThreadID != "" {
-		_, _ = d.Board.UpsertSession(t.sessionName, t.target, res.ThreadID, t.cwd, sandbox, "")
-	}
-	warning := ""
-	if _, err := d.Board.CompleteDelegation(t.target, t.from, res.Response, t.taskID, res.ThreadID); err != nil {
-		warning = err.Error()
+func codexResult(r AgyDelegateResult) CodexDelegateResult {
+	msgs := r.extra.AllMessages
+	if msgs == nil {
+		msgs = []string{}
 	}
 	return CodexDelegateResult{
-		Agent:        t.target,
-		Protocol:     codexProtocol,
-		ThreadID:     res.ThreadID,
-		SessionName:  t.sessionName,
-		TaskID:       t.taskID,
-		BoardWarning: warning,
-		Response:     res.Response,
-		AllMessages:  res.AllMessages,
-	}, nil
+		Agent: r.Agent, Protocol: r.Protocol, ThreadID: r.SessionID, SessionName: r.SessionName, TaskID: r.TaskID,
+		Response: r.Response, AllMessages: msgs, BoardWarning: r.BoardWarning, Async: r.Async,
+	}
 }
 
 func codexCommand(cards []agents.Card, target string) ([]string, error) {

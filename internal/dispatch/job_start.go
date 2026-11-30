@@ -1,0 +1,159 @@
+package dispatch
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+
+	"github.com/LeeYudok/dok3orchestrator/internal/acp"
+	"github.com/LeeYudok/dok3orchestrator/internal/agents"
+	"github.com/LeeYudok/dok3orchestrator/internal/board"
+)
+
+// delegateACP 는 ACP 에이전트 위임을 시작한다(#60)
+func (d *Dispatcher) delegateACP(ctx context.Context, agentID string, pool *acp.SessionPool, args map[string]any) (AgyDelegateResult, error) {
+	sid, cwd := d.resolveAgentSession(agentID, args, "session_id")
+	t := agyTurn{
+		from: d.caller(args), cwd: cwd, sid: sid, prompt: strArg(args, "prompt", ""),
+		sessionName: strArg(args, "session_name", ""), mode: strArg(args, "mode", ""), model: strArg(args, "model", ""),
+	}
+	return d.startJob(ctx, args, agentID, acpBackend{pool: pool}, t, jobExtra{})
+}
+
+// jobExtra 는 실행기별 명세다
+type jobExtra struct {
+	sandbox, permissionMode string
+	// piSession 이면 세션 ID 가 없을 때 작업 ID 로 결정적인 Pi 세션 ID 를 만든다
+	piSession bool
+}
+
+// startJob 은 어느 실행기든 같은 작업 루프로 위임을 시작한다. 실행 명세를 보드에 저장해 끝까지 이어 가고,
+// 재시작 뒤 복구와 대체 에이전트 넘김을 할 수 있게 한다(#60·#67·#68). extra 는 실행기별 명세(샌드박스·권한)다.
+func (d *Dispatcher) startJob(ctx context.Context, args map[string]any, agentID string, backend jobBackend, t agyTurn, extra jobExtra) (AgyDelegateResult, error) {
+	spec, err := jobSpec(agentID, args)
+	if err != nil {
+		return AgyDelegateResult{}, err
+	}
+	spec.Sandbox, spec.PermissionMode = extra.sandbox, extra.permissionMode
+	if err := d.checkJobOptions(ctx, agentID, t.from, spec); err != nil {
+		return AgyDelegateResult{}, err
+	}
+	msg, err := d.startDelegation(ctx, args, &t.cwd, t.from, agentID, t.prompt, t.sid)
+	if err != nil {
+		return AgyDelegateResult{}, err
+	}
+	t.taskID = msg.TaskID
+	if extra.piSession && t.sid == "" {
+		t.sid = deterministicPiSessionID(agentID, t.sessionName, t.cwd, t.taskID)
+		if t.sessionName != "" {
+			_, _ = d.Board.UpsertSession(t.sessionName, agentID, t.sid, t.cwd, t.mode, t.model)
+		}
+	}
+	spec.Prompt, spec.Cwd, spec.Mode, spec.Model, spec.SessionName = t.prompt, t.cwd, t.mode, t.model, t.sessionName
+	if _, err := d.Board.UpdateTaskJob(t.taskID, &spec, nil); err != nil {
+		_, _ = d.Board.UpsertTask(t.from, agentID, t.prompt, "failed", t.taskID, t.sid)
+		return AgyDelegateResult{}, err
+	}
+	r := jobRun{agentID: agentID, backend: backend, t: t, prompt: t.prompt}
+	if !boolArg(args, "async", false) {
+		return d.runJob(ctx, r)
+	}
+	d.goAsync(func(actx context.Context) { _, _ = d.runJob(actx, r) })
+	return AgyDelegateResult{
+		Agent: agentID, Protocol: backend.protocol(), SessionID: t.sid, SessionName: t.sessionName,
+		TaskID: t.taskID, StopReason: "queued", ToolCalls: []string{}, Async: true,
+	}, nil
+}
+
+func jobSpec(agentID string, args map[string]any) (board.TaskJob, error) {
+	resume := strArg(args, "resume", board.ResumeSession)
+	if resume != board.ResumeManual && resume != board.ResumeSession {
+		return board.TaskJob{}, fmt.Errorf("resume 은 %s 또는 %s 이어야 합니다: %q", board.ResumeManual, board.ResumeSession, resume)
+	}
+	attempts := defaultJobAttempts
+	if v, ok := args["max_attempts"]; ok && v != nil {
+		n, err := poolInt(v, "max_attempts")
+		if err != nil {
+			return board.TaskJob{}, err
+		}
+		attempts = n
+	}
+	if attempts < 1 || attempts > maxJobAttempts {
+		return board.TaskJob{}, fmt.Errorf("max_attempts 는 1~%d 이어야 합니다: %d", maxJobAttempts, attempts)
+	}
+	fallback, err := stringList(args["fallback"])
+	if err != nil {
+		return board.TaskJob{}, err
+	}
+	return board.TaskJob{
+		Agent: agentID, Verify: strArg(args, "verify", ""), Resume: resume, HoldLease: boolArg(args, "hold_lease", false),
+		UntilDone: boolArg(args, "until_done", true), Fallback: fallback,
+		Phase: board.JobRunning, MaxAttempts: attempts, Runner: runnerID, RunnerPID: os.Getpid(),
+	}, nil
+}
+
+// checkJobOptions 는 hold_lease 권한과 대체 에이전트 목록을 검사한다
+func (d *Dispatcher) checkJobOptions(ctx context.Context, agentID, from string, spec board.TaskJob) error {
+	if spec.HoldLease {
+		if actor := d.PrivilegedActor(ctx); actor == "" || actor == "user" || actor != from {
+			return fmt.Errorf("hold_lease 는 호스트가 지정한 A2A_AGENT_ID 와 같은 발신자만 쓸 수 있습니다")
+		}
+	}
+	seen := []string{agentID}
+	for _, id := range spec.Fallback {
+		if slices.Contains(seen, id) {
+			return fmt.Errorf("fallback 에 같은 에이전트가 두 번 있거나 위임 대상과 같습니다: %s", id)
+		}
+		seen = append(seen, id)
+		if _, _, err := d.backendFor(id, spec); err != nil {
+			return fmt.Errorf("fallback: %w", err)
+		}
+		if card, ok := agents.Find(id); ok && card.Executor.Type == "codex" {
+			if err := d.checkCodexSandbox(ctx, spec.Sandbox); err != nil {
+				return fmt.Errorf("fallback %s: %w", id, err)
+			}
+		}
+	}
+	return nil
+}
+
+// stringList 는 JSON 배열이나 쉼표로 구분한 문자열을 문자열 목록으로 바꾼다
+func stringList(v any) ([]string, error) {
+	var out []string
+	switch x := v.(type) {
+	case nil:
+		return nil, nil
+	case string:
+		for _, part := range strings.Split(x, ",") {
+			if part = strings.TrimSpace(part); part != "" {
+				out = append(out, part)
+			}
+		}
+	case []string:
+		out = append(out, x...)
+	case []any:
+		for _, e := range x {
+			s, ok := e.(string)
+			if !ok || s == "" {
+				return nil, fmt.Errorf("fallback 은 에이전트 ID 문자열 목록이어야 합니다")
+			}
+			out = append(out, s)
+		}
+	default:
+		return nil, fmt.Errorf("fallback 은 에이전트 ID 문자열 목록이어야 합니다")
+	}
+	return out, nil
+}
+
+// goAsync 는 요청과 분리된 컨텍스트로 백그라운드 작업을 띄우고 Close 가 기다리게 한다
+func (d *Dispatcher) goAsync(fn func(context.Context)) {
+	d.asyncWG.Add(1)
+	go func() {
+		defer d.asyncWG.Done()
+		ctx, cancel := d.asyncContext()
+		defer cancel()
+		fn(ctx)
+	}()
+}

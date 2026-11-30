@@ -29,11 +29,6 @@ type PiDelegateResult struct {
 
 const piProtocol = "Pi-print-json"
 
-type piTurn struct {
-	agentID, from, cwd, sandbox, model, prompt, sid, sessionName, taskID string
-	command                                                              []string
-}
-
 func resolvePiSandbox(args map[string]any) string {
 	if s := strArg(args, "sandbox", ""); s != "" {
 		return s
@@ -63,105 +58,16 @@ func (d *Dispatcher) callDelegatePi(ctx context.Context, card agents.Card, args 
 		sid = deterministicPiSessionID(card.ID, sessionName, cwd, "")
 		_, _ = d.Board.UpsertSession(sessionName, card.ID, sid, cwd, sandbox, model)
 	}
-	turn := piTurn{
-		agentID:     card.ID,
-		from:        d.caller(args),
-		cwd:         cwd,
-		sandbox:     sandbox,
-		model:       model,
-		prompt:      strArg(args, "prompt", ""),
-		sid:         sid,
-		sessionName: sessionName,
-		command:     card.Executor.Command,
-	}
-	msg, err := d.startDelegation(ctx, args, &turn.cwd, turn.from, turn.agentID, turn.prompt, turn.sid)
-	if err != nil {
-		return PiDelegateResult{}, err
-	}
-	turn.taskID = msg.TaskID
-	if turn.sid == "" {
-		turn.sid = deterministicPiSessionID(card.ID, sessionName, turn.cwd, turn.taskID)
-		if sessionName != "" {
-			_, _ = d.Board.UpsertSession(sessionName, card.ID, turn.sid, turn.cwd, sandbox, model)
-		}
-	}
-	if !boolArg(args, "async", false) {
-		return d.executePiTurn(ctx, turn)
-	}
-	d.asyncWG.Add(1)
-	go func() {
-		defer d.asyncWG.Done()
-		actx, cancel := d.asyncContext()
-		defer cancel()
-		_, _ = d.executePiTurn(actx, turn)
-	}()
-	return PiDelegateResult{
-		Agent:       turn.agentID,
-		Protocol:    piProtocol,
-		SessionID:   turn.sid,
-		SessionName: turn.sessionName,
-		TaskID:      turn.taskID,
-		Sandbox:     turn.sandbox,
-		Model:       turn.model,
-		Async:       true,
-	}, nil
-}
-
-func (d *Dispatcher) executePiTurn(ctx context.Context, t piTurn) (PiDelegateResult, error) {
-	stopHeartbeat := d.keepDelegationAlive(ctx, t.taskID)
-	defer stopHeartbeat()
-	release, err := d.guardCheckout(t.cwd, t.from, t.agentID, t.prompt, t.taskID, t.sid)
-	if err != nil {
-		return PiDelegateResult{}, err
-	}
-	defer release()
-	opts := pi.Options{
-		Command:   t.command,
-		Cwd:       t.cwd,
-		Prompt:    t.prompt,
-		SessionID: t.sid,
-		Sandbox:   t.sandbox,
-		Model:     t.model,
-	}
-	res, err := pi.Run(ctx, opts)
-	recovered := false
-	if err != nil && ctx.Err() == nil && opts.SessionID != "" {
-		opts.Prompt = "이전 실행이 중간에 종료되었습니다. 지금까지 진행한 작업 상태를 확인하고 이어서 완료하세요.\n\n원래 지시:\n" + t.prompt
-		if retryRes, retryErr := pi.Run(ctx, opts); retryErr == nil {
-			res = retryRes
-			err = nil
-			recovered = true
-		} else {
-			err = retryErr
-		}
-	}
-	if err != nil {
-		_, _ = d.Board.UpsertTask(t.from, t.agentID, t.prompt, "failed", t.taskID, t.sid)
-		return PiDelegateResult{}, err
-	}
-	finalSID := res.SessionID
-	if finalSID == "" {
-		finalSID = t.sid
-	}
-	if t.sessionName != "" && finalSID != "" {
-		_, _ = d.Board.UpsertSession(t.sessionName, t.agentID, finalSID, t.cwd, t.sandbox, res.Model)
-	}
-	warning := ""
-	if _, err := d.Board.CompleteDelegation(t.agentID, t.from, res.Response, t.taskID, finalSID); err != nil {
-		warning = err.Error()
+	t := agyTurn{from: d.caller(args), cwd: cwd, sid: sid, prompt: strArg(args, "prompt", ""), sessionName: sessionName, mode: sandbox, model: model}
+	backend := piBackend{command: card.Executor.Command, sandbox: sandbox, model: model}
+	res, err := d.startJob(ctx, args, card.ID, backend, t, jobExtra{sandbox: sandbox, piSession: true})
+	resModel := res.extra.Model
+	if resModel == "" {
+		resModel = model
 	}
 	return PiDelegateResult{
-		Agent:        t.agentID,
-		Protocol:     piProtocol,
-		SessionID:    finalSID,
-		SessionName:  t.sessionName,
-		TaskID:       t.taskID,
-		Sandbox:      t.sandbox,
-		Model:        res.Model,
-		Response:     res.Response,
-		StopReason:   res.StopReason,
-		CostUSD:      res.CostUSD,
-		Recovered:    recovered,
-		BoardWarning: warning,
-	}, nil
+		Agent: res.Agent, Protocol: res.Protocol, SessionID: res.SessionID, SessionName: res.SessionName, TaskID: res.TaskID,
+		Sandbox: sandbox, Model: resModel, Response: res.Response, StopReason: res.StopReason, CostUSD: res.extra.CostUSD,
+		Recovered: res.recovered, BoardWarning: res.BoardWarning, Async: res.Async,
+	}, err
 }

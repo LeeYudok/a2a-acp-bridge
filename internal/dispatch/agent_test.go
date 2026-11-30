@@ -50,6 +50,7 @@ fi
 		"agent_id":     "pi",
 		"session_name": "pi-review",
 		"prompt":       "first turn",
+		"until_done":   false,
 	})
 	if err != nil {
 		t.Fatalf("turn 1 failed: %v", err)
@@ -64,6 +65,7 @@ fi
 		"session_name": "pi-review",
 		"sandbox":      "workspace-write",
 		"prompt":       "second turn",
+		"until_done":   false,
 	})
 	if err != nil {
 		t.Fatalf("turn 2 failed: %v", err)
@@ -120,6 +122,7 @@ printf '{"type":"message_end","message":{"role":"assistant","stopReason":"stop",
 		"agent_id":     "pi",
 		"session_name": "pi-crash",
 		"prompt":       "do work",
+		"until_done":   false,
 	})
 	if err != nil {
 		t.Fatalf("expected auto-recovery, got err: %v", err)

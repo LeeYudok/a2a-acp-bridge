@@ -1,12 +1,9 @@
 package dispatch
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"maps"
-	"os/exec"
-	"strings"
 
 	"github.com/LeeYudok/dok3orchestrator/internal/acp"
 	"github.com/LeeYudok/dok3orchestrator/internal/agents"
@@ -33,9 +30,6 @@ func (d *Dispatcher) callDelegateAgent(ctx context.Context, args map[string]any)
 	}
 	if !card.Executable || card.Executor == nil || len(card.Executor.Command) == 0 {
 		return nil, fmt.Errorf("에이전트 %q 에 실행 가능한 executor 가 설정되지 않았습니다", agentID)
-	}
-	if card.Executor.Type != "acp" && usesJobOptions(args) {
-		return nil, fmt.Errorf("verify·hold_lease 는 ACP 에이전트에서만 지원합니다 (에이전트: %s, executor: %s)", agentID, card.Executor.Type)
 	}
 	switch card.Executor.Type {
 	case "pi":
@@ -77,58 +71,14 @@ func (d *Dispatcher) callDelegateExtraACP(ctx context.Context, card agents.Card,
 }
 
 func (d *Dispatcher) callDelegateCommand(ctx context.Context, card agents.Card, args map[string]any) (CommandDelegateResult, error) {
-	from := d.caller(args)
-	prompt := strArg(args, "prompt", "")
-	cwd := strArg(args, "cwd", d.DefaultCwd)
-	msg, err := d.startDelegation(ctx, args, &cwd, from, card.ID, prompt, "")
-	if err != nil {
-		return CommandDelegateResult{}, err
+	if _, ok := args["until_done"]; !ok {
+		args = maps.Clone(args)
+		args["until_done"] = false // 일회성 CLI 는 완료 표시 계약을 모를 수 있어 기본으로 끈다
 	}
-	run := func(runCtx context.Context) (CommandDelegateResult, error) {
-		stopHeartbeat := d.keepDelegationAlive(runCtx, msg.TaskID)
-		defer stopHeartbeat()
-		release, err := d.guardCheckout(cwd, from, card.ID, prompt, msg.TaskID, "")
-		if err != nil {
-			return CommandDelegateResult{}, err
-		}
-		defer release()
-		cmdArgs := append([]string{}, card.Executor.Command[1:]...)
-		useStdin := card.Executor.PromptMode == "stdin"
-		if !useStdin {
-			cmdArgs = append(cmdArgs, prompt)
-		}
-		cmd := exec.CommandContext(runCtx, card.Executor.Command[0], cmdArgs...)
-		cmd.Dir = cwd
-		if useStdin {
-			cmd.Stdin = strings.NewReader(prompt)
-		}
-		var stdout, stderr bytes.Buffer
-		cmd.Stdout, cmd.Stderr = &stdout, &stderr
-		if err := cmd.Run(); err != nil {
-			_, _ = d.Board.UpsertTask(from, card.ID, prompt, "failed", msg.TaskID, "")
-			return CommandDelegateResult{}, fmt.Errorf("%s: %w (%s)", card.ID, err, strings.TrimSpace(stderr.String()))
-		}
-		resp := strings.TrimSpace(stdout.String())
-		warning := ""
-		if _, err := d.Board.CompleteDelegation(card.ID, from, resp, msg.TaskID, ""); err != nil {
-			warning = err.Error()
-		}
-		return CommandDelegateResult{Agent: card.ID, Protocol: "CLI-oneshot", TaskID: msg.TaskID, Response: resp, BoardWarning: warning}, nil
-	}
-	if !boolArg(args, "async", false) {
-		return run(ctx)
-	}
-	d.asyncWG.Add(1)
-	go func() {
-		defer d.asyncWG.Done()
-		actx, cancel := d.asyncContext()
-		defer cancel()
-		_, _ = run(actx)
-	}()
-	return CommandDelegateResult{Agent: card.ID, Protocol: "CLI-oneshot", TaskID: msg.TaskID, Async: true}, nil
-}
-
-// usesJobOptions 는 ACP 전용 작업 옵션(#60)을 실제로 켰는지 본다. resume·until_done·max_attempts 는 비 ACP 에서 무시한다(#68 에서 지원 예정).
-func usesJobOptions(args map[string]any) bool {
-	return strArg(args, "verify", "") != "" || boolArg(args, "hold_lease", false)
+	t := agyTurn{from: d.caller(args), cwd: strArg(args, "cwd", d.DefaultCwd), prompt: strArg(args, "prompt", "")}
+	res, err := d.startJob(ctx, args, card.ID, commandBackend{card: card}, t, jobExtra{})
+	return CommandDelegateResult{
+		Agent: res.Agent, Protocol: res.Protocol, TaskID: res.TaskID, Response: res.Response,
+		BoardWarning: res.BoardWarning, Async: res.Async,
+	}, err
 }
