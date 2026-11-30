@@ -32,8 +32,18 @@ type jobExtra struct {
 // startJob 은 어느 실행기든 같은 작업 루프로 위임을 시작한다. 실행 명세를 보드에 저장해 끝까지 이어 가고,
 // 재시작 뒤 복구와 대체 에이전트 넘김을 할 수 있게 한다(#60·#67·#68). extra 는 실행기별 명세(샌드박스·권한)다.
 func (d *Dispatcher) startJob(ctx context.Context, args map[string]any, agentID string, backend jobBackend, t agyTurn, extra jobExtra) (AgyDelegateResult, error) {
-	spec, err := jobSpec(agentID, args)
+	cfg, err := loadJobsConfig()
 	if err != nil {
+		return AgyDelegateResult{}, err
+	}
+	spec, err := jobSpec(agentID, args, cfg)
+	if err != nil {
+		return AgyDelegateResult{}, err
+	}
+	if spec.Fallback, _, err = d.fallbackFor(agentID, args, cfg); err != nil {
+		return AgyDelegateResult{}, err
+	}
+	if spec.Judge, spec.JudgeAgents, err = judgeSpec(args, cfg); err != nil {
 		return AgyDelegateResult{}, err
 	}
 	spec.Sandbox, spec.PermissionMode = extra.sandbox, extra.permissionMode
@@ -76,12 +86,15 @@ func (d *Dispatcher) startJob(ctx context.Context, args map[string]any, agentID 
 	}, nil
 }
 
-func jobSpec(agentID string, args map[string]any) (board.TaskJob, error) {
+func jobSpec(agentID string, args map[string]any, cfg jobsConfig) (board.TaskJob, error) {
 	resume := strArg(args, "resume", board.ResumeSession)
 	if resume != board.ResumeManual && resume != board.ResumeSession {
 		return board.TaskJob{}, fmt.Errorf("resume 은 %s 또는 %s 이어야 합니다: %q", board.ResumeManual, board.ResumeSession, resume)
 	}
 	attempts := defaultJobAttempts
+	if cfg.MaxAttempts > 0 {
+		attempts = cfg.MaxAttempts
+	}
 	if v, ok := args["max_attempts"]; ok && v != nil {
 		n, err := poolInt(v, "max_attempts")
 		if err != nil {
@@ -92,14 +105,10 @@ func jobSpec(agentID string, args map[string]any) (board.TaskJob, error) {
 	if attempts < 1 || attempts > maxJobAttempts {
 		return board.TaskJob{}, fmt.Errorf("max_attempts 는 1~%d 이어야 합니다: %d", maxJobAttempts, attempts)
 	}
-	fallback, err := stringList(args["fallback"])
-	if err != nil {
-		return board.TaskJob{}, err
-	}
 	return board.TaskJob{
 		Agent: agentID, Verify: strArg(args, "verify", ""), Resume: resume, HoldLease: boolArg(args, "hold_lease", false),
-		UntilDone: boolArg(args, "until_done", true), Fallback: fallback,
-		Phase: board.JobRunning, MaxAttempts: attempts, Runner: runnerID, RunnerPID: os.Getpid(),
+		UntilDone: boolArg(args, "until_done", true),
+		Phase:     board.JobRunning, MaxAttempts: attempts, Runner: runnerID, RunnerPID: os.Getpid(),
 	}, nil
 }
 

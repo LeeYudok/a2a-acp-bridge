@@ -77,12 +77,18 @@ func deadlineHit(ctx context.Context) bool {
 
 // continueUntilDone 은 완료 표시 없이 끝난 턴 뒤에 같은 세션으로 계속하게 한다. 시도를 다 쓰면 사람 확인으로 넘긴다.
 func (d *Dispatcher) continueUntilDone(r *jobRun, job board.TaskJob, res jobTurn) turnOutcome {
+	reason := fmt.Sprintf("완료 표시(%s) 없이 시도 %d/%d 회를 모두 씀", doneMarker, job.Attempts, job.MaxAttempts)
+	return d.continueOrStop(r, job, res, continuePrompt(r.t.prompt), reason)
+}
+
+// continueOrStop 은 시도가 남았으면 next 프롬프트로 같은 세션에서 잇고, 다 썼으면 대체 에이전트로 넘기거나
+// 사람 확인(input-required)으로 넘긴다. reason 은 시도를 다 썼을 때의 사유다.
+func (d *Dispatcher) continueOrStop(r *jobRun, job board.TaskJob, res jobTurn, next, reason string) turnOutcome {
 	if job.Attempts < job.MaxAttempts {
-		r.prompt = continuePrompt(r.t.prompt)
+		r.prompt = next
 		r.strict = r.strict || r.t.sid != ""
 		return turnOutcome{}
 	}
-	reason := fmt.Sprintf("완료 표시(%s) 없이 시도 %d/%d 회를 모두 씀", doneMarker, job.Attempts, job.MaxAttempts)
 	if d.failOver(r, reason, res.Response) {
 		return turnOutcome{}
 	}
@@ -102,6 +108,8 @@ func (d *Dispatcher) turnError(ctx context.Context, r *jobRun, job board.TaskJob
 	case ctx.Err() != nil:
 		out, _ := d.closeJob(r, res, "canceled", "실행 오류: "+err.Error(), func(j *board.TaskJob) { j.LastError = err.Error() })
 		return turnOutcome{done: true, out: out, err: err}
+	case isQuotaError(err):
+		return d.handleQuota(r, job, res, err)
 	case job.Attempts < job.MaxAttempts:
 		_, _ = d.Board.UpdateOwnedJob(r.t.taskID, runnerID, func(t *board.Task) error {
 			t.Job.LastError = "재시도 예정: " + err.Error()
