@@ -24,6 +24,13 @@ func (w *worker) runPromptTurn(ctx context.Context, promptText string, reused bo
 		w.activePrompt.Store(false)
 		w.cancelling.Store(false)
 	}()
+	go func() {
+		select {
+		case <-ctx.Done():
+			_ = w.sendCancel()
+		case <-turnDone:
+		}
+	}()
 	if onSession != nil {
 		onSession(w.sessionID)
 	}
@@ -35,14 +42,6 @@ func (w *worker) runPromptTurn(ctx context.Context, promptText string, reused bo
 		}
 		return TurnResult{}, err
 	}
-
-	go func() {
-		select {
-		case <-ctx.Done():
-			_ = w.sendCancel()
-		case <-turnDone:
-		}
-	}()
 
 	text, tools, stopReason, err := w.promptWithGate(promptText)
 	if err != nil {
@@ -66,9 +65,10 @@ func (w *worker) promptWithGate(promptText string) (string, []string, string, er
 	}
 	t2, tc2, sr2, err2 := w.promptOnce(gate.Followup(user, promptText))
 	switch {
+	case sr2 == "cancelled" || w.cancelling.Load():
+		return t2, tc2, "cancelled", nil
 	case err2 != nil:
 		return text, tools, stopReason, nil
-	case sr2 == "cancelled":
 		return t2, tc2, sr2, nil
 	case t2 != "":
 		return t2, tc2, sr2, nil
