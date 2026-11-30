@@ -206,15 +206,6 @@ func TestJobOwnershipBlocksOtherRunner(t *testing.T) {
 	}
 }
 
-func TestNonACPAgentRejectsJobOptions(t *testing.T) {
-	d := newTestDispatcher(t, nil)
-	_, err := d.CallTool(context.Background(), "a2a_delegate_to_agent", map[string]any{"agent_id": "codex", "prompt": "x", "verify": "true"})
-	if err == nil || !strings.Contains(err.Error(), "ACP") {
-		t.Fatalf("비 ACP 에이전트가 verify 를 받아들임: %v", err)
-	}
-}
-
-// 검증부터 재개했다가 실패해도, 기록된 세션이 없으면 새 세션으로 턴을 돌리지 않는다
 func TestVerifyResumeWithoutSessionDoesNotOpenNewSession(t *testing.T) {
 	d := newTestDispatcher(t, newMockPool(t))
 	id := seedOrphan(t, d, board.ResumeSession, "", deadPID(t))

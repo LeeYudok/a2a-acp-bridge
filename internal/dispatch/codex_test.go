@@ -21,7 +21,7 @@ func TestCodexNamedSessionReusesAndStoresSandbox(t *testing.T) {
 	ctx := context.Background()
 
 	raw, err := d.CallTool(ctx, "a2a_delegate_to_codex", map[string]any{
-		"prompt": "첫 턴", "session_name": "worker",
+		"prompt": "첫 턴", "until_done": false, "session_name": "worker",
 	})
 	if err != nil {
 		t.Fatalf("첫 Codex 위임 실패: %v", err)
@@ -35,7 +35,7 @@ func TestCodexNamedSessionReusesAndStoresSandbox(t *testing.T) {
 	}
 
 	raw, err = d.CallTool(ctx, "a2a_delegate_to_codex", map[string]any{
-		"prompt": "둘째 턴", "session_name": "worker",
+		"prompt": "둘째 턴", "until_done": false, "session_name": "worker",
 	})
 	if err != nil {
 		t.Fatalf("둘째 Codex 위임 실패: %v", err)
@@ -56,7 +56,7 @@ func TestCodexNamedSessionStoresExplicitReadOnly(t *testing.T) {
 	t.Setenv("A2A_CODEX_COMMAND", script)
 	d := newTestDispatcher(t, nil)
 	if _, err := d.CallTool(context.Background(), "a2a_delegate_to_codex", map[string]any{
-		"prompt": "읽기", "session_name": "reviewer", "sandbox": "read-only",
+		"prompt": "읽기", "until_done": false, "session_name": "reviewer", "sandbox": "read-only",
 	}); err != nil {
 		t.Fatalf("Codex 위임 실패: %v", err)
 	}
