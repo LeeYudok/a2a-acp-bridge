@@ -69,10 +69,6 @@ func (d *Dispatcher) resumeJob(t board.Task) string {
 	if err != nil {
 		return err.Error()
 	}
-	_, _ = d.Board.UpdateOwnedJob(t.TaskID, runnerID, func(t *board.Task) error {
-		t.Job.Phase = board.JobReconnecting
-		return nil
-	})
 	r := jobRun{
 		agentID: j.Agent, pool: pool, prompt: resumePrompt(j.Prompt), verifyFirst: verifyFirst, strict: true,
 		t: agyTurn{

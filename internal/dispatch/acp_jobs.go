@@ -2,9 +2,9 @@ package dispatch
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"strings"
 	"time"
 
@@ -116,11 +116,14 @@ func (d *Dispatcher) runACPJob(ctx context.Context, r jobRun) (AgyDelegateResult
 	res := acp.TurnResult{SessionID: r.t.sid, ToolCalls: []string{}}
 	skipTurn := r.verifyFirst
 	for {
-		job, err := d.beginJobAttempt(r.t.taskID, !skipTurn)
+		job, err := d.jobSnapshot(r.t.taskID)
 		if err != nil {
 			return AgyDelegateResult{}, err
 		}
 		if !skipTurn {
+			if job, err = d.prepareJobTurn(&r); err != nil {
+				return AgyDelegateResult{}, err
+			}
 			var done bool
 			var out AgyDelegateResult
 			res, done, out, err = d.runJobTurn(ctx, &r, job)
@@ -135,15 +138,44 @@ func (d *Dispatcher) runACPJob(ctx context.Context, r jobRun) (AgyDelegateResult
 	}
 }
 
+// prepareJobTurn 은 strict 면 기록된 세션에 먼저 다시 붙고(그동안 단계는 reconnecting), 붙은 뒤에야
+// 시도 횟수를 올린다. 재연결에 실패하면 턴을 쓰지 않고 작업을 interrupted 로 둔다.
+func (d *Dispatcher) prepareJobTurn(r *jobRun) (board.TaskJob, error) {
+	t := &r.t
+	if r.strict {
+		reason := "기록된 런타임 세션이 없어 같은 맥락으로 이어갈 수 없음"
+		err := fmt.Errorf("%s: %s", t.taskID, reason)
+		if t.sid != "" {
+			_, _ = d.Board.UpdateOwnedJob(t.taskID, runnerID, func(task *board.Task) error {
+				task.Job.Phase = board.JobReconnecting
+				return nil
+			})
+			err = r.pool.Reconnect(t.cwd, t.sid)
+			reason = "런타임 세션 재연결 실패"
+		}
+		if err != nil {
+			d.interruptJob(t.taskID, reason+": "+err.Error())
+			return board.TaskJob{}, err
+		}
+	}
+	return d.beginJobAttempt(t.taskID, true)
+}
+
+// jobSnapshot 은 소유자 검사 없이 현재 작업 명세를 읽는다
+func (d *Dispatcher) jobSnapshot(taskID string) (board.TaskJob, error) {
+	t, err := d.Board.GetTask(taskID)
+	if err != nil {
+		return board.TaskJob{}, err
+	}
+	if t.Job == nil {
+		return board.TaskJob{}, fmt.Errorf("%s: %w", taskID, board.ErrNoJob)
+	}
+	return *t.Job, nil
+}
+
 // runJobTurn 은 턴 하나를 실행한다. done 이면 작업이 끝났다.
 func (d *Dispatcher) runJobTurn(ctx context.Context, r *jobRun, job board.TaskJob) (acp.TurnResult, bool, AgyDelegateResult, error) {
 	t := &r.t
-	if r.strict && t.sid != "" {
-		if err := r.pool.Reconnect(t.cwd, t.sid); err != nil {
-			d.interruptJob(t.taskID, "런타임 세션 재연결 실패: "+err.Error())
-			return acp.TurnResult{}, true, AgyDelegateResult{}, err
-		}
-	}
 	res, err := r.pool.PromptNotify(ctx, t.cwd, r.prompt, t.sid, t.mode, t.model, func(sid string) {
 		// 턴 시작 전에 세션 ID 를 기록해, 실행 중에도 작업 ID 로 ACP 세션을 찾을 수 있게 한다(#58).
 		_, _ = d.Board.UpdateOwnedJob(t.taskID, runnerID, func(task *board.Task) error {
@@ -183,6 +215,8 @@ func (d *Dispatcher) runJobTurn(ctx context.Context, r *jobRun, job board.TaskJo
 func (d *Dispatcher) runJobVerify(ctx context.Context, r *jobRun, job board.TaskJob, res acp.TurnResult) (AgyDelegateResult, bool, error) {
 	out, verr := d.verifyJob(ctx, r.t.taskID, r.t.cwd, job.Verify)
 	switch {
+	case errors.Is(verr, board.ErrJobClosed) || errors.Is(verr, board.ErrNotJobOwner):
+		return agyResult(r.agentID, r.t, res, verr.Error()), true, nil
 	case verr == nil:
 		res2, err := d.closeJob(r, res, "completed", res.Response+"\n\n완료 조건 검증 통과: "+job.Verify, func(j *board.TaskJob) {
 			j.Verified, j.LastError = true, ""
@@ -235,32 +269,4 @@ func (d *Dispatcher) beginJobAttempt(taskID string, countTurn bool) (board.TaskJ
 		return board.TaskJob{}, err
 	}
 	return *t.Job, nil
-}
-
-// verifyJob 은 작업 폴더에서 완료 조건 명령을 실행하고 출력 끝부분을 돌려준다
-func (d *Dispatcher) verifyJob(ctx context.Context, taskID, cwd, command string) (string, error) {
-	_, _ = d.Board.UpdateOwnedJob(taskID, runnerID, func(t *board.Task) error {
-		t.Job.Phase = board.JobVerifying
-		return nil
-	})
-	vctx, cancel := context.WithTimeout(ctx, verifyTimeout)
-	defer cancel()
-	cmd := exec.CommandContext(vctx, "sh", "-c", command)
-	cmd.Dir = cwd
-	raw, err := cmd.CombinedOutput()
-	out := string(raw)
-	if len(out) > verifyOutputLimit {
-		out = out[len(out)-verifyOutputLimit:]
-	}
-	if err != nil {
-		_, _ = d.Board.UpdateOwnedJob(taskID, runnerID, func(t *board.Task) error {
-			t.Job.LastError = "verify: " + err.Error()
-			return nil
-		})
-	}
-	return out, err
-}
-
-func verifyRetryPrompt(original, command, output string) string {
-	return fmt.Sprintf("완료 조건 검증 명령 `%s` 이 실패했다. 출력 끝부분:\n\n%s\n\n이 명령이 통과하도록 작업을 마저 고쳐라. 원래 요청:\n\n%s", command, output, original)
 }
