@@ -55,6 +55,7 @@ func (d *Dispatcher) startJob(ctx context.Context, args map[string]any, agentID 
 	if _, isACP := backend.(acpBackend); !isACP {
 		spec.Mode = "" // job.mode 는 ACP 모드만 담는다. 샌드박스·권한은 각자 칸에 있다
 	}
+	spec.ReadOnly = readOnlyJob(spec)
 	if _, err := d.Board.UpdateTaskJob(t.taskID, &spec, func(task *board.Task) error {
 		if t.sid != "" {
 			task.SessionRef = t.sid // 결정적 Pi 세션처럼 시작 전에 정한 세션도 복구가 볼 수 있게 남긴다

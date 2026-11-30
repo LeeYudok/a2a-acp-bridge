@@ -74,6 +74,9 @@ func (d *Dispatcher) runJobLoop(ctx context.Context, r *jobRun) (AgyDelegateResu
 			if job, err = d.prepareJobTurn(r); err != nil {
 				return AgyDelegateResult{}, err
 			}
+			if r.switched { // 재연결 실패로 방금 넘겼다
+				res, r.switched = jobTurn{TurnResult: acp.TurnResult{ToolCalls: []string{}}}, false
+			}
 			var oc turnOutcome
 			res, oc = d.runJobTurn(ctx, r, job)
 			if oc.done {

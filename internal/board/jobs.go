@@ -38,6 +38,7 @@ type TaskJob struct {
 	Mode           string   `json:"mode,omitempty"`
 	Sandbox        string   `json:"sandbox,omitempty"`         // Codex·Pi 샌드박스
 	PermissionMode string   `json:"permission_mode,omitempty"` // Claude 권한 모드
+	ReadOnly       bool     `json:"read_only,omitempty"`       // 읽기 전용으로 시작한 작업. 다른 실행기로 넘겨도 유지한다
 	Model          string   `json:"model,omitempty"`
 	SessionName    string   `json:"session_name,omitempty"`
 	Verify         string   `json:"verify,omitempty"`
