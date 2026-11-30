@@ -37,3 +37,41 @@ func TestMigrateWithoutLegacyKeepsNewPath(t *testing.T) {
 		t.Fatalf("migrate = %q, %v", dir, err)
 	}
 }
+
+func TestLinkLegacyReplacesRecreatedEmptyDir(t *testing.T) {
+	share := t.TempDir()
+	dir, legacy := filepath.Join(share, name), filepath.Join(share, legacyName)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(legacy, 0o700); err != nil { // 옛 프로세스가 다시 만든 빈 폴더
+		t.Fatal(err)
+	}
+	if err := linkLegacy(dir, legacy); err != nil {
+		t.Fatalf("linkLegacy 실패: %v", err)
+	}
+	if target, _ := os.Readlink(legacy); target != dir {
+		t.Fatalf("심링크 대상 = %q", target)
+	}
+}
+
+func TestLinkLegacyRefusesNonEmptyDir(t *testing.T) {
+	share := t.TempDir()
+	dir, legacy := filepath.Join(share, name), filepath.Join(share, legacyName)
+	_ = os.MkdirAll(dir, 0o700)
+	_ = os.MkdirAll(legacy, 0o700)
+	_ = os.WriteFile(filepath.Join(legacy, "a2a_board.json"), []byte("{}"), 0o600)
+	if err := linkLegacy(dir, legacy); err == nil {
+		t.Fatal("내용이 있는 옛 폴더를 덮어씀")
+	}
+}
+
+func TestMigrateWhenAnotherProcessAlreadyMoved(t *testing.T) {
+	share := t.TempDir()
+	dir, legacy := filepath.Join(share, name), filepath.Join(share, legacyName)
+	_ = os.MkdirAll(dir, 0o700)
+	_ = os.Symlink(dir, legacy)
+	if got, err := migrate(share); err != nil || got != dir {
+		t.Fatalf("migrate = %q, %v", got, err)
+	}
+}
