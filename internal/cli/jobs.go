@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/LeeYudok/dok3-orchestrator/internal/dispatch"
+	"github.com/LeeYudok/dok3orchestrator/internal/dispatch"
 )
 
 // jobFlags 는 ACP 위임의 작업 관리 옵션(#60) 플래그다

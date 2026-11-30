@@ -9,9 +9,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/LeeYudok/dok3-orchestrator/internal/acp"
-	"github.com/LeeYudok/dok3-orchestrator/internal/agents"
-	"github.com/LeeYudok/dok3-orchestrator/internal/board"
+	"github.com/LeeYudok/dok3orchestrator/internal/acp"
+	"github.com/LeeYudok/dok3orchestrator/internal/agents"
+	"github.com/LeeYudok/dok3orchestrator/internal/board"
 )
 
 // ErrUnknownTool 은 등록되지 않은 도구명이 들어왔을 때 반환한다

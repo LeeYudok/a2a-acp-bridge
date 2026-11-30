@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/LeeYudok/dok3-orchestrator/internal/acp"
-	"github.com/LeeYudok/dok3-orchestrator/internal/board"
+	"github.com/LeeYudok/dok3orchestrator/internal/acp"
+	"github.com/LeeYudok/dok3orchestrator/internal/board"
 )
 
 const (

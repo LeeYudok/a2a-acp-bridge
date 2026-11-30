@@ -3,7 +3,7 @@ package cli
 import (
 	"testing"
 
-	"github.com/LeeYudok/dok3-orchestrator/internal/board"
+	"github.com/LeeYudok/dok3orchestrator/internal/board"
 )
 
 func TestDiffBoardEventsForNewAndReadMessages(t *testing.T) {

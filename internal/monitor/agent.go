@@ -3,8 +3,8 @@ package monitor
 import (
 	"time"
 
-	"github.com/LeeYudok/dok3-orchestrator/internal/agents"
-	"github.com/LeeYudok/dok3-orchestrator/internal/board"
+	"github.com/LeeYudok/dok3orchestrator/internal/agents"
+	"github.com/LeeYudok/dok3orchestrator/internal/board"
 )
 
 func buildAgent(card agents.Card, tasks []board.Task, sessions []board.NamedSession, coordinator *board.CoordinatorLease, now time.Time, staleAfter time.Duration) Agent {

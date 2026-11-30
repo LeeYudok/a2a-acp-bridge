@@ -3,8 +3,8 @@ package dispatch
 import (
 	"fmt"
 
-	"github.com/LeeYudok/dok3-orchestrator/internal/acp"
-	"github.com/LeeYudok/dok3-orchestrator/internal/board"
+	"github.com/LeeYudok/dok3orchestrator/internal/acp"
+	"github.com/LeeYudok/dok3orchestrator/internal/board"
 )
 
 // SessionControlResult 는 acp_session_control 응답이다

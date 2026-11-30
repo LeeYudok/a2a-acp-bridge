@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+
+	"github.com/LeeYudok/dok3orchestrator/internal/datadir"
 )
 
 // ErrTaskNotFound 는 요청한 task_id 가 보드에 없을 때 반환한다
@@ -86,11 +88,10 @@ func DefaultPath() (string, error) {
 	if env := os.Getenv("A2A_BRIDGE_STORE"); env != "" {
 		return env, nil
 	}
-	home, err := os.UserHomeDir()
+	dir, err := datadir.Dir()
 	if err != nil {
-		return "", fmt.Errorf("홈 디렉터리 확인 실패: %w", err)
+		return "", err
 	}
-	dir := filepath.Join(home, ".local", "share", "dok3-orchestrator")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", fmt.Errorf("보드 디렉터리 생성 실패: %w", err)
 	}

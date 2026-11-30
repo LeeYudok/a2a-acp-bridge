@@ -55,7 +55,7 @@ func TestCodexWrapperRoutingAndPermission(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, text := range []string{"model=example", "mcp_servers.dok3-orchestrator.env.A2A_AGENT_ID=\"123\"", "A2A_BRIDGE_STORE=\"", "--dangerously-bypass-approvals-and-sandbox"} {
+		for _, text := range []string{"model=example", "mcp_servers.dok3orchestrator.env.A2A_AGENT_ID=\"123\"", "A2A_BRIDGE_STORE=\"", "--dangerously-bypass-approvals-and-sandbox"} {
 			if got.Agent != "123" || !strings.Contains(got.Response, text) {
 				t.Fatalf("wrapper response = %+v, want %q", got, text)
 			}

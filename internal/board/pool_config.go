@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/LeeYudok/dok3orchestrator/internal/datadir"
 )
 
 const DefaultPoolStaleAfter = 5 * time.Minute
@@ -28,11 +30,11 @@ func poolPath() (string, error) {
 	if path := os.Getenv("A2A_POOL_FILE"); path != "" {
 		return path, nil
 	}
-	home, err := os.UserHomeDir()
+	path, err := datadir.File("pool.json")
 	if err != nil {
-		return "", fmt.Errorf("pool: 홈 디렉터리 확인 실패: %w", err)
+		return "", fmt.Errorf("pool: %w", err)
 	}
-	return filepath.Join(home, ".local", "share", "dok3-orchestrator", "pool.json"), nil
+	return path, nil
 }
 
 func loadPool(path string) (poolConfig, error) {

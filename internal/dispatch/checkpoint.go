@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/LeeYudok/dok3-orchestrator/internal/board"
+	"github.com/LeeYudok/dok3orchestrator/internal/board"
 )
 
 type CheckpointResult struct {
@@ -74,7 +74,7 @@ func checkpointFiles(ctx context.Context, source, taskID string) (string, error)
 	if err != nil {
 		return "", err
 	}
-	commit, err := run("-c", "user.name=dok3-orchestrator", "-c", "user.email=dok3-orchestrator@localhost",
+	commit, err := run("-c", "user.name=dok3orchestrator", "-c", "user.email=dok3orchestrator@localhost",
 		"-c", "commit.gpgSign=false", "commit-tree", tree, "-p", parent, "-m", "Task checkpoint "+taskID)
 	if err != nil {
 		return "", err
