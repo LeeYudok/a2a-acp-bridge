@@ -18,7 +18,7 @@
 | `internal/agents` | Agent Card, 내장·동적(`agents.json`) 에이전트 레지스트리, MCP clientInfo 추정 |
 | `internal/monitor` | 공유 보드와 지휘권 리스에서 본문·제목·`cwd`·세션 ID를 뺀 읽기 전용 모니터링 스냅샷을 만든다 |
 | `internal/mcp`, `internal/a2a` | MCP stdio 서버, A2A HTTP 서버 |
-| `internal/datadir` | 데이터 폴더(`~/.local/share/dok3orchestrator`) 위치, 옛 `dok3-orchestrator` 폴더 이동·심링크 |
+| `internal/datadir` | 데이터 폴더(`~/.local/share/dok3orchestrator`) 위치, 옛 `dok3-orchestrator` 폴더 이동(심링크 없음) |
 | `internal/jsonrpc`, `internal/gate` | 공용 JSON-RPC 요청 타입, 개인 게이트 감지 |
 
 새 기능은 책임이 맞는 패키지에 넣는다. 맞는 패키지가 없으면 새 패키지를 만든다. 루트에 `.go` 파일을 두지 않는다.
