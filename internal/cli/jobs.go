@@ -42,16 +42,23 @@ func (j jobFlags) apply(fs *flag.FlagSet, args map[string]any) map[string]any {
 	return args
 }
 
-// watchRecover 는 상주 프로세스에서 1분마다 고아 작업을 넘겨받고 결과를 stderr 에 남긴다(#67).
+// defaultRecoverInterval 은 상주 프로세스가 주인 잃은 작업을 넘겨받는 기본 주기다(#76)
+const defaultRecoverInterval = 30 * time.Second
+
+// minRecoverInterval 은 감시 주기 하한이다. 너무 짧으면 보드 잠금을 쉬지 않고 잡는다.
+const minRecoverInterval = time.Second
+
+// watchRecover 는 상주 프로세스에서 every 마다 고아 작업을 넘겨받고 결과를 stderr 에 남긴다(#67·#76).
 // Dispatcher.Close 가 감시를 먼저 멈춘다.
-func watchRecover(d *dispatch.Dispatcher) {
-	d.StartWatch(time.Minute, func(rep dispatch.RecoverReport, err error) {
+func watchRecover(d *dispatch.Dispatcher, every time.Duration) {
+	d.StartWatch(every, func(rep dispatch.RecoverReport, err error) {
+		now := time.Now().Format("2006-01-02 15:04:05.000")
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "작업 복구 실패: %v\n", err)
+			fmt.Fprintf(os.Stderr, "%s 작업 복구 실패: %v\n", now, err)
 			return
 		}
 		if len(rep.Resumed)+len(rep.Interrupted) > 0 {
-			fmt.Fprintf(os.Stderr, "작업 복구: 재개 %v, 확인 필요 %v\n", rep.Resumed, rep.Interrupted)
+			fmt.Fprintf(os.Stderr, "%s 작업 복구: 재개 %v, 확인 필요 %v\n", now, rep.Resumed, rep.Interrupted)
 		}
 	})
 }

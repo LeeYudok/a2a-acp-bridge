@@ -22,6 +22,7 @@ environments:
     toolchain: {go: '1.22 (go.mod)'}
     binary: '~/.local/bin/dok3orchestrator'
     data_dir: '~/.local/share/dok3orchestrator'
+    resident: 'launchd user agent com.doksam.dok3orchestrator.serve-a2a (RunAtLoad, KeepAlive), log ~/Library/Logs/dok3orchestrator/serve-a2a.log'
   ci:
     workflow: .github/workflows/go.yml
     job: verify
@@ -101,7 +102,11 @@ commands:
     build: 'go build -o ~/.local/bin/dok3orchestrator ./cmd/dok3orchestrator'
   run:
     mcp: 'dok3orchestrator mcp'
-    serve_a2a: 'dok3orchestrator serve-a2a -addr 127.0.0.1:8765'
+    serve_a2a: 'dok3orchestrator serve-a2a -addr 127.0.0.1:8765 -recover-interval 30s'
+    resident_install: 'scripts/launchd-serve-a2a.sh install'
+    resident_status: 'scripts/launchd-serve-a2a.sh status'
+    resident_restart: 'launchctl kickstart -k gui/$(id -u)/com.doksam.dok3orchestrator.serve-a2a'
+    healthz: 'curl -s http://127.0.0.1:8765/healthz'
     recover: 'dok3orchestrator recover'
     ask_agy: 'dok3orchestrator ask-agy -from claude "<prompt>"'
   checks:
@@ -110,7 +115,7 @@ commands:
 
 secret_files:
 - host: local
-  path: 'A2A_SERVER_TOKEN_FILE (path chosen by the operator)'
+  path: '~/.local/share/dok3orchestrator/serve-a2a.token (A2A_SERVER_TOKEN_FILE of the launchd agent; created by scripts/launchd-serve-a2a.sh)'
   keys: [A2A_SERVER_TOKEN]
   used_by: 'a2a (serve-a2a Bearer auth)'
 - host: local
@@ -144,7 +149,7 @@ policies:
 known_issues:
 - {id: ci-local-agents-json, summary: 'A test passed locally only because it read the developer agents.json; CI failed after merge', source: 'https://github.com/LeeYudok/dok3orchestrator/issues/71', files: [internal/dispatch/job_fallback_test.go]}
 - {id: merge-without-ci, summary: 'gh pr merge right after printing checks merged a failing PR; verify is now a required check', source: 'https://github.com/LeeYudok/dok3orchestrator/issues/71', files: [.github/workflows/go.yml]}
-- {id: recovery-needs-resident-process, summary: 'Restart recovery and the 1-minute orphan watch run only while serve-a2a or an MCP server with A2A_RECOVER_JOBS=1 is up', source: 'https://github.com/LeeYudok/dok3orchestrator/issues/76', files: [internal/dispatch/acp_until.go, internal/cli/jobs.go]}
+- {id: recovery-needs-resident-process, summary: 'Restart recovery runs only while serve-a2a is up; keep it resident with scripts/launchd-serve-a2a.sh (launchd needs the captured PATH to find agy, codex and claude)', source: 'https://github.com/LeeYudok/dok3orchestrator/issues/76', files: [scripts/launchd-serve-a2a.sh, internal/cli/jobs.go]}
 
 docs:
 - {path: AGENTS.md, what: 'Agent instructions (human SoT)'}

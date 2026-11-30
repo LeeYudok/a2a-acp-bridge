@@ -80,3 +80,15 @@ func checkExposure(addr, token string) error {
 	}
 	return nil
 }
+
+// withHealthz 는 GET /healthz 에 토큰 없이 200 ok 를 준다. 상주 서비스 감시용이며 다른 정보는 내보내지 않는다(#76).
+func withHealthz(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/healthz" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			_, _ = w.Write([]byte("ok"))
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
