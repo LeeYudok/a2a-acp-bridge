@@ -80,7 +80,10 @@ func (d *Dispatcher) executeAgyTurn(ctx context.Context, t agyTurn) (AgyDelegate
 	if err != nil {
 		return AgyDelegateResult{}, err
 	}
-	res, err := pool.PromptWithOptions(ctx, t.cwd, t.prompt, t.sid, t.mode, t.model)
+	res, err := pool.PromptNotify(ctx, t.cwd, t.prompt, t.sid, t.mode, t.model, func(sid string) {
+		// 턴 시작 전에 세션 ID 를 기록해, 실행 중에도 작업 ID 로 ACP 세션을 찾을 수 있게 한다(#58).
+		_, _ = d.Board.UpsertTask(t.from, "agy", t.prompt, "", t.taskID, sid)
+	})
 	if err != nil {
 		_, _ = d.Board.UpsertTask(t.from, "agy", t.prompt, "failed", t.taskID, t.sid)
 		return AgyDelegateResult{}, err
