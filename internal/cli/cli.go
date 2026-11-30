@@ -49,7 +49,7 @@ func dispatchSubcommand(ctx context.Context, d *dispatch.Dispatcher, cwd, sub st
 	switch sub {
 	case "mcp":
 		if os.Getenv("A2A_RECOVER_JOBS") == "1" {
-			watchRecover(d)
+			watchRecover(d, defaultRecoverInterval)
 		}
 		return mcp.Serve(ctx, d, os.Stdin, os.Stdout)
 	case "recover":
@@ -98,10 +98,11 @@ func dispatchSubcommand(ctx context.Context, d *dispatch.Dispatcher, cwd, sub st
 func runServeCmd(d *dispatch.Dispatcher, rest []string) error {
 	fs := flag.NewFlagSet("serve-a2a", flag.ContinueOnError)
 	addr := fs.String("addr", "127.0.0.1:8765", "HTTP 리슨 주소")
+	every := fs.Duration("recover-interval", defaultRecoverInterval, "주인 잃은 작업을 넘겨받는 감시 주기")
 	if err := fs.Parse(rest); err != nil {
 		return err
 	}
-	return a2a.ListenAndServe(d, *addr, func() { watchRecover(d) })
+	return a2a.ListenAndServe(d, *addr, func() { watchRecover(d, *every) })
 }
 
 func withCommandTimeout(parent context.Context, d time.Duration) (context.Context, context.CancelFunc, error) {

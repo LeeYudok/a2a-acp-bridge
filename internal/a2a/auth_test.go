@@ -104,3 +104,19 @@ func TestRequireTokenAcceptsOperatorTokens(t *testing.T) {
 		t.Errorf("모르는 토큰: %d", w.Code)
 	}
 }
+
+func TestHealthzBypassesTokenAndLeaksNothing(t *testing.T) {
+	h := withHealthz(RequireToken("secret", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Fatalf("보호된 핸들러가 불림: %s", r.URL.Path)
+	})))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	if rec.Code != http.StatusOK || rec.Body.String() != "ok" {
+		t.Fatalf("healthz = %d %q", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	withHealthz(RequireToken("secret", http.NotFoundHandler())).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/agents", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("토큰 없는 /agents = %d, 원하는 값 401", rec.Code)
+	}
+}

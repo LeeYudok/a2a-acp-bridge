@@ -146,7 +146,7 @@ func ListenAndServe(d *dispatch.Dispatcher, addr string, onListen func()) error 
 		onListen()
 	}
 	srv := &http.Server{
-		Handler:           RequireToken(token, NewMux(d)),
+		Handler:           withHealthz(RequireToken(token, NewMux(d))),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	return srv.Serve(ln)
