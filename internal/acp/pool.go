@@ -207,6 +207,9 @@ func (p *SessionPool) CloseSession(sessionID string) error {
 	return nil
 }
 
+// DiscardSession stops a worker without waiting for a session/close response.
+func (p *SessionPool) DiscardSession(sessionID string) { p.evictWorker(sessionID, nil) }
+
 // CloseAll 은 풀의 모든 상주 ACP 워커 프로세스를 정리한다
 func (p *SessionPool) CloseAll() {
 	p.mu.Lock()

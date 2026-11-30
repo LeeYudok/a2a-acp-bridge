@@ -67,6 +67,14 @@ func (d *Dispatcher) runJobLoop(ctx context.Context, r *jobRun) (AgyDelegateResu
 		if err != nil {
 			return AgyDelegateResult{}, err
 		}
+		if job.Phase == board.JobSettling && job.Settlement != nil {
+			oc := d.runSettlement(ctx, r, job, res)
+			if oc.done {
+				return oc.out, oc.err
+			}
+			skipTurn = false
+			continue
+		}
 		if !skipTurn {
 			if oc, stopped := d.stopBeforeTurn(ctx, r, job, res); stopped {
 				return oc.out, oc.err
@@ -209,11 +217,8 @@ func (d *Dispatcher) runJobVerify(ctx context.Context, r *jobRun, job board.Task
 		return res2, true, err
 	case job.Attempts >= job.MaxAttempts:
 		reason := fmt.Sprintf("완료 조건 검증 실패(%d/%d회): %s\n%s", job.Attempts, job.MaxAttempts, job.Verify, out)
-		if d.failOver(r, reason, res.Response) {
-			return AgyDelegateResult{}, false, nil
-		}
-		res2, _ := d.closeJob(r, res, "failed", res.Response+"\n\n"+reason, nil)
-		return res2, true, fmt.Errorf("%s", reason)
+		oc := d.exhaustJob(r, job, res, "failed", reason)
+		return oc.out, oc.done, oc.err
 	}
 	r.prompt = verifyRetryPrompt(r.t.prompt, job.Verify, out)
 	r.strict = r.strict || r.t.sid != ""
