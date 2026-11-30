@@ -3,61 +3,102 @@ package acp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/LeeYudok/dok3-orchestrator/internal/gate"
 )
 
-func (w *worker) runPromptTurn(ctx context.Context, promptText string, reused bool, mode, model string) (TurnResult, error) {
+// runPromptTurn 은 turnMu 를 잡고 턴을 실행한다. onSession 은 턴을 예약한 직후(프롬프트 전송 전) 호출된다.
+// 취소는 턴 세대 단위로 기록되어, 전송 전 취소는 프롬프트를 보내지 않고 cancelled 로 끝난다(#58·#59).
+func (w *worker) runPromptTurn(ctx context.Context, promptText string, reused bool, mode, model string, onSession func(string)) (TurnResult, error) {
 	w.turnMu.Lock()
 	defer w.turnMu.Unlock()
 
-	if err := w.applyTurnOptionsLocked(mode, model); err != nil {
-		return TurnResult{}, err
-	}
+	gen := w.beginTurn()
 	w.activePrompt.Store(true)
-	w.cancelling.Store(false)
 	turnDone := make(chan struct{})
 	defer func() {
 		close(turnDone)
 		w.activePrompt.Store(false)
-		w.cancelling.Store(false)
+		w.activeGen.Store(0) // writeMu 를 기다리지 않는다. 막힌 취소 쓰기가 끝난 턴을 붙잡지 않게 한다
 	}()
-
+	if ctx.Err() != nil {
+		_ = w.sendCancelGen(gen)
+	}
 	go func() {
 		select {
 		case <-ctx.Done():
-			_ = w.sendCancel()
+			_ = w.sendCancelGen(gen)
 		case <-turnDone:
 		}
 	}()
-
-	text, tools, stopReason, err := w.promptOnce(promptText)
+	if onSession != nil {
+		onSession(w.sessionID)
+	}
+	res := TurnResult{SessionID: w.sessionID, ToolCalls: []string{}, ReusedProcess: reused}
+	text, tools, stopReason, err := w.runTurnBody(promptText, mode, model)
 	if err != nil {
 		return TurnResult{}, err
 	}
-	if user := gate.ActiveUser(w.cwd); user != "" && gate.NeedsReply(text) {
-		if t2, tc2, sr2, err2 := w.promptOnce(gate.Followup(user, promptText)); err2 == nil && t2 != "" {
-			text, tools, stopReason = t2, tc2, sr2
+	w.turnCount.Add(1)
+	res.Response, res.ToolCalls, res.StopReason = text, tools, stopReason
+	return res, nil
+}
+
+// runTurnBody 는 모드·모델 적용과 프롬프트를 실행한다. 취소된 턴의 오류는 cancelled 로 바꿔
+// 재사용 워커 재시도가 취소된 프롬프트를 다시 실행하지 않게 한다.
+func (w *worker) runTurnBody(promptText, mode, model string) (string, []string, string, error) {
+	err := w.applyTurnOptionsLocked(mode, model)
+	if err == nil {
+		var text, stop string
+		var tools []string
+		text, tools, stop, err = w.promptWithGate(promptText)
+		if err == nil {
+			return text, tools, stop, nil
 		}
 	}
-	w.turnCount.Add(1)
-	return TurnResult{
-		SessionID:     w.sessionID,
-		Response:      text,
-		ToolCalls:     tools,
-		StopReason:    stopReason,
-		ReusedProcess: reused,
-	}, nil
+	if w.turnCancelled() {
+		return "", []string{}, "cancelled", nil
+	}
+	return "", nil, "", err
+}
+
+// promptWithGate 는 프롬프트를 보내고, 개인 게이트가 답을 요구하면 후속 프롬프트를 한 번 더 보낸다.
+// 어느 단계든 취소되면 후속을 보내지 않고 stopReason 을 cancelled 로 유지한다.
+func (w *worker) promptWithGate(promptText string) (string, []string, string, error) {
+	text, tools, stopReason, err := w.promptOnce(promptText)
+	if err != nil || stopReason == "cancelled" {
+		return text, tools, stopReason, err
+	}
+	user := gate.ActiveUser(w.cwd)
+	if user == "" || !gate.NeedsReply(text) {
+		return text, tools, stopReason, nil
+	}
+	t2, tc2, sr2, err2 := w.promptOnce(gate.Followup(user, promptText))
+	switch {
+	case sr2 == "cancelled":
+		return t2, tc2, sr2, nil
+	case err2 != nil && w.turnCancelled():
+		return "", nil, "cancelled", nil
+	case err2 != nil:
+		return text, tools, stopReason, nil
+	case t2 != "":
+		return t2, tc2, sr2, nil
+	}
+	return text, tools, stopReason, nil
 }
 
 func (w *worker) promptOnce(text string) (string, []string, string, error) {
 	reqID := int(w.nextReqID.Add(1))
-	raw, msgText, tools, err := w.sendRPC(reqID, "session/prompt", map[string]any{
+	raw, msgText, tools, err := w.sendPromptRPC(reqID, map[string]any{
 		"sessionId": w.sessionID,
 		"prompt":    []map[string]string{{"type": "text", "text": text}},
-	}, false)
+	})
+	if errors.Is(err, errCancelledBeforeSend) {
+		return "", nil, "cancelled", nil
+	}
 	if err != nil {
 		return "", nil, "", fmt.Errorf("ACP session/prompt 실패: %w", err)
 	}
@@ -65,10 +106,30 @@ func (w *worker) promptOnce(text string) (string, []string, string, error) {
 		StopReason string `json:"stopReason"`
 	}
 	_ = json.Unmarshal(raw, &res)
-	if res.StopReason == "" && w.cancelling.Load() {
+	if res.StopReason == "" && w.turnCancelled() {
 		res.StopReason = "cancelled"
 	}
 	return msgText, tools, res.StopReason, nil
+}
+
+// errCancelledBeforeSend 는 session/prompt 를 보내기 전에 취소가 들어왔음을 뜻한다
+var errCancelledBeforeSend = errors.New("프롬프트 전송 전 취소됨")
+
+// sendPromptRPC 는 writeMu 안에서 취소 여부를 확인하고 session/prompt 를 보낸다.
+// sendCancelGen 도 writeMu 안에서 취소를 기록하므로, 취소 알림이 프롬프트보다 먼저 쓰이면 여기서 걸러진다.
+func (w *worker) sendPromptRPC(reqID int, params any) (json.RawMessage, string, []string, error) {
+	req := map[string]any{"jsonrpc": "2.0", "id": reqID, "method": "session/prompt", "params": params}
+	w.writeMu.Lock()
+	if w.turnCancelled() {
+		w.writeMu.Unlock()
+		return nil, "", nil, errCancelledBeforeSend
+	}
+	err := writeJSONRPC(w.stdin, req)
+	w.writeMu.Unlock()
+	if err != nil {
+		return nil, "", nil, err
+	}
+	return w.readUntilResponse(reqID, false)
 }
 
 func (w *worker) sendRPC(reqID int, method string, params any, suppressUpdates bool) (json.RawMessage, string, []string, error) {
@@ -124,7 +185,7 @@ func (w *worker) replyIfAgentRequest(env envelope) bool {
 	}
 	w.writeMu.Lock()
 	defer w.writeMu.Unlock()
-	return replyToAgentRequest(w.stdin, env, w.cancelling.Load())
+	return replyToAgentRequest(w.stdin, env, w.turnCancelled())
 }
 
 func (w *worker) applyTurnOptionsLocked(mode, model string) error {
