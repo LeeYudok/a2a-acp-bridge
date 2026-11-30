@@ -9,21 +9,26 @@ import (
 	"github.com/LeeYudok/dok3-orchestrator/internal/gate"
 )
 
-func (w *worker) runPromptTurn(ctx context.Context, promptText string, reused bool, mode, model string) (TurnResult, error) {
+// runPromptTurn 은 turnMu 를 잡고 턴을 실행한다. onSession 은 턴을 예약한 직후(프롬프트 전송 전) 호출된다.
+// 그 사이 들어온 취소는 cancelling 에 남아 있어 프롬프트를 보내지 않고 cancelled 로 끝낸다(#58·#59 리뷰).
+func (w *worker) runPromptTurn(ctx context.Context, promptText string, reused bool, mode, model string, onSession func(string)) (TurnResult, error) {
 	w.turnMu.Lock()
 	defer w.turnMu.Unlock()
 
-	if err := w.applyTurnOptionsLocked(mode, model); err != nil {
-		return TurnResult{}, err
-	}
-	w.activePrompt.Store(true)
 	w.cancelling.Store(false)
+	w.activePrompt.Store(true)
 	turnDone := make(chan struct{})
 	defer func() {
 		close(turnDone)
 		w.activePrompt.Store(false)
 		w.cancelling.Store(false)
 	}()
+	if onSession != nil {
+		onSession(w.sessionID)
+	}
+	if err := w.applyTurnOptionsLocked(mode, model); err != nil {
+		return TurnResult{}, err
+	}
 
 	go func() {
 		select {
@@ -33,23 +38,41 @@ func (w *worker) runPromptTurn(ctx context.Context, promptText string, reused bo
 		}
 	}()
 
-	text, tools, stopReason, err := w.promptOnce(promptText)
+	res := TurnResult{SessionID: w.sessionID, ToolCalls: []string{}, ReusedProcess: reused}
+	if w.cancelling.Load() {
+		res.StopReason = "cancelled"
+		return res, nil
+	}
+	text, tools, stopReason, err := w.promptWithGate(promptText)
 	if err != nil {
 		return TurnResult{}, err
 	}
-	if user := gate.ActiveUser(w.cwd); user != "" && gate.NeedsReply(text) {
-		if t2, tc2, sr2, err2 := w.promptOnce(gate.Followup(user, promptText)); err2 == nil && t2 != "" {
-			text, tools, stopReason = t2, tc2, sr2
-		}
-	}
 	w.turnCount.Add(1)
-	return TurnResult{
-		SessionID:     w.sessionID,
-		Response:      text,
-		ToolCalls:     tools,
-		StopReason:    stopReason,
-		ReusedProcess: reused,
-	}, nil
+	res.Response, res.ToolCalls, res.StopReason = text, tools, stopReason
+	return res, nil
+}
+
+// promptWithGate 는 프롬프트를 보내고, 개인 게이트가 답을 요구하면 후속 프롬프트를 한 번 더 보낸다.
+// 어느 단계든 취소되면 후속을 보내지 않고 stopReason 을 cancelled 로 유지한다.
+func (w *worker) promptWithGate(promptText string) (string, []string, string, error) {
+	text, tools, stopReason, err := w.promptOnce(promptText)
+	if err != nil || stopReason == "cancelled" {
+		return text, tools, stopReason, err
+	}
+	user := gate.ActiveUser(w.cwd)
+	if user == "" || !gate.NeedsReply(text) {
+		return text, tools, stopReason, nil
+	}
+	t2, tc2, sr2, err2 := w.promptOnce(gate.Followup(user, promptText))
+	switch {
+	case err2 != nil:
+		return text, tools, stopReason, nil
+	case sr2 == "cancelled":
+		return t2, tc2, sr2, nil
+	case t2 != "":
+		return t2, tc2, sr2, nil
+	}
+	return text, tools, stopReason, nil
 }
 
 func (w *worker) promptOnce(text string) (string, []string, string, error) {
