@@ -41,29 +41,32 @@ func judgeSpec(args map[string]any, cfg jobsConfig) (string, []string, error) {
 // judgeOrComplete 는 에이전트가 끝났다고 한 쓰기 작업을 다른 에이전트에게 판정받는다(#83).
 // 판정이 CONTINUE 면 남은 일을 붙여 같은 세션에서 잇고, DONE 이거나 판정할 수 없으면 완료로 닫는다.
 func (d *Dispatcher) judgeOrComplete(ctx context.Context, r *jobRun, job board.TaskJob, res jobTurn) turnOutcome {
-	note := ""
+	note, evidence := "", ""
 	if job.Judge != judgeOff && !job.ReadOnly && len(job.JudgeAgents) > 0 {
-		judge, verdict, remaining, err := d.judge(ctx, r, job, res)
+		judge, verdict, detail, err := d.judge(ctx, r, job, res)
+		if oc, stopped := d.stopBeforeTurn(ctx, r, job, res); stopped {
+			return oc
+		}
 		switch {
 		case err != nil:
 			note = judgeSkippedNote + ": " + err.Error()
 		case verdict == verdictContinue:
-			d.recordVerdict(r.t.taskID, judge+": CONTINUE: "+remaining)
-			reason := fmt.Sprintf("판정자 %s 가 미완료로 봄(%s), 시도 %d/%d 회를 모두 씀", judge, remaining, job.Attempts, job.MaxAttempts)
-			return d.continueOrStop(r, job, res, judgeContinuePrompt(r.t.prompt, judge, remaining), reason)
+			d.recordVerdict(r.t.taskID, judge+": CONTINUE: "+detail)
+			reason := fmt.Sprintf("판정자 %s 가 미완료로 봄(%s), 시도 %d/%d 회를 모두 씀", judge, detail, job.Attempts, job.MaxAttempts)
+			return d.continueOrStop(r, job, res, judgeContinuePrompt(r.t.prompt, judge, detail), reason)
 		default:
-			note = judge + ": DONE"
+			note, evidence = judge+": DONE", detail
 		}
 	}
 	out, err := d.closeJob(r, res, "completed", res.Response, func(j *board.TaskJob) {
-		j.LastError, j.Verdict = "", note
+		j.LastError, j.Verdict, j.VerdictEvidence = "", note, evidence
 	})
 	return turnOutcome{done: true, out: out, err: err}
 }
 
 func (d *Dispatcher) recordVerdict(taskID, verdict string) {
 	_, _ = d.Board.UpdateOwnedJob(taskID, runnerID, func(t *board.Task) error {
-		t.Job.Verdict = verdict
+		t.Job.Verdict, t.Job.VerdictEvidence = verdict, ""
 		return nil
 	})
 }
@@ -86,10 +89,10 @@ func (d *Dispatcher) judge(ctx context.Context, r *jobRun, job board.TaskJob, re
 		}
 		jctx, cancel := context.WithTimeout(ctx, judgeTimeout)
 		t := agyTurn{cwd: r.t.cwd, mode: mode}
-		out, err := backend.turn(jctx, &t, judgePrompt(r.t.prompt, res.Response, gitSummary(jctx, r.t.cwd)), nil)
+		out, err := runWatchedTurn(jctx, backend, &t, job, judgePrompt(r.t.prompt, res.Response, gitSummary(jctx, r.t.cwd)), nil)
 		cancel()
 		if ab, ok := backend.(acpBackend); ok && out.SessionID != "" {
-			_ = ab.pool.CloseSession(out.SessionID) // 판정용 세션은 남기지 않는다
+			ab.pool.DiscardSession(out.SessionID) // 판정용 세션을 다시 쓰지 않는다
 		}
 		if err != nil {
 			if isQuotaError(err) {
@@ -98,12 +101,12 @@ func (d *Dispatcher) judge(ctx context.Context, r *jobRun, job board.TaskJob, re
 			lastErr = fmt.Errorf("판정자 %s 오류: %w", id, err)
 			continue // 다음 판정자 후보를 쓴다
 		}
-		verdict, remaining, ok := parseVerdict(out.Response)
+		verdict, detail, ok := parseVerdict(out.Response)
 		if !ok {
 			lastErr = fmt.Errorf("판정자 %s 응답에 VERDICT 줄이 없음", id)
 			continue
 		}
-		return id, verdict, remaining, nil
+		return id, verdict, detail, nil
 	}
 	if lastErr != nil {
 		return "", "", "", lastErr
@@ -120,8 +123,15 @@ func parseVerdict(resp string) (string, string, bool) {
 			continue
 		}
 		verdict := strings.ToUpper(m[1] + m[2])
+		if verdict == verdictDone {
+			evidence := verdictEvidence(lines[:i])
+			if evidence == "" {
+				return verdictContinue, "완료를 확인할 실측 근거를 남겨야 함", true
+			}
+			return verdictDone, evidence, true
+		}
 		remaining := strings.TrimSpace(m[3])
-		if verdict == verdictContinue && remaining == "" {
+		if remaining == "" {
 			remaining = "(남은 일을 적지 않음)"
 		}
 		return verdict, remaining, true
@@ -129,10 +139,21 @@ func parseVerdict(resp string) (string, string, bool) {
 	return "", "", false
 }
 
+func verdictEvidence(lines []string) string {
+	var evidence []string
+	for _, line := range lines {
+		line = strings.Trim(strings.TrimSpace(line), "`*_ ")
+		if value, ok := strings.CutPrefix(line, "EVIDENCE:"); ok && strings.TrimSpace(value) != "" {
+			evidence = append(evidence, strings.TrimSpace(value))
+		}
+	}
+	return clip(strings.Join(evidence, "\n"))
+}
+
 func judgePrompt(original, reply, git string) string {
 	return "너는 완료 판정자다. 다른 에이전트가 아래 요청을 끝냈다고 보고했다. 작업 폴더를 읽기만 해서 요청이 실제로 다 끝났는지 판정하라. 파일은 고치지 마라.\n\n" +
 		"## 원래 요청\n\n" + clip(original) + "\n\n## 에이전트의 마지막 응답\n\n" + clip(reply) + "\n\n## 작업 폴더 변경 요약\n\n" + git +
-		"\n\n응답의 마지막 줄에 정확히 `VERDICT: DONE` 또는 `VERDICT: CONTINUE: <남은 일 한 줄>` 을 쓴다. 확실한 근거가 없으면 DONE 으로 둔다."
+		"\n\n응답의 마지막 줄에 정확히 `VERDICT: DONE` 또는 `VERDICT: CONTINUE: <남은 일 한 줄>` 을 쓴다. DONE 을 쓰기 전 `EVIDENCE: <직접 확인한 명령 출력, 파일 경로와 내용 또는 로그 줄>`을 한 줄 이상 쓴다. 에이전트의 보고만 인용하지 마라. 직접 확인한 근거가 없거나 요구사항이 남으면 CONTINUE 로 판정한다."
 }
 
 func judgeContinuePrompt(original, judge, remaining string) string {

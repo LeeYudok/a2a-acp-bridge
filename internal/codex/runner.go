@@ -15,6 +15,8 @@ import (
 	"strings"
 
 	"github.com/LeeYudok/dok3orchestrator/internal/gate"
+
+	"github.com/LeeYudok/dok3orchestrator/internal/turnwatch"
 )
 
 // Result 는 Codex 실행 한 번의 결과다
@@ -140,10 +142,13 @@ func runOnce(ctx context.Context, cwd, sandbox, promptText, threadID, agentID st
 		args = append(args, "--skip-git-repo-check", "--json", "--", promptText)
 	}
 	cmd := exec.CommandContext(ctx, cmdName, args...)
+	turnwatch.IsolateCommand(cmd)
 	cmd.Dir = cwd
 	cmd.Env = childEnv(cwd)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
+	cmd.WaitDelay = turnwatch.PipeWait
+	stdout := turnwatch.ObserveJSONL(ctx, func(line []byte) { observeEvent(ctx, line) })
+	var stderr bytes.Buffer
+	cmd.Stdout = stdout
 	cmd.Stderr = &stderr
 	runErr := cmd.Run()
 	if err := ctx.Err(); err != nil {
@@ -152,7 +157,7 @@ func runOnce(ctx context.Context, cwd, sandbox, promptText, threadID, agentID st
 	if runErr != nil {
 		return "", nil, outputError("codex exec", runErr, stderr.String())
 	}
-	tid, msgs, err := ParseJSONL(stdout.String(), threadID)
+	tid, msgs, err := ParseJSONL(stdout.Buffer.String(), threadID)
 	if err != nil {
 		return "", nil, outputError("parse codex exec stdout", err, stderr.String())
 	}

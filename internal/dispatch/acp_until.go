@@ -89,13 +89,7 @@ func (d *Dispatcher) continueOrStop(r *jobRun, job board.TaskJob, res jobTurn, n
 		r.strict = r.strict || r.t.sid != ""
 		return turnOutcome{}
 	}
-	if d.failOver(r, reason, res.Response) {
-		return turnOutcome{}
-	}
-	out, err := d.closeJob(r, res, "input-required", res.Response+"\n\n"+reason, func(j *board.TaskJob) {
-		j.Phase, j.LastError = board.JobInterrupted, reason
-	})
-	return turnOutcome{done: true, out: out, err: err}
+	return d.exhaustJob(r, job, res, "input-required", reason)
 }
 
 // turnError 는 런타임 오류를 처리한다. 시간 상한이면 보류, 명시 취소면 canceled,
@@ -125,11 +119,12 @@ func (d *Dispatcher) turnError(ctx context.Context, r *jobRun, job board.TaskJob
 		r.strict = r.t.sid != ""
 		return turnOutcome{}
 	}
-	if d.failOver(r, fmt.Sprintf("실행 오류로 시도 %d/%d 회를 모두 씀: %v", job.Attempts, job.MaxAttempts, err), "") {
-		return turnOutcome{}
+	reason := fmt.Sprintf("실행 오류로 시도 %d/%d 회를 모두 씀: %v", job.Attempts, job.MaxAttempts, err)
+	oc := d.exhaustJob(r, job, res, "failed", reason)
+	if oc.err != nil {
+		oc.err = err
 	}
-	out, _ := d.closeJob(r, res, "failed", "실행 오류: "+err.Error(), func(j *board.TaskJob) { j.LastError = err.Error() })
-	return turnOutcome{done: true, out: out, err: err}
+	return oc
 }
 
 // stopBeforeTurn 은 새 턴을 시작하기 전에 컨텍스트를 확인한다. 시간 상한이면 시도를 쓰지 않고 보류하고,

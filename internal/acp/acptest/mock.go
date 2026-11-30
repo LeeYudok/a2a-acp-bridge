@@ -95,6 +95,11 @@ func handle(sc *bufio.Scanner, out io.Writer, req request) {
 	case "session/prompt":
 		fmt.Fprintln(out, `{"jsonrpc":"2.0","id":900,"method":"session/request_permission","params":{"options":[{"optionId":"allow-once","kind":"allow_once"}]}}`)
 		sc.Scan() // 권한 응답을 읽고 버린다
+		if strings.Contains(string(req.Params), IgnoreCancel) {
+			for sc.Scan() {
+			}
+			return
+		}
 		if strings.Contains(string(req.Params), HoldPrompt) {
 			holdUntilCancel(sc, out, req)
 			return
@@ -129,6 +134,9 @@ func writeSessionList(out io.Writer, req request) {
 // HoldPrompt 가 프롬프트에 들어 있으면 모의 에이전트는 session/cancel 알림이 올 때까지 턴을 끝내지 않는다.
 // 취소를 받으면 메시지 없이 stopReason "cancelled" 로 턴을 마친다.
 const HoldPrompt = "__ACPTEST_HOLD__"
+
+// IgnoreCancel keeps a turn open even after session/cancel.
+const IgnoreCancel = "__ACPTEST_IGNORE_CANCEL__"
 
 func holdUntilCancel(sc *bufio.Scanner, out io.Writer, req request) {
 	for sc.Scan() {

@@ -14,11 +14,12 @@ var ErrSessionNotFound = errors.New("세션을 찾을 수 없음")
 
 // TurnResult 는 ACP 프롬프트 턴 하나의 결과다
 type TurnResult struct {
-	SessionID     string
-	Response      string
-	ToolCalls     []string
-	StopReason    string
-	ReusedProcess bool
+	SessionID      string
+	Response       string
+	ToolCalls      []string
+	StopReason     string
+	ReusedProcess  bool
+	ExplicitCancel bool
 }
 
 // WorkerStatus 는 상주 ACP 워커 프로세스 상태 스냅샷이다
@@ -75,19 +76,22 @@ func (p *SessionPool) PromptWithOptions(ctx context.Context, cwd, promptText, se
 // PromptNotify 는 PromptWithOptions 와 같되, 턴을 예약한 직후 프롬프트 전송 전에 세션 ID 를 onSession 에 알린다.
 // 재사용 워커가 실패해 새 워커로 다시 시도하면 새 세션 ID 로 한 번 더 알린다.
 func (p *SessionPool) PromptNotify(ctx context.Context, cwd, promptText, sessionID, mode, model string, onSession func(string)) (TurnResult, error) {
-	w, reused, err := p.acquireWorker(cwd, sessionID)
+	if ctx.Err() != nil {
+		return TurnResult{SessionID: sessionID, StopReason: "cancelled"}, nil
+	}
+	w, reused, err := p.acquireWorker(ctx, cwd, sessionID)
 	if err != nil {
 		return TurnResult{}, err
 	}
 	res, err := w.runPromptTurn(ctx, promptText, reused, mode, model, onSession)
-	if err == nil {
+	if err == nil && w.isAlive() {
 		return res, nil
 	}
 	p.evictWorker(w.sessionID, w)
-	if !reused {
-		return TurnResult{}, err
+	if !reused || ctx.Err() != nil || err == nil {
+		return res, err
 	}
-	w2, _, err2 := p.acquireWorker(cwd, w.sessionID)
+	w2, _, err2 := p.acquireWorker(ctx, cwd, w.sessionID)
 	if err2 != nil {
 		return TurnResult{}, err
 	}
@@ -99,7 +103,7 @@ func (p *SessionPool) PromptNotify(ctx context.Context, cwd, promptText, session
 	return w2.runPromptTurn(ctx, promptText, false, mode, model, onSession)
 }
 
-func (p *SessionPool) acquireWorker(cwd, sessionID string) (*worker, bool, error) {
+func (p *SessionPool) acquireWorker(ctx context.Context, cwd, sessionID string) (*worker, bool, error) {
 	p.mu.Lock()
 	if sessionID != "" {
 		if existing, ok := p.workers[sessionID]; ok && existing.isAlive() {
@@ -109,7 +113,7 @@ func (p *SessionPool) acquireWorker(cwd, sessionID string) (*worker, bool, error
 	}
 	p.mu.Unlock()
 
-	created, err := spawnWorker(p.resolveCommand(), cwd, sessionID)
+	created, err := spawnWorker(ctx, p.resolveCommand(), cwd, sessionID)
 	if err != nil {
 		return nil, false, err
 	}
@@ -140,7 +144,12 @@ var ErrReconnectFailed = errors.New("ACP 세션 재연결 실패")
 // Reconnect 는 세션 sessionID 에 붙은 상주 워커를 확보한다. 런타임이 그 세션을 되살리지 못하면
 // 새로 열린 세션을 닫고 ErrReconnectFailed 를 반환한다. 재시작 후 작업 재개에 쓴다(#60).
 func (p *SessionPool) Reconnect(cwd, sessionID string) error {
-	w, _, err := p.acquireWorker(cwd, sessionID)
+	return p.ReconnectContext(context.Background(), cwd, sessionID)
+}
+
+// ReconnectContext bounds the startup and session load with ctx.
+func (p *SessionPool) ReconnectContext(ctx context.Context, cwd, sessionID string) error {
+	w, _, err := p.acquireWorker(ctx, cwd, sessionID)
 	if err != nil {
 		return err
 	}
@@ -159,12 +168,13 @@ func (p *SessionPool) Cancel(sessionID string) error {
 	if !ok || !w.isAlive() {
 		return fmt.Errorf("%s: %w", sessionID, ErrSessionNotFound)
 	}
-	return w.sendCancel()
+	w.cancelTurn()
+	return nil
 }
 
 // SetMode 는 상주 또는 재연결한 ACP 세션의 실행 모드(auto|accept-edits|plan)를 바꾼다
 func (p *SessionPool) SetMode(cwd, sessionID, modeID string) error {
-	w, _, err := p.acquireWorker(cwd, sessionID)
+	w, _, err := p.acquireWorker(context.Background(), cwd, sessionID)
 	if err != nil {
 		return err
 	}
@@ -175,7 +185,7 @@ func (p *SessionPool) SetMode(cwd, sessionID, modeID string) error {
 
 // SetModel 은 ACP 세션의 모델(session/set_config_option 또는 session/set_model)을 바꾼다
 func (p *SessionPool) SetModel(cwd, sessionID, modelID string) error {
-	w, _, err := p.acquireWorker(cwd, sessionID)
+	w, _, err := p.acquireWorker(context.Background(), cwd, sessionID)
 	if err != nil {
 		return err
 	}
@@ -198,6 +208,9 @@ func (p *SessionPool) CloseSession(sessionID string) error {
 	w.gracefulClose()
 	return nil
 }
+
+// DiscardSession stops a worker without waiting for a session/close response.
+func (p *SessionPool) DiscardSession(sessionID string) { p.evictWorker(sessionID, nil) }
 
 // CloseAll 은 풀의 모든 상주 ACP 워커 프로세스를 정리한다
 func (p *SessionPool) CloseAll() {

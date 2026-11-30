@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/LeeYudok/dok3orchestrator/internal/turnwatch"
 )
 
 // DefaultSandbox 는 Pi 위임의 기본 샌드박스 모드다.
@@ -87,12 +89,14 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	cmdName, baseArgs := resolveCommand(opts.Command)
 	args := buildArgs(baseArgs, opts, sandbox)
 	cmd := exec.CommandContext(ctx, cmdName, args...)
+	turnwatch.IsolateCommand(cmd)
 	if opts.Cwd != "" {
 		cmd.Dir = opts.Cwd
 	}
 	cmd.WaitDelay = waitDelay
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
+	stdout := turnwatch.ObserveJSONL(ctx, func(line []byte) { observeEvent(ctx, line) })
+	var stderr bytes.Buffer
+	cmd.Stdout = stdout
 	cmd.Stderr = &stderr
 	runErr := cmd.Run()
 	if err := ctx.Err(); err != nil {
@@ -101,7 +105,7 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	if runErr != nil {
 		return Result{}, withStderr("pi -p", runErr, stderr.String())
 	}
-	res, err := ParseOutput(stdout.Bytes())
+	res, err := ParseOutput(stdout.Buffer.Bytes())
 	if err != nil {
 		return Result{}, withStderr("pi -p", err, stderr.String())
 	}
