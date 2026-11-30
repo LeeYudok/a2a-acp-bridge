@@ -1,0 +1,85 @@
+package dispatch
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+
+	"github.com/LeeYudok/dok3orchestrator/internal/board"
+	"github.com/LeeYudok/dok3orchestrator/internal/datadir"
+)
+
+// jobsConfig 는 모든 위임에 적용하는 작업 기본값이다(#81·#83). 데이터 폴더의 jobs.json,
+// 재정의 A2A_JOBS_FILE. 파일이 없으면 기본 체인 없이 지금처럼 동작한다.
+type jobsConfig struct {
+	// DefaultFallback 은 위임에 fallback 이 없을 때 쓰는 대체 에이전트 체인이다. 위임 대상은 빼고 쓴다.
+	DefaultFallback []string `json:"default_fallback,omitempty"`
+	// MaxAttempts 는 위임에 max_attempts 가 없을 때의 기본값이다(0 이면 내장 기본값).
+	MaxAttempts int `json:"max_attempts,omitempty"`
+	// Judge 는 완료 판정 기본값이다: "auto"(기본) 또는 "off".
+	Judge string `json:"judge,omitempty"`
+	// JudgeAgents 는 완료 판정자 후보 순서다. 비어 있으면 DefaultFallback 을 쓴다.
+	JudgeAgents []string `json:"judge_agents,omitempty"`
+}
+
+func jobsConfigPath() (string, error) {
+	if p := os.Getenv("A2A_JOBS_FILE"); p != "" {
+		return p, nil
+	}
+	return datadir.File("jobs.json")
+}
+
+// loadJobsConfig 는 jobs.json 을 읽는다. 파일이 없으면 빈 설정이다. 형식이 틀리면 오류다.
+func loadJobsConfig() (jobsConfig, error) {
+	path, err := jobsConfigPath()
+	if err != nil {
+		return jobsConfig{}, err
+	}
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return jobsConfig{}, nil
+	}
+	if err != nil {
+		return jobsConfig{}, fmt.Errorf("jobs.json 읽기 실패: %w", err)
+	}
+	var cfg jobsConfig
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return jobsConfig{}, fmt.Errorf("jobs.json 형식 오류(%s): %w", path, err)
+	}
+	if cfg.Judge != "" && cfg.Judge != judgeAuto && cfg.Judge != judgeOff {
+		return jobsConfig{}, fmt.Errorf("jobs.json judge 는 %s 또는 %s 이어야 합니다: %q", judgeAuto, judgeOff, cfg.Judge)
+	}
+	return cfg, nil
+}
+
+// fallbackFor 는 위임 인자와 설정으로 대체 에이전트 목록을 정한다. explicit 이 false 면
+// 기본 체인에서 온 목록이라, 실행할 수 없는 에이전트는 오류 대신 조용히 뺀다.
+func (d *Dispatcher) fallbackFor(agentID string, args map[string]any, cfg jobsConfig) (list []string, explicit bool, err error) {
+	if v, ok := args["fallback"]; ok && v != nil {
+		if s, isStr := v.(string); isStr && (s == "none" || s == "off") {
+			return nil, true, nil // 명시적으로 끈다
+		}
+		list, err = stringList(v)
+		return list, true, err
+	}
+	for _, id := range cfg.DefaultFallback {
+		if id == agentID || slices.Contains(list, id) {
+			continue
+		}
+		if _, _, berr := d.backendFor(id, emptyJob); berr == nil {
+			list = append(list, id)
+		}
+	}
+	return list, false, nil
+}
+
+// emptyJob 은 실행 가능 여부만 볼 때 backendFor 에 넘기는 빈 명세다
+var emptyJob = board.TaskJob{}
+
+// 완료 판정 모드(#83)
+const (
+	judgeAuto = "auto"
+	judgeOff  = "off"
+)

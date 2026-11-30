@@ -194,3 +194,43 @@ func TestReadOnlyJobStaysReadOnlyAcrossHandoffs(t *testing.T) {
 		t.Fatalf("2차 넘김 Pi 샌드박스 = %q, 원하는 값 read-only", sandbox)
 	}
 }
+
+func writeJobsConfig(t *testing.T, body string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "jobs.json")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("A2A_JOBS_FILE", path)
+}
+
+func TestDefaultFallbackChainAppliesWhenNotGiven(t *testing.T) {
+	writeCards(t, finisherCard)
+	writeJobsConfig(t, `{"default_fallback":["agy","nobody","finisher"],"max_attempts":1}`)
+	d := newTestDispatcher(t, newMockPool(t))
+	task := delegateAgy(t, d, map[string]any{"prompt": "끝내기 " + acptest.EmptyPrompt})
+	if task.State != "completed" || task.Job.Agent != "finisher" || task.Job.MaxAttempts != 1 {
+		t.Fatalf("기본 체인 = %s/%s/max %d", task.State, task.Job.Agent, task.Job.MaxAttempts)
+	}
+	if got := task.Job.Handoffs; len(got) != 1 || !strings.HasPrefix(got[0], "agy→finisher") {
+		t.Fatalf("넘김 이력 = %v (위임 대상 agy 와 실행 불가 nobody 는 빠져야 함)", got)
+	}
+}
+
+func TestExplicitFallbackOffDisablesDefaultChain(t *testing.T) {
+	writeCards(t, finisherCard)
+	writeJobsConfig(t, `{"default_fallback":["finisher"]}`)
+	d := newTestDispatcher(t, newMockPool(t))
+	task := delegateAgy(t, d, map[string]any{"prompt": "끄기 " + acptest.EmptyPrompt, "max_attempts": float64(1), "fallback": "none"})
+	if task.State != "input-required" || task.Job.Agent != "agy" || len(task.Job.Fallback) != 0 {
+		t.Fatalf("fallback none = %s/%s/%v", task.State, task.Job.Agent, task.Job.Fallback)
+	}
+}
+
+func TestBrokenJobsConfigIsAnError(t *testing.T) {
+	writeJobsConfig(t, `{"default_fallback":`)
+	d := newTestDispatcher(t, newMockPool(t))
+	if _, err := d.CallTool(context.Background(), "acp_delegate_to_agy", map[string]any{"prompt": "x"}); err == nil || !strings.Contains(err.Error(), "jobs.json") {
+		t.Fatalf("깨진 jobs.json 을 받아들임: %v", err)
+	}
+}
