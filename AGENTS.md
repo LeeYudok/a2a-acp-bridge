@@ -2,6 +2,8 @@
 
 이 레포에서 일하는 AI 에이전트(Claude Code·AGY·Codex)가 따르는 규칙이다. 사람용 개요와 사용법은 [README.md](README.md) 를 본다.
 
+> **기계 판독용 정보는 `AGENTS.yaml`** — 구성요소 그래프(`nodes`/`edges`), `commands`, `secret_files`(경로·키 이름만), `policies`, `known_issues` 등. 작업 전 이 파일을 먼저 읽고, 구성요소·경로·명령·환경변수가 바뀌면 이 문서와 **함께** 갱신한다. 두 파일이 어긋나면 실제 코드·파일시스템을 확인해 둘 다 고친다. 고친 뒤엔 `scripts/check-agents-yaml.sh` 로 검증한다. 날짜·버전 값은 항상 따옴표로 감싼다.
+
 ## 구조
 
 `cmd/dok3orchestrator` 는 진입점만 두고, 기능은 `internal/` 패키지로 나눈다. 의존 방향은 `cli → mcp·a2a → dispatch → acp·codex·claude·board·agents` 한 방향이다. 하위 패키지는 상위 패키지를 import 하지 않는다.
@@ -30,6 +32,7 @@ gofmt -l .                  # 출력이 없어야 한다
 go vet ./...
 go test -race ./...
 go build -o ~/.local/bin/dok3orchestrator ./cmd/dok3orchestrator
+scripts/check-agents-yaml.sh   # AGENTS.yaml 검증(python3 + PyYAML)
 ```
 
 - Go 1.22 표준 라이브러리만 쓴다. `go.mod` 에 의존성을 추가하지 않는다.

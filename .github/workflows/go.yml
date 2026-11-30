@@ -26,3 +26,7 @@ jobs:
           fi
       - run: go vet ./...
       - run: go test -race ./...
+      - name: Check AGENTS.yaml
+        run: |
+          python3 -c 'import yaml' 2>/dev/null || python3 -m pip install --user pyyaml
+          scripts/check-agents-yaml.sh
