@@ -70,11 +70,13 @@ edges:
 - {from: a2a, to: jsonrpc, rel: imports}
 - {from: dispatch, to: acp, rel: imports}
 - {from: dispatch, to: codex, rel: imports, env: [A2A_CODEX_AGENT_ID, A2A_ALLOW_YOLO]}
+- {from: dispatch, to: datadir, rel: imports, env: [A2A_JOBS_FILE]}
 - {from: dispatch, to: claude, rel: imports}
 - {from: dispatch, to: pi, rel: imports}
 - {from: dispatch, to: board, rel: imports}
 - {from: dispatch, to: agents, rel: imports}
 - {from: dispatch, to: git, rel: runs}
+- {from: dispatch, to: data, rel: reads, env: [A2A_JOBS_FILE]}
 - {from: monitor, to: board, rel: imports}
 - {from: monitor, to: agents, rel: imports}
 - {from: agents, to: board, rel: imports}
@@ -132,7 +134,7 @@ env_keys:
   board: [A2A_BRIDGE_STORE, A2A_POOL_FILE]
   claude: [A2A_CLAUDE_COMMAND]
   codex: [A2A_CODEX_COMMAND, A2A_CODEX_HOME]
-  dispatch: [A2A_ALLOW_YOLO, A2A_CODEX_AGENT_ID]
+  dispatch: [A2A_ALLOW_YOLO, A2A_CODEX_AGENT_ID, A2A_JOBS_FILE]
   pi: [A2A_PI_COMMAND]
   note: 'Key names measured on 2026-12-01 by grepping "A2A_*" string literals (some are passed to Getenv through a variable)'
 
@@ -142,7 +144,7 @@ policies:
 - {id: size-limits, rule: 'Files at most 300 lines; function cognitive complexity at most 15', source: AGENTS.md}
 - {id: dependency-direction, rule: 'cli -> mcp/a2a -> dispatch -> acp/codex/claude/board/agents; lower packages never import upper ones', source: AGENTS.md}
 - {id: merge-gate, rule: 'Cross-agent review plus passing verify check before merge commit; tie merge to the check exit code', source: AGENTS.md}
-- {id: test-isolation, rule: 'Tests register agent cards via A2A_AGENTS_FILE and never rely on the developer data folder', source: AGENTS.md}
+- {id: test-isolation, rule: 'Tests register agent cards via A2A_AGENTS_FILE, isolate A2A_JOBS_FILE and never rely on the developer data folder', source: AGENTS.md}
 - {id: no-symlinks, rule: 'Do not leave symlinks for old names or paths after a rename; fix callers to the new name', source: AGENTS.md}
 - {id: issue-ownership, rule: 'owner:<agent> label and status comments on issues; handoff and takeover rules', source: AGENTS.md}
 

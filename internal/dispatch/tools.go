@@ -41,7 +41,8 @@ func withJobProps(props map[string]any) map[string]any {
 	props["resume"] = enumProp([]string{"manual", "session"})
 	props["max_attempts"] = map[string]any{"type": "integer", "description": "턴 시도 상한(1~10, 기본 3). 완료 표시 대기·검증 재시도·오류 재시도·재시작 후 재개를 합산한다"}
 	props["until_done"] = map[string]any{"type": "boolean", "description": "기본 true(command 실행기는 false). 에이전트가 완료 표시(DOK3_DONE)를 남길 때까지 같은 세션에서 계속하게 한다"}
-	props["fallback"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "대체 에이전트 ID 목록. 시도를 다 쓰거나 세션에 다시 붙지 못하면 같은 작업 ID 로 다음 에이전트에 넘긴다"}
+	props["fallback"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "대체 에이전트 ID 목록 또는 \"none\". 생략하면 jobs.json default_fallback 을 쓴다. 시도를 다 쓰거나 사용량 한도·세션 재연결 실패면 같은 작업 ID 로 다음 에이전트에 넘긴다"}
+	props["judge"] = enumProp([]string{"auto", "off"})
 	props["hold_lease"] = map[string]any{"type": "boolean", "description": "위임자가 지휘자면 작업이 도는 동안 리스를 만료 전에 갱신한다"}
 	return props
 }

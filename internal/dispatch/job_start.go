@@ -43,6 +43,9 @@ func (d *Dispatcher) startJob(ctx context.Context, args map[string]any, agentID 
 	if spec.Fallback, _, err = d.fallbackFor(agentID, args, cfg); err != nil {
 		return AgyDelegateResult{}, err
 	}
+	if spec.Judge, spec.JudgeAgents, err = judgeSpec(args, cfg); err != nil {
+		return AgyDelegateResult{}, err
+	}
 	spec.Sandbox, spec.PermissionMode = extra.sandbox, extra.permissionMode
 	if err := d.checkJobOptions(ctx, agentID, t.from, spec); err != nil {
 		return AgyDelegateResult{}, err
