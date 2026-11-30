@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/LeeYudok/dok3-orchestrator/internal/acp/acptest"
-	"github.com/LeeYudok/dok3-orchestrator/internal/board"
+	"github.com/LeeYudok/dok3orchestrator/internal/acp/acptest"
+	"github.com/LeeYudok/dok3orchestrator/internal/board"
 )
 
 // startHeldAgyTask 는 취소될 때까지 끝나지 않는 비동기 AGY 작업을 시작하고,

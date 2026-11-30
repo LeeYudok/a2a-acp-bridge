@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os/exec"
 
-	"github.com/LeeYudok/dok3-orchestrator/internal/board"
+	"github.com/LeeYudok/dok3orchestrator/internal/board"
 )
 
 // verifyJob 은 작업 폴더에서 완료 조건 명령을 실행하고 출력 끝부분을 돌려준다

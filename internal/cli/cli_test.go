@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/LeeYudok/dok3-orchestrator/internal/acp"
-	"github.com/LeeYudok/dok3-orchestrator/internal/acp/acptest"
-	"github.com/LeeYudok/dok3-orchestrator/internal/board"
-	"github.com/LeeYudok/dok3-orchestrator/internal/dispatch"
+	"github.com/LeeYudok/dok3orchestrator/internal/acp"
+	"github.com/LeeYudok/dok3orchestrator/internal/acp/acptest"
+	"github.com/LeeYudok/dok3orchestrator/internal/board"
+	"github.com/LeeYudok/dok3orchestrator/internal/dispatch"
 )
 
 func TestMain(m *testing.M) { acptest.Main(m) }

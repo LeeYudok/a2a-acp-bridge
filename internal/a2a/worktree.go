@@ -1,9 +1,9 @@
 package a2a
 
 import (
-	"github.com/LeeYudok/dok3-orchestrator/internal/agents"
-	"github.com/LeeYudok/dok3-orchestrator/internal/board"
-	"github.com/LeeYudok/dok3-orchestrator/internal/dispatch"
+	"github.com/LeeYudok/dok3orchestrator/internal/agents"
+	"github.com/LeeYudok/dok3orchestrator/internal/board"
+	"github.com/LeeYudok/dok3orchestrator/internal/dispatch"
 )
 
 func hideWorktreePaths(result any) any {

@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/LeeYudok/dok3-orchestrator/internal/gate"
+	"github.com/LeeYudok/dok3orchestrator/internal/gate"
 )
 
 // runPromptTurn 은 turnMu 를 잡고 턴을 실행한다. onSession 은 턴을 예약한 직후(프롬프트 전송 전) 호출된다.

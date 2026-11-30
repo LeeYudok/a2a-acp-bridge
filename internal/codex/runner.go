@@ -14,7 +14,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/LeeYudok/dok3-orchestrator/internal/gate"
+	"github.com/LeeYudok/dok3orchestrator/internal/gate"
 )
 
 // Result 는 Codex 실행 한 번의 결과다
@@ -118,13 +118,13 @@ func runOnce(ctx context.Context, cwd, sandbox, promptText, threadID, agentID st
 			return "", nil, fmt.Errorf("resolve orchestrator executable: %w", err)
 		}
 		args = append(args,
-			"-c", "mcp_servers.dok3-orchestrator.command="+strconv.Quote(bridge),
-			"-c", "mcp_servers.dok3-orchestrator.args=['mcp']",
-			"-c", "mcp_servers.dok3-orchestrator.env.A2A_AGENT_ID="+strconv.Quote(agentID),
+			"-c", "mcp_servers.dok3orchestrator.command="+strconv.Quote(bridge),
+			"-c", "mcp_servers.dok3orchestrator.args=['mcp']",
+			"-c", "mcp_servers.dok3orchestrator.env.A2A_AGENT_ID="+strconv.Quote(agentID),
 		)
 		for _, key := range []string{"A2A_BRIDGE_STORE", "A2A_AGENTS_FILE", "A2A_POOL_FILE"} {
 			if value := os.Getenv(key); value != "" {
-				args = append(args, "-c", "mcp_servers.dok3-orchestrator.env."+key+"="+strconv.Quote(value))
+				args = append(args, "-c", "mcp_servers.dok3orchestrator.env."+key+"="+strconv.Quote(value))
 			}
 		}
 	}

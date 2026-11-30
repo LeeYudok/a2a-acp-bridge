@@ -5,8 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
+
+	"github.com/LeeYudok/dok3orchestrator/internal/datadir"
 )
 
 // User 는 사람이 CLI 나 HTTP 로 직접 호출했을 때의 발신자 ID 다
@@ -19,16 +20,16 @@ type RegistryWarning struct {
 }
 
 // ExtraAgentsPath 는 동적 N-에이전트 정의 파일 경로를 반환한다.
-// A2A_AGENTS_FILE 환경변수가 없으면 ~/.local/share/dok3-orchestrator/agents.json 을 확인한다.
+// A2A_AGENTS_FILE 환경변수가 없으면 ~/.local/share/dok3orchestrator/agents.json 을 확인한다.
 func ExtraAgentsPath() string {
 	if env := os.Getenv("A2A_AGENTS_FILE"); env != "" {
 		return env
 	}
-	home, err := os.UserHomeDir()
+	path, err := datadir.File("agents.json")
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(home, ".local", "share", "dok3-orchestrator", "agents.json")
+	return path
 }
 
 // IsValidSlug 는 에이전트 ID가 ^[a-z0-9][a-z0-9-]{0,23}$ 소문자 slug 인지 검사한다.

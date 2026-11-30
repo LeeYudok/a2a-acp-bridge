@@ -7,11 +7,11 @@ import (
 	"slices"
 	"time"
 
-	"github.com/LeeYudok/dok3-orchestrator/internal/board"
+	"github.com/LeeYudok/dok3orchestrator/internal/board"
 
-	"github.com/LeeYudok/dok3-orchestrator/internal/agents"
+	"github.com/LeeYudok/dok3orchestrator/internal/agents"
 
-	"github.com/LeeYudok/dok3-orchestrator/internal/codex"
+	"github.com/LeeYudok/dok3orchestrator/internal/codex"
 )
 
 // CodexDelegateResult 는 a2a_delegate_to_codex 응답이다

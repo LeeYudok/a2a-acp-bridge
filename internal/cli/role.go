@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/LeeYudok/dok3-orchestrator/internal/dispatch"
+	"github.com/LeeYudok/dok3orchestrator/internal/dispatch"
 )
 
 func runRoleCmd(ctx context.Context, d *dispatch.Dispatcher, rest []string) error {

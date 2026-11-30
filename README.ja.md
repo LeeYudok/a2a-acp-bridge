@@ -1,37 +1,37 @@
 [English](README.md) | [한국어](README.ko.md) | [中文](README.zh.md) | **日本語**
 
-# dok3-orchestrator
+# dok3orchestrator
 
-`dok3-orchestrator` は、複数の AI コーディングエージェント（`agy`、`codex`、`claude`、`hermes`、`pi`、および `agents.json` に登録した動的 CLI）が互いにタスクを委任し、共有ボードを通じて連携するための **単一バイナリ Go オーケストレーター＆MCP/A2A/ACP ブリッジ** です。
+`dok3orchestrator` は、複数の AI コーディングエージェント（`agy`、`codex`、`claude`、`hermes`、`pi`、および `agents.json` に登録した動的 CLI）が互いにタスクを委任し、共有ボードを通じて連携するための **単一バイナリ Go オーケストレーター＆MCP/A2A/ACP ブリッジ** です。
 
 - **組み込みエグゼキューター**: `agy`（ACP 常駐セッションプール）、`codex`（`codex exec --json`）、`claude`（`claude -p --output-format json`）
 - **動的エグゼキューター（`agents.json`）**: `pi`（`pi -p --mode json --session-id` マルチターン・セッション再開）、`hermes`（`hermes acp --accept-hooks` ACP 常駐セッション）、汎用 `command` CLI
-- **インターフェース**: MCP stdio サーバー（`dok3-orchestrator mcp`）、A2A HTTP サーバー（`serve-a2a`）、CLI（`ask-agent`、`ask-agy`、`ask-codex`、`ask-claude`、`coord`、`pool`、`cards`）
+- **インターフェース**: MCP stdio サーバー（`dok3orchestrator mcp`）、A2A HTTP サーバー（`serve-a2a`）、CLI（`ask-agent`、`ask-agy`、`ask-codex`、`ask-claude`、`coord`、`pool`、`cards`）
 - **外部依存ゼロ**: Go 1.22+ 標準ライブラリのみでビルド可能（Node.js / Python / 外部 Go パッケージ不要）。単一バイナリをコピーするだけで閉域網 Linux や SSH 先でも即座に動作します。
 
 ```sh
 # 1. ビルドとインストール
-go build -o ~/.local/bin/dok3-orchestrator ./cmd/dok3-orchestrator
+go build -o ~/.local/bin/dok3orchestrator ./cmd/dok3orchestrator
 
 # 2. AGY、Codex、Claude Code に MCP サーバーを登録
-agy mcp add --env A2A_AGENT_ID=agy dok3-orchestrator -- ~/.local/bin/dok3-orchestrator mcp
-codex mcp add --env A2A_AGENT_ID=codex dok3-orchestrator -- ~/.local/bin/dok3-orchestrator mcp
-claude mcp add dok3-orchestrator -e A2A_AGENT_ID=claude -- ~/.local/bin/dok3-orchestrator mcp
+agy mcp add --env A2A_AGENT_ID=agy dok3orchestrator -- ~/.local/bin/dok3orchestrator mcp
+codex mcp add --env A2A_AGENT_ID=codex dok3orchestrator -- ~/.local/bin/dok3orchestrator mcp
+claude mcp add dok3orchestrator -e A2A_AGENT_ID=claude -- ~/.local/bin/dok3orchestrator mcp
 
 # 3. ask-agent で Pi にマルチターン開発を委任
-dok3-orchestrator ask-agent --agent pi -s feat-x --sandbox workspace-write --from codex "認証ミドルウェアの単体テストを追加して"
-dok3-orchestrator ask-agent --agent pi -s feat-x --sandbox workspace-write --from codex "追加したテストを実行してパスすることを確認して"
+dok3orchestrator ask-agent --agent pi -s feat-x --sandbox workspace-write --from codex "認証ミドルウェアの単体テストを追加して"
+dok3orchestrator ask-agent --agent pi -s feat-x --sandbox workspace-write --from codex "追加したテストを実行してパスすることを確認して"
 
 # 4. 名前付きセッション (-s) で AGY や Claude Code に委任
-dok3-orchestrator ask-agy -s backend -mode auto "ミドルウェアのエラー処理構造を確認して"
-dok3-orchestrator ask-claude -s review "直近コミットでエラーラップ漏れがないか確認して"
+dok3orchestrator ask-agy -s backend -mode auto "ミドルウェアのエラー処理構造を確認して"
+dok3orchestrator ask-claude -s review "直近コミットでエラーラップ漏れがないか確認して"
 ```
 
 ---
 
 ## 0. エージェント向けクイックスタートガイド
 
-どの AI エージェント（Codex、Claude Code、AGY、Hermes など）でも、`dok3-orchestrator` MCP を使って以下の **4 ステップループ** で他のエージェントを指揮できます。
+どの AI エージェント（Codex、Claude Code、AGY、Hermes など）でも、`dok3orchestrator` MCP を使って以下の **4 ステップループ** で他のエージェントを指揮できます。
 
 ### ステップ 1: 利用可能なエージェントとリースの確認（`a2a_discover_agents`）
 ```json
@@ -89,7 +89,7 @@ dok3-orchestrator ask-claude -s review "直近コミットでエラーラップ�
 | `claude` | `claude` | `--resume <session_id>` | `permission_mode: "plan"` | 同じ `session_name` で再呼び出し |
 | `command` | 汎用 CLI | ワンショット | コマンド自体に依存 | 再呼び出し |
 
-### `agents.json` 動的登録例（`~/.local/share/dok3-orchestrator/agents.json`）
+### `agents.json` 動的登録例（`~/.local/share/dok3orchestrator/agents.json`）
 ```json
 [
   {
@@ -141,5 +141,5 @@ dok3-orchestrator ask-claude -s review "直近コミットでエラーラップ�
 gofmt -l .
 go vet ./...
 go test -race ./...
-go build -o ~/.local/bin/dok3-orchestrator ./cmd/dok3-orchestrator
+go build -o ~/.local/bin/dok3orchestrator ./cmd/dok3orchestrator
 ```

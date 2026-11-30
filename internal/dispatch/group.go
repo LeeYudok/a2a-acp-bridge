@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/LeeYudok/dok3-orchestrator/internal/agents"
-	"github.com/LeeYudok/dok3-orchestrator/internal/board"
+	"github.com/LeeYudok/dok3orchestrator/internal/agents"
+	"github.com/LeeYudok/dok3orchestrator/internal/board"
 )
 
 type groupContextKey struct{}

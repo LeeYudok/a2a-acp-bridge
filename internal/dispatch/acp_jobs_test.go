@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/LeeYudok/dok3-orchestrator/internal/acp/acptest"
-	"github.com/LeeYudok/dok3-orchestrator/internal/board"
+	"github.com/LeeYudok/dok3orchestrator/internal/acp/acptest"
+	"github.com/LeeYudok/dok3orchestrator/internal/board"
 )
 
 func mustTask(t *testing.T, d *Dispatcher, id string) board.Task {
