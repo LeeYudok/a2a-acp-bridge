@@ -31,6 +31,7 @@ type worker struct {
 	turnCount      atomic.Int64
 	activePrompt   atomic.Bool
 	cancelling     atomic.Bool
+	turnGen        atomic.Int64 // 턴마다 증가한다. 다른 턴에서 시작된 취소를 거른다
 	exited         atomic.Bool
 }
 
@@ -195,8 +196,12 @@ func (w *worker) isAlive() bool {
 // sendCancel 은 writeMu 안에서 취소 플래그를 세우고 session/cancel 을 쓴다.
 // 플래그와 알림이 한 구간에 있어, 다음 턴의 프롬프트 뒤로 이전 취소가 밀려 쓰이지 않는다.
 func (w *worker) sendCancel() error {
+	gen := w.turnGen.Load()
 	w.writeMu.Lock()
 	defer w.writeMu.Unlock()
+	if w.turnGen.Load() != gen {
+		return nil // 요청 뒤 다른 턴이 시작됐다. 이전 턴의 취소를 새 턴에 적용하지 않는다
+	}
 	w.cancelling.Store(true)
 	return writeJSONRPC(w.stdin, map[string]any{
 		"jsonrpc": "2.0",
@@ -223,4 +228,12 @@ func (w *worker) killProcess() {
 	if w.cmd != nil && w.cmd.Process != nil {
 		_ = w.cmd.Process.Kill()
 	}
+}
+
+// beginTurnCancelScope 는 writeMu 안에서 턴 세대를 올리고 취소 플래그를 비운다
+func (w *worker) beginTurnCancelScope() {
+	w.writeMu.Lock()
+	w.turnGen.Add(1)
+	w.cancelling.Store(false)
+	w.writeMu.Unlock()
 }

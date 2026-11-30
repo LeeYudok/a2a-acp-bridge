@@ -16,13 +16,13 @@ func (w *worker) runPromptTurn(ctx context.Context, promptText string, reused bo
 	w.turnMu.Lock()
 	defer w.turnMu.Unlock()
 
-	w.cancelling.Store(false)
+	w.beginTurnCancelScope()
 	w.activePrompt.Store(true)
 	turnDone := make(chan struct{})
 	defer func() {
 		close(turnDone)
 		w.activePrompt.Store(false)
-		w.cancelling.Store(false)
+		w.beginTurnCancelScope()
 	}()
 	go func() {
 		select {
@@ -65,11 +65,12 @@ func (w *worker) promptWithGate(promptText string) (string, []string, string, er
 	}
 	t2, tc2, sr2, err2 := w.promptOnce(gate.Followup(user, promptText))
 	switch {
-	case sr2 == "cancelled" || w.cancelling.Load():
-		return t2, tc2, "cancelled", nil
+	case sr2 == "cancelled":
+		return t2, tc2, sr2, nil
+	case err2 != nil && w.cancelling.Load():
+		return "", nil, "cancelled", nil
 	case err2 != nil:
 		return text, tools, stopReason, nil
-		return t2, tc2, sr2, nil
 	case t2 != "":
 		return t2, tc2, sr2, nil
 	}
