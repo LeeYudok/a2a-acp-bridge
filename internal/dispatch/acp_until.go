@@ -62,8 +62,8 @@ func deadlineHit(ctx context.Context) bool {
 }
 
 // continueUntilDone 은 완료 표시 없이 끝난 턴 뒤에 같은 세션으로 계속하게 한다. 시도를 다 쓰면 사람 확인으로 넘긴다.
-func (d *Dispatcher) continueUntilDone(ctx context.Context, r *jobRun, job board.TaskJob, res acp.TurnResult) turnOutcome {
-	if job.Attempts < job.MaxAttempts || ctx.Err() != nil {
+func (d *Dispatcher) continueUntilDone(r *jobRun, job board.TaskJob, res acp.TurnResult) turnOutcome {
+	if job.Attempts < job.MaxAttempts {
 		r.prompt = continuePrompt(r.t.prompt)
 		r.strict = r.strict || r.t.sid != ""
 		return turnOutcome{}
@@ -123,8 +123,12 @@ func (d *Dispatcher) stopBeforeTurn(ctx context.Context, r *jobRun, job board.Ta
 func (d *Dispatcher) suspendJob(r *jobRun, job board.TaskJob, res acp.TurnResult, reason, phase string) turnOutcome {
 	out := agyResult(r.agentID, r.t, res, "")
 	out.StopReason = "suspended"
+	if fresh, err := d.jobSnapshot(r.t.taskID); err == nil {
+		job.VerifyRuns = fresh.VerifyRuns // 방금 시작한 검증까지 센다
+	}
 	resumable := job.Resume == board.ResumeSession &&
-		(phase == board.JobVerifying || (job.Attempts < job.MaxAttempts && r.t.sid != ""))
+		((phase == board.JobVerifying && job.VerifyRuns < job.MaxAttempts) ||
+			(phase != board.JobVerifying && job.Attempts < job.MaxAttempts && r.t.sid != ""))
 	if !resumable {
 		d.interruptJob(r.t.taskID, reason+". 자동으로 이어 갈 수 없음(재개 정책·시도 횟수·세션 확인)")
 		out.StopReason = "interrupted"
@@ -132,13 +136,25 @@ func (d *Dispatcher) suspendJob(r *jobRun, job board.TaskJob, res acp.TurnResult
 	}
 	_, err := d.Board.UpdateOwnedJob(r.t.taskID, runnerID, func(t *board.Task) error {
 		t.Job.Phase, t.Job.LastError = phase, "보류: "+reason
-		t.Job.Runner, t.Job.RunnerPID = "", 0
 		return nil
 	})
 	if err != nil {
 		out.BoardWarning = err.Error()
 	}
+	r.handOff = true // 작업 폴더 잠금을 푼 뒤 실행 주체를 비운다(releaseSuspended)
 	return turnOutcome{done: true, out: out}
+}
+
+// releaseSuspended 는 보류한 작업의 실행 주체를 비워 복구 감시가 넘겨받게 한다. runACPJob 이
+// 작업 폴더 잠금을 푼 다음에 불러, 넘겨받은 쪽의 guardCheckout 이 잠금 충돌로 실패하지 않게 한다.
+func (d *Dispatcher) releaseSuspended(r *jobRun) {
+	if !r.handOff {
+		return
+	}
+	_, _ = d.Board.UpdateOwnedJob(r.t.taskID, runnerID, func(t *board.Task) error {
+		t.Job.Runner, t.Job.RunnerPID = "", 0
+		return nil
+	})
 }
 
 // WatchJobs 는 ctx 가 끝날 때까지 interval 마다 고아 작업을 넘겨받는다. 상주 서버가 쓴다(#67).

@@ -44,6 +44,7 @@ type TaskJob struct {
 	UntilDone   bool   `json:"until_done,omitempty"` // 완료 표시가 나올 때까지 같은 세션에서 계속한다(#67)
 	Phase       string `json:"phase"`
 	Attempts    int    `json:"attempts"`
+	VerifyRuns  int    `json:"verify_runs,omitempty"` // verify 명령을 시작한 횟수. 검증 단계 보류·재개도 max_attempts 로 묶는다
 	MaxAttempts int    `json:"max_attempts"`
 	Runner      string `json:"runner,omitempty"`
 	RunnerPID   int    `json:"runner_pid,omitempty"`

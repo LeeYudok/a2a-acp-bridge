@@ -32,6 +32,8 @@ type jobRun struct {
 	verifyFirst bool
 	// strict 는 턴마다 기록된 세션에 다시 붙고, 붙지 못하면 새 세션으로 넘어가지 않는다
 	strict bool
+	// handOff 는 보류로 끝나 잠금 해제 뒤 실행 주체를 비워야 함을 뜻한다
+	handOff bool
 }
 
 // delegateACP 는 ACP 에이전트 위임을 시작한다. 실행 명세를 보드에 저장해 재시작 후에도 이어갈 수 있게 한다(#60).
@@ -109,6 +111,7 @@ func (d *Dispatcher) goAsync(fn func(context.Context)) {
 func (d *Dispatcher) runACPJob(ctx context.Context, r jobRun) (AgyDelegateResult, error) {
 	stop := d.keepJobAlive(ctx, r.t.taskID, r.t.from)
 	defer stop()
+	defer d.releaseSuspended(&r) // defer 는 역순이라 release() 다음에 실행된다
 	release, err := d.guardCheckout(r.t.cwd, r.t.from, r.agentID, r.t.prompt, r.t.taskID, r.t.sid)
 	if err != nil {
 		return AgyDelegateResult{}, err
@@ -213,7 +216,7 @@ func (d *Dispatcher) runJobTurn(ctx context.Context, r *jobRun, job board.TaskJo
 		out, err := d.closeJob(r, res, "canceled", res.Response, nil) // 취소는 성공 완료와 구분한다(#59)
 		return res, turnOutcome{done: true, out: out, err: err}
 	case job.UntilDone && !done:
-		return res, d.continueUntilDone(ctx, r, job, res) // 완료 표시가 없으면 verify 를 돌리지 않고 이어 간다
+		return res, d.continueUntilDone(r, job, res) // 완료 표시가 없으면 verify 를 돌리지 않고 이어 간다
 	case job.Verify != "":
 		return res, turnOutcome{verify: true}
 	case !job.UntilDone && strings.TrimSpace(res.Response) == "":
