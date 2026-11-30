@@ -22,7 +22,8 @@ func (w *worker) runPromptTurn(ctx context.Context, promptText string, reused bo
 	defer func() {
 		close(turnDone)
 		w.activePrompt.Store(false)
-		w.beginTurnCancelScope()
+		// 종료 시엔 writeMu 를 기다리지 않는다. 막힌 취소 쓰기가 끝난 턴의 반환을 붙잡지 않게 한다.
+		w.turnGen.Add(1)
 	}()
 	go func() {
 		select {
