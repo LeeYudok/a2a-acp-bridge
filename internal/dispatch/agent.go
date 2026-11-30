@@ -71,7 +71,7 @@ func (d *Dispatcher) callDelegateExtraACP(ctx context.Context, card agents.Card,
 }
 
 func (d *Dispatcher) callDelegateCommand(ctx context.Context, card agents.Card, args map[string]any) (CommandDelegateResult, error) {
-	if _, ok := args["until_done"]; !ok {
+	if v, ok := args["until_done"]; !ok || v == nil {
 		args = maps.Clone(args)
 		args["until_done"] = false // 일회성 CLI 는 완료 표시 계약을 모를 수 있어 기본으로 끈다
 	}

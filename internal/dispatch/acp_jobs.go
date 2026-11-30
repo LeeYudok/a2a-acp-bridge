@@ -36,6 +36,8 @@ type jobRun struct {
 	handOff bool
 	// recovered 는 런타임 오류 뒤 재시도한 적이 있음을 뜻한다
 	recovered bool
+	// switched 는 방금 대체 에이전트로 넘겨 이전 에이전트의 턴 결과를 버려야 함을 뜻한다
+	switched bool
 }
 
 // runJob 은 완료 조건을 만족할 때까지 턴과 검증을 반복한다. 보드 갱신은 모두 소유자 검사를 거친다.
@@ -58,6 +60,9 @@ func (d *Dispatcher) runJobLoop(ctx context.Context, r *jobRun) (AgyDelegateResu
 	res := jobTurn{TurnResult: acp.TurnResult{SessionID: r.t.sid, ToolCalls: []string{}}}
 	skipTurn := r.verifyFirst
 	for {
+		if r.switched {
+			res, r.switched = jobTurn{TurnResult: acp.TurnResult{ToolCalls: []string{}}}, false
+		}
 		job, err := d.jobSnapshot(r.t.taskID)
 		if err != nil {
 			return AgyDelegateResult{}, err
@@ -140,8 +145,12 @@ func (d *Dispatcher) runJobTurn(ctx context.Context, r *jobRun, job board.TaskJo
 		return res, d.turnError(ctx, r, job, err)
 	}
 	t.sid = res.SessionID
-	if t.sessionName != "" {
-		_, _ = d.Board.UpsertSession(t.sessionName, r.agentID, res.SessionID, t.cwd, t.mode, t.model)
+	if t.sessionName != "" && res.SessionID != "" {
+		model := res.Model
+		if model == "" {
+			model = t.model
+		}
+		_, _ = d.Board.UpsertSession(t.sessionName, r.agentID, res.SessionID, t.cwd, t.mode, model)
 	}
 	done := hasDoneMarker(res.Response)
 	if job.UntilDone {

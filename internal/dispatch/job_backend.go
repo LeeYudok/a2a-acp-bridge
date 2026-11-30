@@ -127,12 +127,19 @@ func finishTurn(t *agyTurn, sid, response, stop string, onSession func(string), 
 	return extra
 }
 
+// readOnlyJob 은 작업이 읽기 전용으로 시작됐는지 본다. 다른 실행기로 넘길 때 같은 쓰기 권한을 고르는 기준이다.
+func readOnlyJob(job board.TaskJob) bool {
+	return job.Sandbox == "read-only" || job.PermissionMode == "plan" || job.Mode == "plan"
+}
+
 // backendFor 는 에이전트 ID 와 저장된 작업 명세로 실행기를 만든다. 재시작 복구와 대체 에이전트 넘김이 쓴다.
 // 돌려주는 mode 는 명명 세션에 저장하는 실행기별 모드(ACP 모드·Codex/Pi 샌드박스·Claude 권한)다.
+// 명세에 그 실행기 값이 없으면(다른 실행기에서 넘어온 경우) 원래 작업의 읽기 전용 여부로 정한다.
 func (d *Dispatcher) backendFor(agentID string, job board.TaskJob) (jobBackend, string, error) {
+	readOnly := readOnlyJob(job)
 	if agentID == "agy" {
 		pool, err := d.pool()
-		return acpBackend{pool: pool}, job.Mode, err
+		return acpBackend{pool: pool}, acpModeFor(job, readOnly), err
 	}
 	card, ok := agents.Find(agentID)
 	if !ok || !card.Executable || card.Executor == nil || len(card.Executor.Command) == 0 {
@@ -140,24 +147,45 @@ func (d *Dispatcher) backendFor(agentID string, job board.TaskJob) (jobBackend, 
 	}
 	switch card.Executor.Type {
 	case "acp":
-		return acpBackend{pool: d.getExtraPool(card)}, job.Mode, nil
+		return acpBackend{pool: d.getExtraPool(card)}, acpModeFor(job, readOnly), nil
 	case "codex":
+		sandbox := sandboxFor(job.Sandbox, readOnly, true)
 		command, err := codexCommand(agents.Cards(), agentID)
-		return codexBackend{target: agentID, sandbox: job.Sandbox, command: command}, job.Sandbox, err
+		return codexBackend{target: agentID, sandbox: sandbox, command: command}, sandbox, err
 	case "claude":
 		mode := job.PermissionMode
 		if mode == "" {
-			mode = claude.DefaultPermissionMode
+			mode = "acceptEdits"
+			if readOnly {
+				mode = claude.DefaultPermissionMode
+			}
 		}
 		return claudeBackend{mode: mode}, mode, nil
 	case "pi":
-		sandbox := job.Sandbox
-		if sandbox == "" || sandbox == "danger-full-access" {
-			sandbox = pi.DefaultSandbox
-		}
+		sandbox := sandboxFor(job.Sandbox, readOnly, false)
 		return piBackend{command: card.Executor.Command, sandbox: sandbox, model: job.Model}, sandbox, nil
 	case "command":
 		return commandBackend{card: card}, "", nil
 	}
 	return nil, "", fmt.Errorf("지원하지 않는 executor.type %q (에이전트: %s)", card.Executor.Type, agentID)
+}
+
+func acpModeFor(job board.TaskJob, readOnly bool) string {
+	if job.Mode == "" && readOnly {
+		return "plan"
+	}
+	return job.Mode
+}
+
+// sandboxFor 는 저장된 샌드박스를 쓰고, 없으면 쓰기 의도로 정한다. Pi 는 danger-full-access 를 쓰지 않는다.
+func sandboxFor(stored string, readOnly, allowDanger bool) string {
+	switch {
+	case stored == "danger-full-access" && !allowDanger:
+		return "workspace-write"
+	case stored != "":
+		return stored
+	case readOnly:
+		return "read-only"
+	}
+	return "workspace-write"
 }
