@@ -176,8 +176,7 @@ func (d *Dispatcher) runJobTurn(ctx context.Context, r *jobRun, job board.TaskJo
 		})
 		return res, turnOutcome{done: true, out: out, err: err}
 	}
-	out, err := d.closeJob(r, res, "completed", res.Response, func(j *board.TaskJob) { j.LastError = "" })
-	return res, turnOutcome{done: true, out: out, err: err}
+	return res, d.judgeOrComplete(ctx, r, job, res)
 }
 
 // runJobVerify 는 완료 조건을 검사한다. 실패하고 시도가 남았으면 다음 턴 프롬프트를 준비한다.
