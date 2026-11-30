@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strings"
 	"time"
 
 	"github.com/LeeYudok/dok3-orchestrator/internal/acp"
@@ -21,6 +22,18 @@ const (
 // runnerID 는 이 프로세스를 다른 실행(재시작 전 프로세스 포함)과 구분한다
 var runnerID = fmt.Sprintf("%d-%d", os.Getpid(), time.Now().UnixNano())
 
+// jobRun 은 한 작업을 실행하는 데 필요한 값이다
+type jobRun struct {
+	agentID string
+	pool    *acp.SessionPool
+	t       agyTurn
+	prompt  string
+	// verifyFirst 는 검증 단계에서 멈춘 작업을 턴 없이 검증부터 잇게 한다
+	verifyFirst bool
+	// strict 는 턴마다 기록된 세션에 다시 붙고, 붙지 못하면 새 세션으로 넘어가지 않는다
+	strict bool
+}
+
 // delegateACP 는 ACP 에이전트 위임을 시작한다. 실행 명세를 보드에 저장해 재시작 후에도 이어갈 수 있게 한다(#60).
 func (d *Dispatcher) delegateACP(ctx context.Context, agentID string, pool *acp.SessionPool, args map[string]any) (AgyDelegateResult, error) {
 	sid, cwd := d.resolveAgentSession(agentID, args, "session_id")
@@ -32,6 +45,11 @@ func (d *Dispatcher) delegateACP(ctx context.Context, agentID string, pool *acp.
 	if err != nil {
 		return AgyDelegateResult{}, err
 	}
+	if spec.HoldLease {
+		if actor := d.PrivilegedActor(ctx); actor == "" || actor == "user" || actor != t.from {
+			return AgyDelegateResult{}, fmt.Errorf("hold_lease 는 호스트가 지정한 A2A_AGENT_ID 와 같은 발신자만 쓸 수 있습니다")
+		}
+	}
 	msg, err := d.startDelegation(ctx, args, &t.cwd, t.from, agentID, t.prompt, t.sid)
 	if err != nil {
 		return AgyDelegateResult{}, err
@@ -42,10 +60,11 @@ func (d *Dispatcher) delegateACP(ctx context.Context, agentID string, pool *acp.
 		_, _ = d.Board.UpsertTask(t.from, agentID, t.prompt, "failed", t.taskID, t.sid)
 		return AgyDelegateResult{}, err
 	}
+	r := jobRun{agentID: agentID, pool: pool, t: t, prompt: t.prompt}
 	if !boolArg(args, "async", false) {
-		return d.runACPJob(ctx, agentID, pool, t, t.prompt)
+		return d.runACPJob(ctx, r)
 	}
-	d.goAsync(func(actx context.Context) { _, _ = d.runACPJob(actx, agentID, pool, t, t.prompt) })
+	d.goAsync(func(actx context.Context) { _, _ = d.runACPJob(actx, r) })
 	return AgyDelegateResult{
 		Agent: agentID, Protocol: agyProtocol, SessionID: t.sid, SessionName: t.sessionName,
 		TaskID: t.taskID, StopReason: "queued", ToolCalls: []string{}, Async: true,
@@ -58,8 +77,12 @@ func jobSpec(agentID string, args map[string]any) (board.TaskJob, error) {
 		return board.TaskJob{}, fmt.Errorf("resume 은 %s 또는 %s 이어야 합니다: %q", board.ResumeManual, board.ResumeSession, resume)
 	}
 	attempts := defaultJobAttempts
-	if v, ok := args["max_attempts"].(float64); ok {
-		attempts = int(v)
+	if v, ok := args["max_attempts"]; ok && v != nil {
+		n, err := poolInt(v, "max_attempts")
+		if err != nil {
+			return board.TaskJob{}, err
+		}
+		attempts = n
 	}
 	if attempts < 1 || attempts > maxJobAttempts {
 		return board.TaskJob{}, fmt.Errorf("max_attempts 는 1~%d 이어야 합니다: %d", maxJobAttempts, attempts)
@@ -81,58 +104,113 @@ func (d *Dispatcher) goAsync(fn func(context.Context)) {
 	}()
 }
 
-// runACPJob 은 완료 조건을 만족할 때까지 턴을 실행한다. 검증이 실패하면 출력을 붙여 같은 세션에서 다시 시도한다.
-func (d *Dispatcher) runACPJob(ctx context.Context, agentID string, pool *acp.SessionPool, t agyTurn, prompt string) (AgyDelegateResult, error) {
-	stop := d.keepJobAlive(ctx, t.taskID, t.from)
+// runACPJob 은 완료 조건을 만족할 때까지 턴과 검증을 반복한다. 보드 갱신은 모두 소유자 검사를 거친다.
+func (d *Dispatcher) runACPJob(ctx context.Context, r jobRun) (AgyDelegateResult, error) {
+	stop := d.keepJobAlive(ctx, r.t.taskID, r.t.from)
 	defer stop()
-	release, err := d.guardCheckout(t.cwd, t.from, agentID, t.prompt, t.taskID, t.sid)
+	release, err := d.guardCheckout(r.t.cwd, r.t.from, r.agentID, r.t.prompt, r.t.taskID, r.t.sid)
 	if err != nil {
 		return AgyDelegateResult{}, err
 	}
 	defer release()
+	res := acp.TurnResult{SessionID: r.t.sid, ToolCalls: []string{}}
+	skipTurn := r.verifyFirst
 	for {
-		job, err := d.beginJobAttempt(t.taskID)
+		job, err := d.beginJobAttempt(r.t.taskID, !skipTurn)
 		if err != nil {
 			return AgyDelegateResult{}, err
 		}
-		res, err := pool.PromptNotify(ctx, t.cwd, prompt, t.sid, t.mode, t.model, func(sid string) {
-			// 턴 시작 전에 세션 ID 를 기록해, 실행 중에도 작업 ID 로 ACP 세션을 찾을 수 있게 한다(#58).
-			_, _ = d.Board.UpsertTask(t.from, agentID, t.prompt, "", t.taskID, sid)
-		})
-		if err != nil {
-			_, _ = d.Board.FailDelegation(agentID, t.from, "실행 오류: "+err.Error(), t.taskID, t.sid)
-			return AgyDelegateResult{}, err
+		if !skipTurn {
+			var done bool
+			var out AgyDelegateResult
+			res, done, out, err = d.runJobTurn(ctx, &r, job)
+			if done {
+				return out, err
+			}
 		}
-		t.sid = res.SessionID
-		if t.sessionName != "" {
-			_, _ = d.Board.UpsertSession(t.sessionName, agentID, res.SessionID, t.cwd, t.mode, t.model)
+		skipTurn = false
+		if out, done, err := d.runJobVerify(ctx, &r, job, res); done {
+			return out, err
 		}
-		if res.StopReason == "cancelled" || job.Verify == "" {
-			return d.finishACPJob(agentID, t, res, "")
-		}
-		out, verr := d.verifyJob(ctx, t.taskID, t.cwd, job.Verify)
-		if verr == nil {
-			return d.finishACPJob(agentID, t, res, "\n\n완료 조건 검증 통과: "+job.Verify)
-		}
-		if job.Attempts >= job.MaxAttempts || ctx.Err() != nil {
-			reason := fmt.Sprintf("완료 조건 검증 실패(%d/%d회): %s\n%s", job.Attempts, job.MaxAttempts, job.Verify, out)
-			_, _ = d.Board.FailDelegation(agentID, t.from, res.Response+"\n\n"+reason, t.taskID, t.sid)
-			return agyResult(agentID, t, res, ""), fmt.Errorf("%s", reason)
-		}
-		prompt = verifyRetryPrompt(t.prompt, job.Verify, out)
 	}
 }
 
-func (d *Dispatcher) finishACPJob(agentID string, t agyTurn, res acp.TurnResult, note string) (AgyDelegateResult, error) {
-	finish := d.Board.CompleteDelegation
-	if res.StopReason == "cancelled" {
-		finish = d.Board.CancelDelegation // 취소된 턴은 성공 완료와 구분한다(#59)
+// runJobTurn 은 턴 하나를 실행한다. done 이면 작업이 끝났다.
+func (d *Dispatcher) runJobTurn(ctx context.Context, r *jobRun, job board.TaskJob) (acp.TurnResult, bool, AgyDelegateResult, error) {
+	t := &r.t
+	if r.strict && t.sid != "" {
+		if err := r.pool.Reconnect(t.cwd, t.sid); err != nil {
+			d.interruptJob(t.taskID, "런타임 세션 재연결 실패: "+err.Error())
+			return acp.TurnResult{}, true, AgyDelegateResult{}, err
+		}
 	}
-	warning := ""
-	if _, err := finish(agentID, t.from, res.Response+note, t.taskID, res.SessionID); err != nil {
-		warning = err.Error()
+	res, err := r.pool.PromptNotify(ctx, t.cwd, r.prompt, t.sid, t.mode, t.model, func(sid string) {
+		// 턴 시작 전에 세션 ID 를 기록해, 실행 중에도 작업 ID 로 ACP 세션을 찾을 수 있게 한다(#58).
+		_, _ = d.Board.UpdateOwnedJob(t.taskID, runnerID, func(task *board.Task) error {
+			task.SessionRef = sid
+			return nil
+		})
+	})
+	if err != nil {
+		state := "failed"
+		if ctx.Err() != nil {
+			state = "canceled"
+		}
+		out, _ := d.closeJob(r, acp.TurnResult{SessionID: t.sid}, state, "실행 오류: "+err.Error(), func(j *board.TaskJob) { j.LastError = err.Error() })
+		return res, true, out, err
 	}
-	return agyResult(agentID, t, res, warning), nil
+	t.sid = res.SessionID
+	if t.sessionName != "" {
+		_, _ = d.Board.UpsertSession(t.sessionName, r.agentID, res.SessionID, t.cwd, t.mode, t.model)
+	}
+	switch {
+	case res.StopReason == "cancelled":
+		out, err := d.closeJob(r, res, "canceled", res.Response, nil) // 취소는 성공 완료와 구분한다(#59)
+		return res, true, out, err
+	case job.Verify != "":
+		return res, false, AgyDelegateResult{}, nil
+	case strings.TrimSpace(res.Response) == "":
+		out, err := d.closeJob(r, res, "input-required", "(빈 응답: 완료 여부를 확인해야 함)", func(j *board.TaskJob) {
+			j.Phase, j.LastError = board.JobInterrupted, "빈 응답"
+		})
+		return res, true, out, err
+	}
+	out, err := d.closeJob(r, res, "completed", res.Response, func(j *board.TaskJob) { j.LastError = "" })
+	return res, true, out, err
+}
+
+// runJobVerify 는 완료 조건을 검사한다. 실패하고 시도가 남았으면 다음 턴 프롬프트를 준비한다.
+func (d *Dispatcher) runJobVerify(ctx context.Context, r *jobRun, job board.TaskJob, res acp.TurnResult) (AgyDelegateResult, bool, error) {
+	out, verr := d.verifyJob(ctx, r.t.taskID, r.t.cwd, job.Verify)
+	switch {
+	case verr == nil:
+		res2, err := d.closeJob(r, res, "completed", res.Response+"\n\n완료 조건 검증 통과: "+job.Verify, func(j *board.TaskJob) {
+			j.Verified, j.LastError = true, ""
+		})
+		return res2, true, err
+	case ctx.Err() != nil:
+		res2, err := d.closeJob(r, res, "canceled", "완료 조건 검증 중 취소됨", nil)
+		return res2, true, err
+	case job.Attempts >= job.MaxAttempts:
+		reason := fmt.Sprintf("완료 조건 검증 실패(%d/%d회): %s\n%s", job.Attempts, job.MaxAttempts, job.Verify, out)
+		res2, _ := d.closeJob(r, res, "failed", res.Response+"\n\n"+reason, nil)
+		return res2, true, fmt.Errorf("%s", reason)
+	}
+	r.prompt = verifyRetryPrompt(r.t.prompt, job.Verify, out)
+	r.strict = r.strict || r.t.sid != ""
+	return AgyDelegateResult{}, false, nil
+}
+
+// closeJob 은 소유자를 확인하고 작업을 state 로 닫는다. 소유권을 잃었으면 경고만 남긴다.
+func (d *Dispatcher) closeJob(r *jobRun, res acp.TurnResult, state, content string, mut func(*board.TaskJob)) (AgyDelegateResult, error) {
+	out := agyResult(r.agentID, r.t, res, "")
+	if state == "canceled" && strings.TrimSpace(content) == "" {
+		content = "(취소됨: 응답 없음)"
+	}
+	if err := d.Board.FinishOwnedJob(r.t.taskID, runnerID, r.agentID, r.t.from, content, state, res.SessionID, mut); err != nil {
+		out.BoardWarning = err.Error()
+	}
+	return out, nil
 }
 
 func agyResult(agentID string, t agyTurn, res acp.TurnResult, warning string) AgyDelegateResult {
@@ -143,12 +221,13 @@ func agyResult(agentID string, t agyTurn, res acp.TurnResult, warning string) Ag
 	}
 }
 
-// beginJobAttempt 는 시도 횟수를 올리고 이 프로세스를 실행 주체로 기록한다
-func (d *Dispatcher) beginJobAttempt(taskID string) (board.TaskJob, error) {
-	t, err := d.Board.UpdateTaskJob(taskID, nil, func(t *board.Task) error {
-		t.Job.Attempts++
+// beginJobAttempt 는 소유자 검사 후 단계를 running 으로 두고, 턴을 돌릴 때만 시도 횟수를 올린다
+func (d *Dispatcher) beginJobAttempt(taskID string, countTurn bool) (board.TaskJob, error) {
+	t, err := d.Board.UpdateOwnedJob(taskID, runnerID, func(t *board.Task) error {
+		if countTurn {
+			t.Job.Attempts++
+		}
 		t.Job.Phase = board.JobRunning
-		t.Job.Runner, t.Job.RunnerPID = runnerID, os.Getpid()
 		t.State = "working"
 		return nil
 	})
@@ -160,7 +239,7 @@ func (d *Dispatcher) beginJobAttempt(taskID string) (board.TaskJob, error) {
 
 // verifyJob 은 작업 폴더에서 완료 조건 명령을 실행하고 출력 끝부분을 돌려준다
 func (d *Dispatcher) verifyJob(ctx context.Context, taskID, cwd, command string) (string, error) {
-	_, _ = d.Board.UpdateTaskJob(taskID, nil, func(t *board.Task) error {
+	_, _ = d.Board.UpdateOwnedJob(taskID, runnerID, func(t *board.Task) error {
 		t.Job.Phase = board.JobVerifying
 		return nil
 	})
@@ -174,7 +253,7 @@ func (d *Dispatcher) verifyJob(ctx context.Context, taskID, cwd, command string)
 		out = out[len(out)-verifyOutputLimit:]
 	}
 	if err != nil {
-		_, _ = d.Board.UpdateTaskJob(taskID, nil, func(t *board.Task) error {
+		_, _ = d.Board.UpdateOwnedJob(taskID, runnerID, func(t *board.Task) error {
 			t.Job.LastError = "verify: " + err.Error()
 			return nil
 		})

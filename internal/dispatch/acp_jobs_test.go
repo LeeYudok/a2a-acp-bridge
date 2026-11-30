@@ -2,6 +2,8 @@ package dispatch
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"strings"
@@ -114,9 +116,10 @@ func TestRecoverJobsMarksUnrecoverable(t *testing.T) {
 	gone := seedOrphan(t, d, board.ResumeSession, acptest.RejectLoad+"x", deadPID(t))
 	manual := seedOrphan(t, d, board.ResumeManual, "sess-old", deadPID(t))
 	rep, err := d.RecoverJobs()
-	if err != nil || len(rep.Interrupted) != 2 {
+	if err != nil || len(rep.Interrupted) != 1 || rep.Interrupted[0] != manual {
 		t.Fatalf("RecoverJobs = %+v, %v", rep, err)
 	}
+	d.Wait() // 재연결은 백그라운드에서 실패한다
 	for id, want := range map[string]string{gone: "재연결 실패", manual: "manual"} {
 		task := mustTask(t, d, id)
 		if task.State != "input-required" || task.Job.Phase != board.JobInterrupted || !strings.Contains(task.Job.LastError, want) {
@@ -143,5 +146,70 @@ func TestHoldLeaseRenewsCoordinatorBeforeExpiry(t *testing.T) {
 	got, _ := d.Board.GetCoordinator()
 	if got.LeaseUntil <= lease.LeaseUntil+60 {
 		t.Fatalf("리스가 갱신되지 않음: %v → %v", lease.LeaseUntil, got.LeaseUntil)
+	}
+}
+
+func TestRecoverJobsResumesVerifyWithoutNewTurn(t *testing.T) {
+	d := newTestDispatcher(t, newMockPool(t))
+	id := seedOrphan(t, d, board.ResumeSession, "", deadPID(t))
+	_, _ = d.Board.UpdateTaskJob(id, nil, func(task *board.Task) error {
+		task.Job.Phase, task.Job.Verify, task.Job.Attempts, task.Job.MaxAttempts = board.JobVerifying, "true", 1, 1
+		return nil
+	})
+	if rep, err := d.RecoverJobs(); err != nil || len(rep.Resumed) != 1 {
+		t.Fatalf("RecoverJobs = %+v, %v", rep, err)
+	}
+	d.Wait()
+	task := mustTask(t, d, id)
+	if task.State != "completed" || !task.Job.Verified || task.Job.Attempts != 1 {
+		t.Fatalf("검증 재개 = %s/%v/%d, 원하는 값 completed/true/1", task.State, task.Job.Verified, task.Job.Attempts)
+	}
+}
+
+func TestACPJobAcceptsJSONNumberAttempts(t *testing.T) {
+	d := newTestDispatcher(t, newMockPool(t))
+	r, err := d.CallTool(context.Background(), "acp_delegate_to_agy", map[string]any{
+		"prompt": "고쳐", "verify": "exit 1", "max_attempts": json.Number("1"),
+	})
+	if err == nil {
+		t.Fatal("검증 실패가 오류로 돌아오지 않음")
+	}
+	if task := mustTask(t, d, r.(AgyDelegateResult).TaskID); task.Job.Attempts != 1 || task.State != "failed" {
+		t.Fatalf("시도 = %d/%s, 원하는 값 1/failed", task.Job.Attempts, task.State)
+	}
+	if _, err := d.CallTool(context.Background(), "acp_delegate_to_agy", map[string]any{"prompt": "x", "max_attempts": json.Number("99")}); err == nil {
+		t.Fatal("범위 밖 max_attempts 를 받아들임")
+	}
+}
+
+func TestACPJobEmptyReplyNeedsReview(t *testing.T) {
+	d := newTestDispatcher(t, newMockPool(t))
+	r, err := d.CallTool(context.Background(), "acp_delegate_to_agy", map[string]any{"prompt": "답 " + acptest.EmptyPrompt})
+	if err != nil {
+		t.Fatalf("위임 실패: %v", err)
+	}
+	if task := mustTask(t, d, r.(AgyDelegateResult).TaskID); task.State != "input-required" || task.Job.Verified {
+		t.Fatalf("빈 응답 상태 = %s/%v, 원하는 값 input-required/false", task.State, task.Job.Verified)
+	}
+}
+
+func TestJobOwnershipBlocksOtherRunner(t *testing.T) {
+	d := newTestDispatcher(t, nil)
+	id := seedOrphan(t, d, board.ResumeSession, "sess-old", os.Getppid())
+	if err := d.Board.FinishOwnedJob(id, runnerID, "agy", "claude", "x", "completed", "", nil); !errors.Is(err, board.ErrNotJobOwner) {
+		t.Fatalf("다른 runner 의 작업을 닫음: %v", err)
+	}
+	_, _ = d.Board.UpsertTask("claude", "agy", "", "canceled", id, "")
+	_, _ = d.Board.UpdateTaskJob(id, nil, func(task *board.Task) error { task.Job.Runner = runnerID; return nil })
+	if _, err := d.beginJobAttempt(id, true); !errors.Is(err, board.ErrJobClosed) {
+		t.Fatalf("취소된 작업을 되살림: %v", err)
+	}
+}
+
+func TestNonACPAgentRejectsJobOptions(t *testing.T) {
+	d := newTestDispatcher(t, nil)
+	_, err := d.CallTool(context.Background(), "a2a_delegate_to_agent", map[string]any{"agent_id": "codex", "prompt": "x", "verify": "true"})
+	if err == nil || !strings.Contains(err.Error(), "ACP") {
+		t.Fatalf("비 ACP 에이전트가 verify 를 받아들임: %v", err)
 	}
 }

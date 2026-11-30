@@ -91,6 +91,11 @@ func (p *SessionPool) PromptNotify(ctx context.Context, cwd, promptText, session
 	if err2 != nil {
 		return TurnResult{}, err
 	}
+	if w2.sessionID != w.sessionID {
+		// 재시도가 맥락 없는 새 세션으로 바뀌면 조용히 이어가지 않는다
+		p.evictWorker(w2.sessionID, w2)
+		return TurnResult{}, err
+	}
 	return w2.runPromptTurn(ctx, promptText, false, mode, model, onSession)
 }
 
