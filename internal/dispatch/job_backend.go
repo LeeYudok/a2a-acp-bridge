@@ -28,7 +28,7 @@ type jobBackend interface {
 	// turn 은 프롬프트 하나를 실행한다. t.sid 가 있으면 그 세션을 잇고, 세션 ID 가 정해지면 onSession 을 부른다.
 	turn(ctx context.Context, t *agyTurn, prompt string, onSession func(string)) (jobTurn, error)
 	// reconnect 는 strict 재개 전에 세션 sid 에 다시 붙는다. 세션을 ID 로만 잇는 실행기는 nil 이다.
-	reconnect(cwd, sid string) error
+	reconnect(ctx context.Context, cwd, sid string) error
 	protocol() string
 }
 
@@ -39,8 +39,10 @@ func (b acpBackend) turn(ctx context.Context, t *agyTurn, prompt string, onSessi
 	return jobTurn{TurnResult: res}, err
 }
 
-func (b acpBackend) reconnect(cwd, sid string) error { return b.pool.Reconnect(cwd, sid) }
-func (acpBackend) protocol() string                  { return agyProtocol }
+func (b acpBackend) reconnect(ctx context.Context, cwd, sid string) error {
+	return b.pool.ReconnectContext(ctx, cwd, sid)
+}
+func (acpBackend) protocol() string { return agyProtocol }
 
 type codexBackend struct {
 	target, sandbox string
@@ -55,8 +57,8 @@ func (b codexBackend) turn(ctx context.Context, t *agyTurn, prompt string, onSes
 	return finishTurn(t, res.ThreadID, res.Response, "end_turn", onSession, jobTurn{AllMessages: res.AllMessages}), nil
 }
 
-func (codexBackend) reconnect(string, string) error { return nil }
-func (codexBackend) protocol() string               { return codexProtocol }
+func (codexBackend) reconnect(context.Context, string, string) error { return nil }
+func (codexBackend) protocol() string                                { return codexProtocol }
 
 type claudeBackend struct{ mode string }
 
@@ -68,8 +70,8 @@ func (b claudeBackend) turn(ctx context.Context, t *agyTurn, prompt string, onSe
 	return finishTurn(t, res.SessionID, res.Response, res.StopReason, onSession, jobTurn{CostUSD: res.CostUSD}), nil
 }
 
-func (claudeBackend) reconnect(string, string) error { return nil }
-func (claudeBackend) protocol() string               { return claudeProtocol }
+func (claudeBackend) reconnect(context.Context, string, string) error { return nil }
+func (claudeBackend) protocol() string                                { return claudeProtocol }
 
 type piBackend struct {
 	command        []string
@@ -84,8 +86,8 @@ func (b piBackend) turn(ctx context.Context, t *agyTurn, prompt string, onSessio
 	return finishTurn(t, res.SessionID, res.Response, res.StopReason, onSession, jobTurn{CostUSD: res.CostUSD, Model: res.Model}), nil
 }
 
-func (piBackend) reconnect(string, string) error { return nil }
-func (piBackend) protocol() string               { return piProtocol }
+func (piBackend) reconnect(context.Context, string, string) error { return nil }
+func (piBackend) protocol() string                                { return piProtocol }
 
 // commandBackend 는 세션이 없는 일회성 CLI 다. 이어 가기는 원래 요청을 다시 보내는 방식뿐이다.
 type commandBackend struct{ card agents.Card }
@@ -109,8 +111,8 @@ func (b commandBackend) turn(ctx context.Context, t *agyTurn, prompt string, _ f
 	return jobTurn{TurnResult: acp.TurnResult{Response: strings.TrimSpace(stdout.String()), StopReason: "end_turn", ToolCalls: []string{}}}, nil
 }
 
-func (commandBackend) reconnect(string, string) error { return nil }
-func (commandBackend) protocol() string               { return "CLI-oneshot" }
+func (commandBackend) reconnect(context.Context, string, string) error { return nil }
+func (commandBackend) protocol() string                                { return "CLI-oneshot" }
 
 // finishTurn 은 세션 ID 를 확정해 onSession 에 알리고 공통 턴 결과를 만든다
 func finishTurn(t *agyTurn, sid, response, stop string, onSession func(string), extra jobTurn) jobTurn {

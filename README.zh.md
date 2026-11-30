@@ -117,6 +117,8 @@ dok3orchestrator ask-claude -s review "检查最近提交是否遗漏错误包�
 
 ---
 
+`jobs.json` 中的 `stall_timeout` 默认为 `10m`。ACP、Codex 和 Pi 每收到一条进度事件便重置计时器。Claude 使用整个轮次的时限。轮次超时按运行错误处理，并按现有策略重试或移交。
+
 ## 1. MCP 工具列表（11 个工具）
 
 | 工具名称 | 用途 | 必填参数 | 可选参数 |

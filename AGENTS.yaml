@@ -36,6 +36,7 @@ nodes:
 - {id: dispatch, type: go-package, label: 'Tool schemas and routing, job loop (until_done, verify, retry, suspend, fallback, recovery)', path: internal/dispatch}
 - {id: acp, type: go-package, label: 'ACP protocol, resident worker pool, session/list', path: internal/acp}
 - {id: acptest, type: go-package, label: 'Mock ACP agent for tests', path: internal/acp/acptest}
+- {id: turnwatch, type: go-package, label: "Progress watchdog and streaming JSONL observation", path: internal/turnwatch}
 - {id: codex, type: go-package, label: 'codex exec runner', path: internal/codex}
 - {id: claude, type: go-package, label: 'claude -p runner', path: internal/claude}
 - {id: pi, type: go-package, label: 'pi -p runner', path: internal/pi}
@@ -68,6 +69,10 @@ edges:
 - {from: a2a, to: agents, rel: imports}
 - {from: a2a, to: board, rel: imports}
 - {from: a2a, to: jsonrpc, rel: imports}
+- {from: dispatch, to: turnwatch, rel: imports}
+- {from: acp, to: turnwatch, rel: imports}
+- {from: codex, to: turnwatch, rel: imports}
+- {from: pi, to: turnwatch, rel: imports}
 - {from: dispatch, to: acp, rel: imports}
 - {from: dispatch, to: codex, rel: imports, env: [A2A_CODEX_AGENT_ID, A2A_ALLOW_YOLO]}
 - {from: dispatch, to: datadir, rel: imports, env: [A2A_JOBS_FILE]}

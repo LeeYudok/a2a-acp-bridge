@@ -71,8 +71,13 @@ func (d *Dispatcher) runJobLoop(ctx context.Context, r *jobRun) (AgyDelegateResu
 			if oc, stopped := d.stopBeforeTurn(ctx, r, job, res); stopped {
 				return oc.out, oc.err
 			}
-			if job, err = d.prepareJobTurn(r); err != nil {
-				return AgyDelegateResult{}, err
+			if prepared, prepErr := d.prepareJobTurn(ctx, r, job); prepErr != nil {
+				if oc, stopped := d.stopBeforeTurn(ctx, r, job, res); stopped {
+					return oc.out, oc.err
+				}
+				return AgyDelegateResult{}, prepErr
+			} else {
+				job = prepared
 			}
 			if r.switched { // 재연결 실패로 방금 넘겼다
 				res, r.switched = jobTurn{TurnResult: acp.TurnResult{ToolCalls: []string{}}}, false
@@ -95,7 +100,7 @@ func (d *Dispatcher) runJobLoop(ctx context.Context, r *jobRun) (AgyDelegateResu
 
 // prepareJobTurn 은 strict 면 기록된 세션에 먼저 다시 붙고(그동안 단계는 reconnecting), 붙은 뒤에야
 // 시도 횟수를 올린다. 재연결에 실패하면 턴을 쓰지 않고 작업을 interrupted 로 둔다.
-func (d *Dispatcher) prepareJobTurn(r *jobRun) (board.TaskJob, error) {
+func (d *Dispatcher) prepareJobTurn(ctx context.Context, r *jobRun, job board.TaskJob) (board.TaskJob, error) {
 	t := &r.t
 	if r.strict {
 		reason := "기록된 런타임 세션이 없어 같은 맥락으로 이어갈 수 없음"
@@ -105,8 +110,11 @@ func (d *Dispatcher) prepareJobTurn(r *jobRun) (board.TaskJob, error) {
 				task.Job.Phase = board.JobReconnecting
 				return nil
 			})
-			err = r.backend.reconnect(t.cwd, t.sid)
+			err = reconnectJob(ctx, r, job)
 			reason = "런타임 세션 재연결 실패"
+		}
+		if ctx.Err() != nil {
+			return board.TaskJob{}, ctx.Err()
 		}
 		if err != nil && !d.failOver(r, reason+": "+err.Error(), "") {
 			d.interruptJob(t.taskID, reason+": "+err.Error())
@@ -135,9 +143,12 @@ func (d *Dispatcher) runJobTurn(ctx context.Context, r *jobRun, job board.TaskJo
 	if job.UntilDone {
 		prompt = withDoneContract(prompt)
 	}
-	res, err := r.backend.turn(ctx, t, prompt, func(sid string) {
+	res, err := runWatchedTurn(ctx, r.backend, t, job, prompt, func(sid string) {
 		// 턴 시작 전에 세션 ID 를 기록해, 실행 중에도 작업 ID 로 ACP 세션을 찾을 수 있게 한다(#58).
 		// 첫 턴이 오류로 끊겨도 재시도가 같은 세션에 다시 붙도록 여기서 바로 기억한다(#67).
+		if t.sid == sid {
+			return
+		}
 		t.sid = sid
 		_, _ = d.Board.UpdateOwnedJob(t.taskID, runnerID, func(task *board.Task) error {
 			task.SessionRef = sid

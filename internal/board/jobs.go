@@ -48,6 +48,7 @@ type TaskJob struct {
 	Phase          string   `json:"phase"`
 	Attempts       int      `json:"attempts"`
 	VerifyRuns     int      `json:"verify_runs,omitempty"` // verify 명령을 시작한 횟수. 검증 단계 보류·재개도 max_attempts 로 묶는다
+	StallTimeout   string   `json:"stall_timeout,omitempty"`
 	MaxAttempts    int      `json:"max_attempts"`
 	Runner         string   `json:"runner,omitempty"`
 	RunnerPID      int      `json:"runner_pid,omitempty"`

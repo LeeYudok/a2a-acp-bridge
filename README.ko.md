@@ -117,6 +117,8 @@ dok3orchestrator ask-claude -s review "최근 커밋의 에러 래핑 누락 여
 
 ---
 
+`jobs.json`에서 `stall_timeout`을 설정한다. 기본값은 `10m`이다. ACP·Codex·Pi는 진행 이벤트를 받으면 타이머를 다시 시작한다. Claude는 결과를 한 번에 보내므로 턴 전체에 같은 상한을 적용한다. 시간이 지나면 해당 턴을 런타임 오류로 처리해 기존 정책대로 재시도하고 대체 에이전트로 넘긴다.
+
 ## 1. 해결하는 문제와 핵심 기능
 
 AI 코딩 에이전트 셋(`agy`, `codex`, `claude`)을 함께 쓸 때 프로세스를 매번 새로 띄우면 초기화 지연이 생긴다. 세션 ID(UUID)도 사람이 직접 관리해야 한다. 누가 누구에게 무엇을 맡겼는지도 흩어진다. `dok3orchestrator`는 `openclaw/acpx`의 세션 런타임 구조를 Go 단일 바이너리로 재설계해 아래 아홉 가지 기능을 제공한다.
@@ -288,7 +290,7 @@ claude mcp add dok3orchestrator -e A2A_AGENT_ID=claude -- ~/.local/bin/dok3orche
 ```sh
 codex mcp add \
   --env A2A_AGENT_ID=codex \
-  --env A2A_CODEX_HOME=/Users/me/.codex \
+  --env A2A_CODEX_HOME="$HOME/.codex" \
   dok3orchestrator -- ~/.local/bin/dok3orchestrator mcp
 ```
 
@@ -478,7 +480,7 @@ dok3orchestrator ask-codex -s review -sandbox read-only -cwd /path/to/repo -time
 
 # 4-1. 다른 CODEX_HOME의 Codex 스레드에 위임 (재개 기본 샌드박스: read-only)
 THREAD_ID=01234567-89ab-cdef-0123-456789abcdef
-A2A_CODEX_HOME=/Users/me/.codex A2A_AGENT_ID=codex dok3orchestrator ask-codex -thread-id "$THREAD_ID" -cwd /path/to/repo -timeout 5m "현재 작업 상태를 알려줘"
+A2A_CODEX_HOME="$HOME/.codex" A2A_AGENT_ID=codex dok3orchestrator ask-codex -thread-id "$THREAD_ID" -cwd /path/to/repo -timeout 5m "현재 작업 상태를 알려줘"
 
 # 5. Claude Code에게 읽기 전용 리뷰 위임 (기본 plan), 같은 -s 이름으로 이어가기
 dok3orchestrator ask-claude -s review -cwd /path/to/repo -timeout 5m "internal/board 락 순서를 검토해줘"
