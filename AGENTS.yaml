@@ -52,23 +52,36 @@ nodes:
 - {id: git, type: external-cli, label: 'git for task worktrees, checkpoints and cleanup'}
 
 edges:
-- {from: cmd, to: cli, rel: calls}
-- {from: cli, to: mcp, rel: calls, env: [A2A_RECOVER_JOBS]}
-- {from: cli, to: a2a, rel: calls}
-- {from: cli, to: dispatch, rel: calls, env: [A2A_AGENT_ID]}
-- {from: mcp, to: dispatch, rel: calls}
-- {from: a2a, to: dispatch, rel: calls, env: [A2A_SERVER_TOKEN, A2A_SERVER_TOKEN_FILE]}
-- {from: a2a, to: monitor, rel: calls}
-- {from: dispatch, to: acp, rel: calls}
-- {from: dispatch, to: codex, rel: calls, env: [A2A_CODEX_AGENT_ID, A2A_ALLOW_YOLO]}
-- {from: dispatch, to: claude, rel: calls}
-- {from: dispatch, to: pi, rel: calls}
-- {from: dispatch, to: board, rel: calls}
-- {from: dispatch, to: agents, rel: calls}
+# Internal edges follow the real imports (go list, 2026-12-01). env lists the keys read on that path.
+- {from: cmd, to: cli, rel: imports}
+- {from: cli, to: mcp, rel: imports, env: [A2A_RECOVER_JOBS]}
+- {from: cli, to: a2a, rel: imports}
+- {from: cli, to: dispatch, rel: imports, env: [A2A_AGENT_ID]}
+- {from: cli, to: acp, rel: imports}
+- {from: cli, to: board, rel: imports}
+- {from: mcp, to: dispatch, rel: imports}
+- {from: mcp, to: agents, rel: imports}
+- {from: mcp, to: jsonrpc, rel: imports}
+- {from: a2a, to: dispatch, rel: imports, env: [A2A_SERVER_TOKEN, A2A_SERVER_TOKEN_FILE, A2A_PRIVILEGED_WRITE_TOKEN, A2A_POOL_WRITE_TOKEN]}
+- {from: a2a, to: monitor, rel: imports}
+- {from: a2a, to: agents, rel: imports}
+- {from: a2a, to: board, rel: imports}
+- {from: a2a, to: jsonrpc, rel: imports}
+- {from: dispatch, to: acp, rel: imports}
+- {from: dispatch, to: codex, rel: imports, env: [A2A_CODEX_AGENT_ID, A2A_ALLOW_YOLO]}
+- {from: dispatch, to: claude, rel: imports}
+- {from: dispatch, to: pi, rel: imports}
+- {from: dispatch, to: board, rel: imports}
+- {from: dispatch, to: agents, rel: imports}
 - {from: dispatch, to: git, rel: runs}
-- {from: monitor, to: board, rel: reads}
-- {from: board, to: datadir, rel: calls}
-- {from: agents, to: datadir, rel: calls}
+- {from: monitor, to: board, rel: imports}
+- {from: monitor, to: agents, rel: imports}
+- {from: agents, to: board, rel: imports}
+- {from: agents, to: datadir, rel: imports}
+- {from: board, to: datadir, rel: imports}
+- {from: acp, to: gate, rel: imports}
+- {from: codex, to: gate, rel: imports}
+- {from: acptest, to: acp, rel: tests}
 - {from: board, to: data, rel: reads_writes, env: [A2A_BRIDGE_STORE, A2A_POOL_FILE]}
 - {from: agents, to: data, rel: reads, env: [A2A_AGENTS_FILE]}
 - {from: acp, to: agy-cli, rel: spawns, env: [A2A_ACP_COMMAND]}
@@ -100,10 +113,15 @@ secret_files:
   path: 'A2A_SERVER_TOKEN_FILE (path chosen by the operator)'
   keys: [A2A_SERVER_TOKEN]
   used_by: 'a2a (serve-a2a Bearer auth)'
+- host: local
+  path: 'process environment of serve-a2a (set by the operator)'
+  keys: [A2A_PRIVILEGED_WRITE_TOKEN, A2A_POOL_WRITE_TOKEN]
+  used_by: 'a2a (operator writes: coordinator lease, roles, pool settings)'
 
 env_keys:
   cli: [A2A_AGENT_ID, A2A_RECOVER_JOBS]
-  a2a: [A2A_SERVER_TOKEN, A2A_SERVER_TOKEN_FILE]
+  a2a: [A2A_SERVER_TOKEN, A2A_SERVER_TOKEN_FILE, A2A_PRIVILEGED_WRITE_TOKEN, A2A_POOL_WRITE_TOKEN]
+  acptest: [A2A_ACPTEST_SERVE, A2A_ACPTEST_LOG, A2A_ACPTEST_LIST_ONLY]
   acp: [A2A_ACP_COMMAND]
   agents: [A2A_AGENTS_FILE]
   board: [A2A_BRIDGE_STORE, A2A_POOL_FILE]
@@ -111,7 +129,7 @@ env_keys:
   codex: [A2A_CODEX_COMMAND, A2A_CODEX_HOME]
   dispatch: [A2A_ALLOW_YOLO, A2A_CODEX_AGENT_ID]
   pi: [A2A_PI_COMMAND]
-  note: 'Key names measured with grep Getenv on 2026-12-01'
+  note: 'Key names measured on 2026-12-01 by grepping "A2A_*" string literals (some are passed to Getenv through a variable)'
 
 policies:
 - {id: agents-yaml-sync, rule: 'Update AGENTS.md and AGENTS.yaml together when components, paths, commands or env keys change; run scripts/check-agents-yaml.sh', source: AGENTS.md}
