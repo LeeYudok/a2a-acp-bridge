@@ -25,7 +25,7 @@ func runWatchedTurn(ctx context.Context, backend jobBackend, t *agyTurn, job boa
 	// reads a copy so it always sees the ID with which this turn was started.
 	turn := *t
 	out, err := backend.turn(wctx, &turn, prompt, session)
-	if cause := context.Cause(wctx); errors.Is(cause, turnwatch.ErrStalled) {
+	if cause := context.Cause(wctx); !out.ExplicitCancel && errors.Is(cause, turnwatch.ErrStalled) {
 		return out, cause
 	}
 	return out, err

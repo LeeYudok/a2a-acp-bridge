@@ -142,6 +142,7 @@ func runOnce(ctx context.Context, cwd, sandbox, promptText, threadID, agentID st
 		args = append(args, "--skip-git-repo-check", "--json", "--", promptText)
 	}
 	cmd := exec.CommandContext(ctx, cmdName, args...)
+	turnwatch.IsolateCommand(cmd)
 	cmd.Dir = cwd
 	cmd.Env = childEnv(cwd)
 	cmd.WaitDelay = turnwatch.PipeWait

@@ -81,6 +81,9 @@ func (d *Dispatcher) writeSettlement(ctx context.Context, r *jobRun, job board.T
 	if noteExists(r.t.cwd, name) {
 		job.Settlement.Note = name
 	}
+	if out.ExplicitCancel {
+		return d.stopSettlement(context.WithoutCancel(ctx), r, job, res)
+	}
 	if ctx.Err() != nil || (turnCtx.Err() == nil && turnErr == nil && out.StopReason == "cancelled") {
 		return d.stopSettlement(ctx, r, job, res)
 	}
