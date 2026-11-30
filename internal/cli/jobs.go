@@ -11,9 +11,9 @@ import (
 
 // jobFlags 는 ACP 위임의 작업 관리 옵션(#60) 플래그다
 type jobFlags struct {
-	verify, resume, fallback *string
-	maxAttempts              *int
-	holdLease, untilDone     *bool
+	verify, resume, fallback, judge *string
+	maxAttempts                     *int
+	holdLease, untilDone            *bool
 }
 
 func addJobFlags(fs *flag.FlagSet) jobFlags {
@@ -21,8 +21,9 @@ func addJobFlags(fs *flag.FlagSet) jobFlags {
 		verify:      fs.String("verify", "", "완료 조건 검증 셸 명령. 실패하면 출력을 붙여 같은 세션에서 다시 시도한다"),
 		resume:      fs.String("resume", "session", "재시작 후 재개 정책 (session|manual)"),
 		untilDone:   fs.Bool("until-done", true, "완료 표시(DOK3_DONE)가 나올 때까지 같은 세션에서 계속한다"),
-		maxAttempts: fs.Int("max-attempts", 3, "턴 시도 상한 (1~10)"),
+		maxAttempts: fs.Int("max-attempts", 3, "턴 시도 상한 (1~10, 안 주면 jobs.json 또는 3)"),
 		fallback:    fs.String("fallback", "", "대체 에이전트 ID 목록(쉼표 구분). 시도를 다 쓰면 같은 작업 ID 로 넘긴다"),
+		judge:       fs.String("judge", "", "완료 판정 (auto|off, 기본: jobs.json 또는 auto)"),
 		holdLease:   fs.Bool("hold-lease", false, "위임자가 지휘자면 작업 중 리스를 갱신한다"),
 	}
 }
@@ -31,10 +32,15 @@ func addJobFlags(fs *flag.FlagSet) jobFlags {
 func (j jobFlags) apply(fs *flag.FlagSet, args map[string]any) map[string]any {
 	args["verify"] = *j.verify
 	args["resume"] = *j.resume
-	args["max_attempts"] = float64(*j.maxAttempts)
+	if explicitFlag(fs, "max-attempts", "set") != "" {
+		args["max_attempts"] = float64(*j.maxAttempts) // 안 주면 jobs.json·내장 기본값을 따른다
+	}
 	args["hold_lease"] = *j.holdLease
 	if explicitFlag(fs, "until-done", "set") != "" {
 		args["until_done"] = *j.untilDone
+	}
+	if *j.judge != "" {
+		args["judge"] = *j.judge
 	}
 	if *j.fallback != "" {
 		args["fallback"] = *j.fallback

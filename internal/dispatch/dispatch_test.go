@@ -18,6 +18,7 @@ import (
 
 func TestMain(m *testing.M) {
 	retryBackoff = func(int) time.Duration { return 0 } // 오류 재시도 백오프를 테스트에서 없앤다
+	isolateJobsConfig()
 	acptest.Main(m)
 }
 

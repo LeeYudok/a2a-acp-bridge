@@ -23,6 +23,10 @@ func (d *Dispatcher) failOver(r *jobRun, reason, lastReply string) bool {
 	for len(job.Fallback) > 0 {
 		next := job.Fallback[0]
 		job.Fallback = job.Fallback[1:]
+		if d.Board.CooldownUntil(next) > 0 {
+			reason += fmt.Sprintf("; %s 사용량 한도 대기 중", next)
+			continue
+		}
 		backend, mode, berr := d.backendFor(next, job)
 		if berr != nil {
 			reason += fmt.Sprintf("; %s 실행 불가(%v)", next, berr)

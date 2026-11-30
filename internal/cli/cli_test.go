@@ -2,6 +2,8 @@ package cli
 
 import (
 	"context"
+	"flag"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,7 +15,10 @@ import (
 	"github.com/LeeYudok/dok3orchestrator/internal/dispatch"
 )
 
-func TestMain(m *testing.M) { acptest.Main(m) }
+func TestMain(m *testing.M) {
+	_ = os.Setenv("A2A_JOBS_FILE", "/nonexistent/dok3orchestrator-test/jobs.json") // 개발 머신 jobs.json 격리(#71 교훈)
+	acptest.Main(m)
+}
 
 func TestWithCommandTimeout(t *testing.T) {
 	longCtx, cancel, err := withCommandTimeout(context.Background(), 5*time.Minute)
@@ -100,5 +105,20 @@ func TestServeRejectsTooShortRecoverInterval(t *testing.T) {
 		if err := runServeCmd(nil, []string{"-addr", "127.0.0.1:0", "-recover-interval", v}); err == nil || !strings.Contains(err.Error(), "recover-interval") {
 			t.Fatalf("-recover-interval %s 를 받아들임: %v", v, err)
 		}
+	}
+}
+
+func TestJobFlagsOnlyPassExplicitAttempts(t *testing.T) {
+	fs := flag.NewFlagSet("x", flag.ContinueOnError)
+	j := addJobFlags(fs)
+	_ = fs.Parse([]string{})
+	if _, ok := j.apply(fs, map[string]any{})["max_attempts"]; ok {
+		t.Fatal("-max-attempts 를 안 줬는데 max_attempts 를 넣음(jobs.json 값을 덮는다)")
+	}
+	fs2 := flag.NewFlagSet("y", flag.ContinueOnError)
+	j2 := addJobFlags(fs2)
+	_ = fs2.Parse([]string{"-max-attempts", "5"})
+	if v := j2.apply(fs2, map[string]any{})["max_attempts"]; v != float64(5) {
+		t.Fatalf("max_attempts = %v, 원하는 값 5", v)
 	}
 }

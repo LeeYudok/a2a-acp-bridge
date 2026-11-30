@@ -47,6 +47,9 @@ func (d *Dispatcher) RecoverJobs() (RecoverReport, error) {
 // orphanJob 은 작업을 실행하던 프로세스가 사라졌는지 본다. 살아 있는 프로세스의 작업은 하트비트가
 // 늦어도 넘겨받지 않는다. 같은 PID 인데 runner 가 다르면 재시작 전 프로세스다.
 func orphanJob(t board.Task) bool {
+	if t.Job.NotBefore > float64(time.Now().UnixNano())/1e9 {
+		return false // 사용량 한도가 풀릴 때까지 기다린다(#82)
+	}
 	pid := t.Job.RunnerPID
 	if pid <= 0 || pid == os.Getpid() {
 		return true
@@ -59,10 +62,11 @@ func orphanJob(t board.Task) bool {
 func (d *Dispatcher) resumeJob(t board.Task) string {
 	j := t.Job
 	verifyFirst := j.Phase == board.JobVerifying && j.Verify != "" && j.VerifyRuns < j.MaxAttempts
+	fresh := j.FreshResume && t.SessionRef == "" // 세션이 생기기 전에 한도로 보류한 작업은 새로 시작한다
 	switch {
 	case j.Resume != board.ResumeSession:
 		return "재개 정책이 manual 이라 자동으로 다시 실행하지 않음"
-	case !verifyFirst && t.SessionRef == "":
+	case !verifyFirst && !fresh && t.SessionRef == "":
 		return "런타임 세션 ID 가 기록되지 않아 재연결할 수 없음"
 	case !verifyFirst && j.Attempts >= j.MaxAttempts:
 		return fmt.Sprintf("시도 횟수 %d/%d 를 모두 씀", j.Attempts, j.MaxAttempts)
@@ -72,7 +76,7 @@ func (d *Dispatcher) resumeJob(t board.Task) string {
 		return err.Error()
 	}
 	r := jobRun{
-		agentID: j.Agent, backend: backend, prompt: resumePrompt(j.Prompt), verifyFirst: verifyFirst, strict: true,
+		agentID: j.Agent, backend: backend, prompt: resumePrompt(j.Prompt), verifyFirst: verifyFirst, strict: !fresh,
 		t: agyTurn{
 			from: t.Creator, cwd: j.Cwd, prompt: j.Prompt, sid: t.SessionRef,
 			sessionName: j.SessionName, mode: mode, model: j.Model, taskID: t.TaskID,
