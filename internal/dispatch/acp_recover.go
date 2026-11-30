@@ -47,6 +47,9 @@ func (d *Dispatcher) RecoverJobs() (RecoverReport, error) {
 // orphanJob 은 작업을 실행하던 프로세스가 사라졌는지 본다. 살아 있는 프로세스의 작업은 하트비트가
 // 늦어도 넘겨받지 않는다. 같은 PID 인데 runner 가 다르면 재시작 전 프로세스다.
 func orphanJob(t board.Task) bool {
+	if t.Job.NotBefore > float64(time.Now().UnixNano())/1e9 {
+		return false // 사용량 한도가 풀릴 때까지 기다린다(#82)
+	}
 	pid := t.Job.RunnerPID
 	if pid <= 0 || pid == os.Getpid() {
 		return true
