@@ -178,6 +178,19 @@ dok3-orchestrator cleanup-worktree <task-id> <published-commit-sha>
 
 The command fetches `origin/main` and verifies the published commit, the checkout HEAD and any unstaged or untracked changes before removal. It compares changes as Git content and refuses removal for staged, ignored, unmerged, or hidden-index changes. Cleanup closes named sessions that point into the removed checkout. Task history and local checkpoint refs remain available. The equivalent MCP tool is `a2a_cleanup_worktree`.
 
+### Managed ACP jobs: completion checks and restart recovery
+
+ACP delegations (`acp_delegate_to_agy`, and `a2a_delegate_to_agent` for agents with `executor.type: "acp"`) store a job record on the board task (`task.job`). The record holds the full prompt, working directory, mode, model, completion check, resume policy, attempt count, phase and the process that runs it. `a2a_task_status` returns it.
+
+| Option (MCP / CLI) | Effect |
+|---|---|
+| `verify` / `-verify` | Shell command run in the task directory after each turn. A non-zero exit sends its output back to the same session and tries again. |
+| `max_attempts` / `-max-attempts` | Turn limit (1–10, default 3). Verification retries and restart resumes share it. |
+| `resume` / `-resume` | `manual` (default) or `session`. Decides what happens after the running process disappears. |
+| `hold_lease` / `-hold-lease` | While the job runs, renews the coordinator lease of the delegating agent before it expires. Renewal stops when the job ends. |
+
+`job.phase` is `running`, `verifying`, `reconnecting`, `interrupted` or `done`. Async jobs run in the server process and do not depend on the request connection. `serve-a2a` recovers jobs when it starts. The MCP server does so when `A2A_RECOVER_JOBS=1`. `dok3-orchestrator recover` runs recovery once and waits for resumed jobs. Recovery takes over `working` jobs whose process is gone or whose heartbeat is older than five minutes. A job with `resume=session` and a recorded session reconnects to that ACP session and continues under the same task ID with a prompt that tells the agent to check prior progress and skip finished steps. A job that cannot reconnect, has `resume=manual`, or has used all attempts becomes `input-required` with phase `interrupted` and the reason in `job.last_error`. Cancelled turns end as `canceled`, and failed checks end as `failed`. Neither is reported as a verified completion. Codex, Claude, Pi and command delegations do not store a job record yet. A host that is powered off cannot run jobs; recovery starts when the server starts again.
+
 ## 1. Architecture & Protocols
 
 ```
