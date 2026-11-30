@@ -22,9 +22,9 @@ type RecoverReport struct {
 	Interrupted []string `json:"interrupted"`
 }
 
-// RecoverJobs 는 실행 프로세스를 잃은 ACP 작업을 넘겨받는다. resume=session 이고 런타임 세션에 다시
-// 붙으면 같은 작업 ID 로 이어서 실행하고, 그렇지 않으면 input-required 로 두고 사유를 남긴다(#60).
-// 재개된 작업은 백그라운드에서 돌고 Close 가 끝날 때까지 기다린다.
+// RecoverJobs 는 실행 프로세스가 사라진 ACP 작업을 넘겨받는다. resume=session 이면 백그라운드에서
+// 같은 세션에 다시 붙어 같은 작업 ID 로 잇고(검증 단계에서 멈췄으면 검증부터), 이어갈 수 없으면
+// input-required 로 두고 사유를 남긴다(#60). 재연결은 백그라운드에서 하므로 서버 기동을 막지 않는다.
 func (d *Dispatcher) RecoverJobs() (RecoverReport, error) {
 	rep := RecoverReport{Resumed: []string{}, Interrupted: []string{}}
 	claimed, err := d.Board.ClaimOrphanJobs(runnerID, os.Getpid(), orphanJob)
@@ -33,7 +33,7 @@ func (d *Dispatcher) RecoverJobs() (RecoverReport, error) {
 	}
 	for _, t := range claimed {
 		if reason := d.resumeJob(t); reason != "" {
-			d.interruptJob(t.TaskID, reason)
+			d.interruptJob(t.TaskID, "실행 프로세스가 중단됨. "+reason)
 			rep.Interrupted = append(rep.Interrupted, t.TaskID)
 			continue
 		}
@@ -42,47 +42,45 @@ func (d *Dispatcher) RecoverJobs() (RecoverReport, error) {
 	return rep, nil
 }
 
-// orphanJob 은 작업을 실행하던 프로세스가 없거나 하트비트가 끊긴 지 오래됐는지 본다
+// orphanJob 은 작업을 실행하던 프로세스가 사라졌는지 본다. 살아 있는 프로세스의 작업은 하트비트가
+// 늦어도 넘겨받지 않는다. 같은 PID 인데 runner 가 다르면 재시작 전 프로세스다.
 func orphanJob(t board.Task) bool {
-	age := float64(time.Now().UnixNano())/1e9 - t.UpdatedAt
-	if age > board.DefaultPoolStaleAfter.Seconds() {
-		return true
-	}
 	pid := t.Job.RunnerPID
 	if pid <= 0 || pid == os.Getpid() {
-		return true // 같은 PID 인데 runner 가 다르면 재시작 전 프로세스다
+		return true
 	}
 	err := syscall.Kill(pid, 0)
 	return err != nil && !errors.Is(err, syscall.EPERM)
 }
 
-// resumeJob 은 재개를 시작하고, 재개할 수 없으면 그 사유를 돌려준다
+// resumeJob 은 재개를 백그라운드로 시작하고, 시작할 수 없으면 그 사유를 돌려준다
 func (d *Dispatcher) resumeJob(t board.Task) string {
 	j := t.Job
+	verifyFirst := j.Phase == board.JobVerifying && j.Verify != ""
 	switch {
 	case j.Resume != board.ResumeSession:
-		return "실행 프로세스가 중단됨. 재개 정책이 manual 이라 자동으로 다시 실행하지 않음"
-	case t.SessionRef == "":
-		return "실행 프로세스가 중단됨. 런타임 세션 ID 가 기록되지 않아 재연결할 수 없음"
-	case j.Attempts >= j.MaxAttempts:
-		return fmt.Sprintf("실행 프로세스가 중단됨. 시도 횟수 %d/%d 를 모두 씀", j.Attempts, j.MaxAttempts)
+		return "재개 정책이 manual 이라 자동으로 다시 실행하지 않음"
+	case !verifyFirst && t.SessionRef == "":
+		return "런타임 세션 ID 가 기록되지 않아 재연결할 수 없음"
+	case !verifyFirst && j.Attempts >= j.MaxAttempts:
+		return fmt.Sprintf("시도 횟수 %d/%d 를 모두 씀", j.Attempts, j.MaxAttempts)
 	}
 	pool, err := d.acpPoolFor(j.Agent)
 	if err != nil {
-		return "실행 프로세스가 중단됨. " + err.Error()
+		return err.Error()
 	}
-	_, _ = d.Board.UpdateTaskJob(t.TaskID, nil, func(t *board.Task) error {
+	_, _ = d.Board.UpdateOwnedJob(t.TaskID, runnerID, func(t *board.Task) error {
 		t.Job.Phase = board.JobReconnecting
 		return nil
 	})
-	if err := pool.Reconnect(j.Cwd, t.SessionRef); err != nil {
-		return "실행 프로세스가 중단됨. 런타임 세션 재연결 실패: " + err.Error()
+	r := jobRun{
+		agentID: j.Agent, pool: pool, prompt: resumePrompt(j.Prompt), verifyFirst: verifyFirst, strict: true,
+		t: agyTurn{
+			from: t.Creator, cwd: j.Cwd, prompt: j.Prompt, sid: t.SessionRef,
+			sessionName: j.SessionName, mode: j.Mode, model: j.Model, taskID: t.TaskID,
+		},
 	}
-	turn := agyTurn{
-		from: t.Creator, cwd: j.Cwd, prompt: j.Prompt, sid: t.SessionRef,
-		sessionName: j.SessionName, mode: j.Mode, model: j.Model, taskID: t.TaskID,
-	}
-	d.goAsync(func(ctx context.Context) { _, _ = d.runACPJob(ctx, j.Agent, pool, turn, resumePrompt(j.Prompt)) })
+	d.goAsync(func(ctx context.Context) { _, _ = d.runACPJob(ctx, r) })
 	return ""
 }
 
@@ -99,7 +97,7 @@ func (d *Dispatcher) acpPoolFor(agentID string) (*acp.SessionPool, error) {
 
 // interruptJob 은 자동으로 이어갈 수 없는 작업을 사람이 확인할 상태로 둔다
 func (d *Dispatcher) interruptJob(taskID, reason string) {
-	_, _ = d.Board.UpdateTaskJob(taskID, nil, func(t *board.Task) error {
+	_, _ = d.Board.UpdateOwnedJob(taskID, runnerID, func(t *board.Task) error {
 		t.State = "input-required"
 		t.Job.Phase = board.JobInterrupted
 		t.Job.LastError = reason

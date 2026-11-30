@@ -100,7 +100,9 @@ func handle(sc *bufio.Scanner, out io.Writer, req request) {
 			return
 		}
 		fmt.Fprintln(out, `{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"tool_call","name":"edit_file"}}}`)
-		fmt.Fprintln(out, `{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"모의 ACP 응답"}}}}`)
+		if !strings.Contains(string(req.Params), EmptyPrompt) {
+			fmt.Fprintln(out, `{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"모의 ACP 응답"}}}}`)
+		}
 		fmt.Fprintf(out, `{"jsonrpc":"2.0","id":%d,"result":{"stopReason":"end_turn"}}`+"\n", *req.ID)
 	}
 }
@@ -152,3 +154,6 @@ func writeLoadedSession(out io.Writer, req request) {
 
 // RejectLoad 로 시작하는 세션 ID 는 session/load 가 거절한다(재연결 실패 시험용)
 const RejectLoad = "gone-"
+
+// EmptyPrompt 가 프롬프트에 들어 있으면 모의 에이전트는 메시지 없이 end_turn 으로 턴을 마친다
+const EmptyPrompt = "__ACPTEST_EMPTY__"

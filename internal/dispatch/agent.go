@@ -34,6 +34,9 @@ func (d *Dispatcher) callDelegateAgent(ctx context.Context, args map[string]any)
 	if !card.Executable || card.Executor == nil || len(card.Executor.Command) == 0 {
 		return nil, fmt.Errorf("에이전트 %q 에 실행 가능한 executor 가 설정되지 않았습니다", agentID)
 	}
+	if card.Executor.Type != "acp" && usesJobOptions(args) {
+		return nil, fmt.Errorf("verify·resume=session·hold_lease 는 ACP 에이전트에서만 지원합니다 (에이전트: %s, executor: %s)", agentID, card.Executor.Type)
+	}
 	switch card.Executor.Type {
 	case "pi":
 		return d.callDelegatePi(ctx, card, args)
@@ -123,4 +126,9 @@ func (d *Dispatcher) callDelegateCommand(ctx context.Context, card agents.Card, 
 		_, _ = run(actx)
 	}()
 	return CommandDelegateResult{Agent: card.ID, Protocol: "CLI-oneshot", TaskID: msg.TaskID, Async: true}, nil
+}
+
+// usesJobOptions 는 ACP 작업 관리 옵션(#60)을 실제로 켰는지 본다. 기본값(manual·false·빈 값)은 무시한다.
+func usesJobOptions(args map[string]any) bool {
+	return strArg(args, "verify", "") != "" || strArg(args, "resume", "manual") != "manual" || boolArg(args, "hold_lease", false)
 }

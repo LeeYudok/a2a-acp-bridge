@@ -20,8 +20,14 @@ const (
 	ResumeSession = "session" // 런타임 세션에 다시 붙어 이어서 실행한다
 )
 
-// ErrNoJob 은 작업 명세가 없는 태스크를 갱신하려 할 때 반환한다
-var ErrNoJob = errors.New("작업 명세가 없음")
+var (
+	// ErrNoJob 은 작업 명세가 없는 태스크를 갱신하려 할 때 반환한다
+	ErrNoJob = errors.New("작업 명세가 없음")
+	// ErrNotJobOwner 는 다른 프로세스가 넘겨받은 작업을 고치려 할 때 반환한다
+	ErrNotJobOwner = errors.New("작업을 실행하는 프로세스가 아님")
+	// ErrJobClosed 는 이미 끝난(completed·failed·canceled) 작업을 고치려 할 때 반환한다
+	ErrJobClosed = errors.New("이미 끝난 작업")
+)
 
 // TaskJob 은 서버 재시작 뒤에도 작업을 이어가기 위해 보드에 저장하는 실행 명세다(#60)
 type TaskJob struct {
@@ -40,6 +46,7 @@ type TaskJob struct {
 	Runner      string `json:"runner,omitempty"`
 	RunnerPID   int    `json:"runner_pid,omitempty"`
 	LastError   string `json:"last_error,omitempty"`
+	Verified    bool   `json:"verified,omitempty"` // verify 명령이 통과해 끝났을 때만 true
 }
 
 // UpdateTaskJob 은 보드 잠금 안에서 태스크의 작업 명세를 고친다. create 가 있으면 명세가 없을 때 만든다.
@@ -72,6 +79,52 @@ func (b *Board) UpdateTaskJob(taskID string, create *TaskJob, fn func(*Task) err
 		return b.save(st)
 	})
 	return out, err
+}
+
+// UpdateOwnedJob 은 runner 가 작업을 소유하고 작업이 아직 끝나지 않았을 때만 fn 을 적용한다
+func (b *Board) UpdateOwnedJob(taskID, runner string, fn func(*Task) error) (Task, error) {
+	return b.UpdateTaskJob(taskID, nil, func(t *Task) error {
+		if err := ownedOpen(t, runner); err != nil {
+			return err
+		}
+		return fn(t)
+	})
+}
+
+// FinishOwnedJob 은 소유자를 확인한 뒤 응답을 남기고 태스크를 state 로 바꾼다. mut 로 명세를 함께 고친다.
+func (b *Board) FinishOwnedJob(taskID, runner, from, to, content, state, session string, mut func(*TaskJob)) error {
+	return b.withLock(func() error {
+		st, err := b.load()
+		if err != nil {
+			return err
+		}
+		i := findTask(st.Tasks, taskID)
+		if i < 0 {
+			return fmt.Errorf("%s: 태스크를 찾을 수 없음", taskID)
+		}
+		if err := ownedOpen(&st.Tasks[i], runner); err != nil {
+			return err
+		}
+		if mut != nil {
+			mut(st.Tasks[i].Job)
+		}
+		if _, err := addMessage(&st, from, to, content, "reply", taskID, state, session); err != nil {
+			return err
+		}
+		return b.save(st)
+	})
+}
+
+func ownedOpen(t *Task, runner string) error {
+	switch {
+	case t.Job == nil:
+		return fmt.Errorf("%s: %w", t.TaskID, ErrNoJob)
+	case t.Job.Runner != runner:
+		return fmt.Errorf("%s: %w", t.TaskID, ErrNotJobOwner)
+	case terminalState(t.State):
+		return fmt.Errorf("%s: %w (%s)", t.TaskID, ErrJobClosed, t.State)
+	}
+	return nil
 }
 
 // ClaimOrphanJobs 는 실행 프로세스를 잃은 working 작업을 runner 로 넘겨받고 넘겨받은 목록을 반환한다.
