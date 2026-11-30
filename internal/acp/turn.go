@@ -3,6 +3,7 @@ package acp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -26,7 +27,12 @@ func (w *worker) runPromptTurn(ctx context.Context, promptText string, reused bo
 	if onSession != nil {
 		onSession(w.sessionID)
 	}
+	res := TurnResult{SessionID: w.sessionID, ToolCalls: []string{}, ReusedProcess: reused}
 	if err := w.applyTurnOptionsLocked(mode, model); err != nil {
+		if w.cancelling.Load() {
+			res.StopReason = "cancelled"
+			return res, nil
+		}
 		return TurnResult{}, err
 	}
 
@@ -38,11 +44,6 @@ func (w *worker) runPromptTurn(ctx context.Context, promptText string, reused bo
 		}
 	}()
 
-	res := TurnResult{SessionID: w.sessionID, ToolCalls: []string{}, ReusedProcess: reused}
-	if w.cancelling.Load() {
-		res.StopReason = "cancelled"
-		return res, nil
-	}
 	text, tools, stopReason, err := w.promptWithGate(promptText)
 	if err != nil {
 		return TurnResult{}, err
@@ -77,10 +78,13 @@ func (w *worker) promptWithGate(promptText string) (string, []string, string, er
 
 func (w *worker) promptOnce(text string) (string, []string, string, error) {
 	reqID := int(w.nextReqID.Add(1))
-	raw, msgText, tools, err := w.sendRPC(reqID, "session/prompt", map[string]any{
+	raw, msgText, tools, err := w.sendPromptRPC(reqID, map[string]any{
 		"sessionId": w.sessionID,
 		"prompt":    []map[string]string{{"type": "text", "text": text}},
-	}, false)
+	})
+	if errors.Is(err, errCancelledBeforeSend) {
+		return "", nil, "cancelled", nil
+	}
 	if err != nil {
 		return "", nil, "", fmt.Errorf("ACP session/prompt 실패: %w", err)
 	}
@@ -92,6 +96,26 @@ func (w *worker) promptOnce(text string) (string, []string, string, error) {
 		res.StopReason = "cancelled"
 	}
 	return msgText, tools, res.StopReason, nil
+}
+
+// errCancelledBeforeSend 는 session/prompt 를 보내기 전에 취소가 들어왔음을 뜻한다
+var errCancelledBeforeSend = errors.New("프롬프트 전송 전 취소됨")
+
+// sendPromptRPC 는 writeMu 안에서 취소 여부를 확인하고 session/prompt 를 보낸다.
+// sendCancel 은 cancelling 을 먼저 세우고 writeMu 를 잡으므로, 취소가 프롬프트보다 먼저 쓰이는 일은 없다.
+func (w *worker) sendPromptRPC(reqID int, params any) (json.RawMessage, string, []string, error) {
+	req := map[string]any{"jsonrpc": "2.0", "id": reqID, "method": "session/prompt", "params": params}
+	w.writeMu.Lock()
+	if w.cancelling.Load() {
+		w.writeMu.Unlock()
+		return nil, "", nil, errCancelledBeforeSend
+	}
+	err := writeJSONRPC(w.stdin, req)
+	w.writeMu.Unlock()
+	if err != nil {
+		return nil, "", nil, err
+	}
+	return w.readUntilResponse(reqID, false)
 }
 
 func (w *worker) sendRPC(reqID int, method string, params any, suppressUpdates bool) (json.RawMessage, string, []string, error) {
