@@ -192,10 +192,12 @@ func (w *worker) isAlive() bool {
 	return w != nil && !w.exited.Load()
 }
 
+// sendCancel 은 writeMu 안에서 취소 플래그를 세우고 session/cancel 을 쓴다.
+// 플래그와 알림이 한 구간에 있어, 다음 턴의 프롬프트 뒤로 이전 취소가 밀려 쓰이지 않는다.
 func (w *worker) sendCancel() error {
-	w.cancelling.Store(true)
 	w.writeMu.Lock()
 	defer w.writeMu.Unlock()
+	w.cancelling.Store(true)
 	return writeJSONRPC(w.stdin, map[string]any{
 		"jsonrpc": "2.0",
 		"method":  "session/cancel",
