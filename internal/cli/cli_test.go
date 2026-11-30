@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,7 +14,10 @@ import (
 	"github.com/LeeYudok/dok3orchestrator/internal/dispatch"
 )
 
-func TestMain(m *testing.M) { acptest.Main(m) }
+func TestMain(m *testing.M) {
+	_ = os.Setenv("A2A_JOBS_FILE", "/nonexistent/dok3orchestrator-test/jobs.json") // 개발 머신 jobs.json 격리(#71 교훈)
+	acptest.Main(m)
+}
 
 func TestWithCommandTimeout(t *testing.T) {
 	longCtx, cancel, err := withCommandTimeout(context.Background(), 5*time.Minute)
