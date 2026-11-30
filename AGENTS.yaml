@@ -1,0 +1,134 @@
+# Machine-readable companion to AGENTS.md: component graph, commands, secrets, policies.
+# Never put secret values here - only file paths and environment KEY NAMES.
+# Quote every date/version ('2026-01-31', '1.10') so YAML does not convert its type.
+# After editing, run: scripts/check-agents-yaml.sh
+schema_version: '1.0'
+
+meta:
+  name: dok3orchestrator
+  description: 'Single Go binary that connects agy (ACP), Codex, Claude Code, Pi and CLI agents over MCP stdio, A2A HTTP and a CLI, with a shared file board, coordinator lease and managed jobs'
+  owner: LeeYudok
+  updated: '2026-12-01'
+  repo_url: 'https://github.com/LeeYudok/dok3orchestrator'
+  tracker: github
+  issue_tracker_url: 'https://github.com/LeeYudok/dok3orchestrator/issues'
+  issue_rule: 'Open an issue first; put #N in branch work, commit titles and the PR body (Closes #N)'
+  branch_strategy:
+    main: 'protected: PR required, required status check verify, admins included, no force push or delete'
+    work: 'batch/<agent>-<YYYYMMDD>-<8 hex> -> PR -> merge commit (no squash)'
+
+environments:
+  local:
+    toolchain: {go: '1.22 (go.mod)'}
+    binary: '~/.local/bin/dok3orchestrator'
+    data_dir: '~/.local/share/dok3orchestrator'
+  ci:
+    workflow: .github/workflows/go.yml
+    job: verify
+    steps: 'gofmt -l . must be empty; go vet ./...; go test -race ./...; scripts/check-agents-yaml.sh'
+
+nodes:
+- {id: cmd, type: go-binary, label: 'Entry point only', path: cmd/dok3orchestrator, module: go.mod}
+- {id: cli, type: go-package, label: 'Subcommands and flags, watch, coord, recover', path: internal/cli}
+- {id: mcp, type: go-package, label: 'MCP stdio server', path: internal/mcp}
+- {id: a2a, type: go-package, label: 'A2A HTTP server (serve-a2a), Bearer token auth, monitor snapshot', path: internal/a2a}
+- {id: dispatch, type: go-package, label: 'Tool schemas and routing, job loop (until_done, verify, retry, suspend, fallback, recovery)', path: internal/dispatch}
+- {id: acp, type: go-package, label: 'ACP protocol, resident worker pool, session/list', path: internal/acp}
+- {id: acptest, type: go-package, label: 'Mock ACP agent for tests', path: internal/acp/acptest}
+- {id: codex, type: go-package, label: 'codex exec runner', path: internal/codex}
+- {id: claude, type: go-package, label: 'claude -p runner', path: internal/claude}
+- {id: pi, type: go-package, label: 'pi -p runner', path: internal/pi}
+- {id: board, type: go-package, label: 'Shared file board (tasks, messages, sessions, jobs), coord.json lease, pool limits', path: internal/board}
+- {id: agents, type: go-package, label: 'Agent cards, built-in and agents.json registry', path: internal/agents}
+- {id: monitor, type: go-package, label: 'Read-only monitor snapshot without bodies, titles, cwd or session IDs', path: internal/monitor}
+- {id: datadir, type: go-package, label: 'Data folder location and legacy dok3-orchestrator folder move (no symlink)', path: internal/datadir}
+- {id: jsonrpc, type: go-package, label: 'Shared JSON-RPC request types', path: internal/jsonrpc}
+- {id: gate, type: go-package, label: 'Personal gate detection', path: internal/gate}
+- {id: data, type: filesystem, label: 'Board, lease, pool, agents.json and task worktrees under the data folder'}
+- {id: agy-cli, type: external-cli, label: 'agy acp (Antigravity) over ACP stdio'}
+- {id: codex-cli, type: external-cli, label: 'codex exec --json'}
+- {id: claude-cli, type: external-cli, label: 'claude -p --output-format json'}
+- {id: pi-cli, type: external-cli, label: 'pi -p --mode json'}
+- {id: git, type: external-cli, label: 'git for task worktrees, checkpoints and cleanup'}
+
+edges:
+- {from: cmd, to: cli, rel: calls}
+- {from: cli, to: mcp, rel: calls, env: [A2A_RECOVER_JOBS]}
+- {from: cli, to: a2a, rel: calls}
+- {from: cli, to: dispatch, rel: calls, env: [A2A_AGENT_ID]}
+- {from: mcp, to: dispatch, rel: calls}
+- {from: a2a, to: dispatch, rel: calls, env: [A2A_SERVER_TOKEN, A2A_SERVER_TOKEN_FILE]}
+- {from: a2a, to: monitor, rel: calls}
+- {from: dispatch, to: acp, rel: calls}
+- {from: dispatch, to: codex, rel: calls, env: [A2A_CODEX_AGENT_ID, A2A_ALLOW_YOLO]}
+- {from: dispatch, to: claude, rel: calls}
+- {from: dispatch, to: pi, rel: calls}
+- {from: dispatch, to: board, rel: calls}
+- {from: dispatch, to: agents, rel: calls}
+- {from: dispatch, to: git, rel: runs}
+- {from: monitor, to: board, rel: reads}
+- {from: board, to: datadir, rel: calls}
+- {from: agents, to: datadir, rel: calls}
+- {from: board, to: data, rel: reads_writes, env: [A2A_BRIDGE_STORE, A2A_POOL_FILE]}
+- {from: agents, to: data, rel: reads, env: [A2A_AGENTS_FILE]}
+- {from: acp, to: agy-cli, rel: spawns, env: [A2A_ACP_COMMAND]}
+- {from: codex, to: codex-cli, rel: spawns, env: [A2A_CODEX_COMMAND, A2A_CODEX_HOME]}
+- {from: claude, to: claude-cli, rel: spawns, env: [A2A_CLAUDE_COMMAND]}
+- {from: pi, to: pi-cli, rel: spawns, env: [A2A_PI_COMMAND]}
+
+ports:
+- {port: 8765, service: 'serve-a2a default listen address 127.0.0.1:8765 (loopback; non-loopback needs a token)', scope: local}
+
+commands:
+  local:
+    fmt: 'gofmt -l .'
+    vet: 'go vet ./...'
+    test: 'go test -race ./...'
+    test_isolated: 'HOME=$(mktemp -d) go test -race -count=1 ./...'
+    build: 'go build -o ~/.local/bin/dok3orchestrator ./cmd/dok3orchestrator'
+  run:
+    mcp: 'dok3orchestrator mcp'
+    serve_a2a: 'dok3orchestrator serve-a2a -addr 127.0.0.1:8765'
+    recover: 'dok3orchestrator recover'
+    ask_agy: 'dok3orchestrator ask-agy -from claude "<prompt>"'
+  checks:
+    agents_yaml: scripts/check-agents-yaml.sh
+    commit_msg_hook: scripts/commit-msg.sh
+
+secret_files:
+- host: local
+  path: 'A2A_SERVER_TOKEN_FILE (path chosen by the operator)'
+  keys: [A2A_SERVER_TOKEN]
+  used_by: 'a2a (serve-a2a Bearer auth)'
+
+env_keys:
+  cli: [A2A_AGENT_ID, A2A_RECOVER_JOBS]
+  a2a: [A2A_SERVER_TOKEN, A2A_SERVER_TOKEN_FILE]
+  acp: [A2A_ACP_COMMAND]
+  agents: [A2A_AGENTS_FILE]
+  board: [A2A_BRIDGE_STORE, A2A_POOL_FILE]
+  claude: [A2A_CLAUDE_COMMAND]
+  codex: [A2A_CODEX_COMMAND, A2A_CODEX_HOME]
+  dispatch: [A2A_ALLOW_YOLO, A2A_CODEX_AGENT_ID]
+  pi: [A2A_PI_COMMAND]
+  note: 'Key names measured with grep Getenv on 2026-12-01'
+
+policies:
+- {id: agents-yaml-sync, rule: 'Update AGENTS.md and AGENTS.yaml together when components, paths, commands or env keys change; run scripts/check-agents-yaml.sh', source: AGENTS.md}
+- {id: stdlib-only, rule: 'Go 1.22 standard library only; no new go.mod dependencies', source: AGENTS.md}
+- {id: size-limits, rule: 'Files at most 300 lines; function cognitive complexity at most 15', source: AGENTS.md}
+- {id: dependency-direction, rule: 'cli -> mcp/a2a -> dispatch -> acp/codex/claude/board/agents; lower packages never import upper ones', source: AGENTS.md}
+- {id: merge-gate, rule: 'Cross-agent review plus passing verify check before merge commit; tie merge to the check exit code', source: AGENTS.md}
+- {id: test-isolation, rule: 'Tests register agent cards via A2A_AGENTS_FILE and never rely on the developer data folder', source: AGENTS.md}
+- {id: no-symlinks, rule: 'Do not leave symlinks for old names or paths after a rename; fix callers to the new name', source: AGENTS.md}
+- {id: issue-ownership, rule: 'owner:<agent> label and status comments on issues; handoff and takeover rules', source: AGENTS.md}
+
+known_issues:
+- {id: ci-local-agents-json, summary: 'A test passed locally only because it read the developer agents.json; CI failed after merge', source: 'https://github.com/LeeYudok/dok3orchestrator/issues/71', files: [internal/dispatch/job_fallback_test.go]}
+- {id: merge-without-ci, summary: 'gh pr merge right after printing checks merged a failing PR; verify is now a required check', source: 'https://github.com/LeeYudok/dok3orchestrator/issues/71', files: [.github/workflows/go.yml]}
+- {id: recovery-needs-resident-process, summary: 'Restart recovery and the 1-minute orphan watch run only while serve-a2a or an MCP server with A2A_RECOVER_JOBS=1 is up', source: 'https://github.com/LeeYudok/dok3orchestrator/issues/76', files: [internal/dispatch/acp_until.go, internal/cli/jobs.go]}
+
+docs:
+- {path: AGENTS.md, what: 'Agent instructions (human SoT)'}
+- {path: README.md, what: 'Overview and usage (English)'}
+- {path: README.ko.md, what: 'Overview and usage (Korean)'}
