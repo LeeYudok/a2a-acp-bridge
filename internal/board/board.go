@@ -38,6 +38,7 @@ type Message struct {
 type Task struct {
 	GroupID    string        `json:"group_id,omitempty"`
 	Worktree   *TaskWorktree `json:"worktree,omitempty"`
+	Job        *TaskJob      `json:"job,omitempty"`
 	TaskID     string        `json:"task_id"`
 	Creator    string        `json:"creator"`
 	Assignee   string        `json:"assignee"`
@@ -114,6 +115,9 @@ func upsertTaskInState(st *boardState, creator, assignee, title, state, taskID, 
 		}
 		if state != "" {
 			st.Tasks[i].State = state
+			if j := st.Tasks[i].Job; j != nil && terminalState(state) {
+				j.Phase = JobDone
+			}
 		}
 		if sessionRef != "" {
 			st.Tasks[i].SessionRef = sessionRef
@@ -172,6 +176,11 @@ func (b *Board) SendMessage(fromAgent, toAgent, content, intent, taskID string) 
 // CompleteDelegation records the reply and releases capacity in the same transaction.
 func (b *Board) CompleteDelegation(from, to, content, taskID, session string) (Message, error) {
 	return b.recordMessage(from, to, content, "reply", taskID, "completed", session)
+}
+
+// FailDelegation 은 실패로 끝난 위임의 사유를 응답으로 남기고 태스크를 failed 로 닫는다
+func (b *Board) FailDelegation(from, to, content, taskID, session string) (Message, error) {
+	return b.recordMessage(from, to, content, "reply", taskID, "failed", session)
 }
 
 // CancelDelegation 은 취소로 끝난 위임의 응답을 기록하고 태스크를 canceled 로 닫는다(#59).

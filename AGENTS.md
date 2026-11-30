@@ -124,6 +124,11 @@ go build -o ~/.local/bin/dok3-orchestrator ./cmd/dok3-orchestrator
 
 - PR 머지나 직접 푸시로 변경 사항이 원격 `main`에 반영되면 `cleanup-worktree <task-id> <published-commit-sha>`를 실행한다. 검증을 통과한 작업 checkout을 제거하고 보드 이력과 체크포인트를 보존한다. 미반영·스테이징·무시 파일이 남으면 정리를 멈춘다.
 
+### ACP 작업 관리와 재시작 복구
+
+- ACP 위임은 보드 태스크에 `job`(전체 프롬프트·cwd·완료 조건·재개 정책·시도 횟수·단계·실행 프로세스)을 저장한다. 완료 조건 `verify` 가 실패하면 출력을 붙여 같은 세션에서 `max_attempts` 까지 다시 시도한다.
+- `serve-a2a` 는 시작할 때, MCP 서버는 `A2A_RECOVER_JOBS=1` 일 때 주인 잃은 작업을 넘겨받는다. `resume=session` 이고 세션에 다시 붙으면 같은 작업 ID 로 잇고, 아니면 `input-required`·`interrupted` 로 두고 사유를 `job.last_error` 에 남긴다. 수동 복구는 `dok3-orchestrator recover` 다.
+
 ### 6. 계열별 위임 풀
 
 - `pool.json`(기본 `~/.local/share/dok3-orchestrator/pool.json`, 재정의 `A2A_POOL_FILE`) 설정 예시는 `{"max_total":15,"default":{"min":0,"max":2},"families":{"codex-glm":{"min":1,"max":3}}}`이다. 파일이 없으면 상한은 무제한이고 하한은 0이다.
