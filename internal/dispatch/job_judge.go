@@ -20,7 +20,7 @@ const (
 	judgeSkippedNote = "판정 생략"
 )
 
-var verdictLine = regexp.MustCompile(`(?i)VERDICT:\s*(DONE|CONTINUE)\s*(?::\s*(.*))?$`)
+var verdictLine = regexp.MustCompile(`(?i)^VERDICT:\s*(?:(DONE)|(CONTINUE)(?:\s*:\s*(.*))?)\s*$`)
 
 // judgeSpec 은 완료 판정 모드와 판정자 후보를 정한다. 인자 judge 가 설정보다 앞선다.
 func judgeSpec(args map[string]any, cfg jobsConfig) (string, []string, error) {
@@ -42,7 +42,7 @@ func judgeSpec(args map[string]any, cfg jobsConfig) (string, []string, error) {
 // 판정이 CONTINUE 면 남은 일을 붙여 같은 세션에서 잇고, DONE 이거나 판정할 수 없으면 완료로 닫는다.
 func (d *Dispatcher) judgeOrComplete(ctx context.Context, r *jobRun, job board.TaskJob, res jobTurn) turnOutcome {
 	note := ""
-	if job.Judge != judgeOff && !job.ReadOnly {
+	if job.Judge != judgeOff && !job.ReadOnly && len(job.JudgeAgents) > 0 {
 		judge, verdict, remaining, err := d.judge(ctx, r, job, res)
 		switch {
 		case err != nil:
@@ -72,13 +72,14 @@ func (d *Dispatcher) recordVerdict(taskID, verdict string) {
 func (d *Dispatcher) judge(ctx context.Context, r *jobRun, job board.TaskJob, res jobTurn) (string, string, string, error) {
 	view := job
 	view.ReadOnly, view.Mode, view.Model, view.Sandbox, view.PermissionMode = true, "", "", "", ""
+	var lastErr error
 	for _, id := range job.JudgeAgents {
 		if id == r.agentID || d.Board.CooldownUntil(id) > 0 {
 			continue
 		}
 		backend, mode, err := d.backendFor(id, view)
-		if err != nil {
-			continue
+		if _, isCommand := backend.(commandBackend); err != nil || isCommand {
+			continue // command 실행기는 읽기 전용을 강제할 수 없어 판정자로 쓰지 않는다
 		}
 		jctx, cancel := context.WithTimeout(ctx, judgeTimeout)
 		t := agyTurn{cwd: r.t.cwd, mode: mode}
@@ -88,13 +89,21 @@ func (d *Dispatcher) judge(ctx context.Context, r *jobRun, job board.TaskJob, re
 			_ = ab.pool.CloseSession(out.SessionID) // 판정용 세션은 남기지 않는다
 		}
 		if err != nil {
-			return id, "", "", fmt.Errorf("판정자 %s 오류: %w", id, err)
+			if isQuotaError(err) {
+				_ = d.Board.SetCooldown(id, float64(time.Now().Add(quotaCooldown).Unix()))
+			}
+			lastErr = fmt.Errorf("판정자 %s 오류: %w", id, err)
+			continue // 다음 판정자 후보를 쓴다
 		}
 		verdict, remaining, ok := parseVerdict(out.Response)
 		if !ok {
-			return id, "", "", fmt.Errorf("판정자 %s 응답에 VERDICT 줄이 없음", id)
+			lastErr = fmt.Errorf("판정자 %s 응답에 VERDICT 줄이 없음", id)
+			continue
 		}
 		return id, verdict, remaining, nil
+	}
+	if lastErr != nil {
+		return "", "", "", lastErr
 	}
 	return "", "", "", fmt.Errorf("쓸 수 있는 판정자 없음")
 }
@@ -107,8 +116,8 @@ func parseVerdict(resp string) (string, string, bool) {
 		if m == nil {
 			continue
 		}
-		verdict := strings.ToUpper(m[1])
-		remaining := strings.TrimSpace(m[2])
+		verdict := strings.ToUpper(m[1] + m[2])
+		remaining := strings.TrimSpace(m[3])
 		if verdict == verdictContinue && remaining == "" {
 			remaining = "(남은 일을 적지 않음)"
 		}

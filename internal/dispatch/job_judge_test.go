@@ -7,12 +7,14 @@ import (
 	"testing"
 )
 
-// judgeCards 는 첫 판정에서 CONTINUE, 그다음 DONE 을 주는 판정자와 VERDICT 없이 답하는 판정자다.
-// 판정자는 불릴 때마다 $DOK3_JUDGE_LOG 에 한 줄을 남긴다.
-const judgeCards = `[
-	{"id":"judge","executor":{"type":"command","command":["sh","-c","cat >/dev/null; echo x >> \"$DOK3_JUDGE_LOG\"; if [ $(wc -l < \"$DOK3_JUDGE_LOG\") -ge 2 ]; then echo 'VERDICT: DONE'; else echo '검토함'; echo 'VERDICT: CONTINUE: 테스트를 더해야 함'; fi"],"prompt_mode":"stdin"}},
-	{"id":"mute","executor":{"type":"command","command":["sh","-c","cat >/dev/null; echo x >> \"$DOK3_JUDGE_LOG\"; echo 모르겠음"],"prompt_mode":"stdin"}}
-]`
+// claudeJudge 는 판정자 역할의 가짜 Claude 다. 불릴 때마다 $DOK3_JUDGE_LOG 에 한 줄을 남기고 body 의 결과를 낸다.
+func claudeJudge(t *testing.T, result string) {
+	t.Helper()
+	writeFakeClaude(t, `echo x >> "$DOK3_JUDGE_LOG"; n=$(wc -l < "$DOK3_JUDGE_LOG"); `+result+"\n")
+}
+
+// 첫 판정은 CONTINUE, 그다음은 DONE
+const continueThenDone = `if [ "$n" -ge 2 ]; then r='VERDICT: DONE'; else r='검토함\nVERDICT: CONTINUE: 테스트를 더해야 함'; fi; printf '{"type":"result","is_error":false,"result":"%s","session_id":"s-judge"}' "$r"`
 
 func judgeLog(t *testing.T) string {
 	t.Helper()
@@ -27,20 +29,20 @@ func judgeCalls(path string) int {
 }
 
 func TestJudgeContinueKeepsWorkingUntilDone(t *testing.T) {
-	writeCards(t, judgeCards)
-	writeJobsConfig(t, `{"judge_agents":["judge"]}`)
+	writeJobsConfig(t, `{"judge_agents":["claude"]}`)
 	log := judgeLog(t)
+	claudeJudge(t, continueThenDone)
 	d := newTestDispatcher(t, newMockPool(t))
 	task := delegateAgy(t, d, map[string]any{"prompt": "구현해"})
-	if task.State != "completed" || task.Job.Attempts != 2 || task.Job.Verdict != "judge: DONE" || judgeCalls(log) != 2 {
+	if task.State != "completed" || task.Job.Attempts != 2 || task.Job.Verdict != "claude: DONE" || judgeCalls(log) != 2 {
 		t.Fatalf("판정 루프 = %s/attempts %d/%q/판정 %d회", task.State, task.Job.Attempts, task.Job.Verdict, judgeCalls(log))
 	}
 }
 
 func TestJudgeWithoutVerdictDoesNotBlockCompletion(t *testing.T) {
-	writeCards(t, judgeCards)
-	writeJobsConfig(t, `{"judge_agents":["mute"]}`)
+	writeJobsConfig(t, `{"judge_agents":["claude"]}`)
 	judgeLog(t)
+	claudeJudge(t, `printf '{"type":"result","is_error":false,"result":"모르겠음","session_id":"s-judge"}'`)
 	d := newTestDispatcher(t, newMockPool(t))
 	task := delegateAgy(t, d, map[string]any{"prompt": "구현해"})
 	if task.State != "completed" || !strings.HasPrefix(task.Job.Verdict, judgeSkippedNote) {
@@ -49,9 +51,9 @@ func TestJudgeWithoutVerdictDoesNotBlockCompletion(t *testing.T) {
 }
 
 func TestJudgeSkippedForReadOnlyAndOff(t *testing.T) {
-	writeCards(t, judgeCards)
-	writeJobsConfig(t, `{"judge_agents":["judge"]}`)
+	writeJobsConfig(t, `{"judge_agents":["claude"]}`)
 	log := judgeLog(t)
+	claudeJudge(t, continueThenDone)
 	d := newTestDispatcher(t, newMockPool(t))
 	for _, args := range []map[string]any{{"prompt": "읽기", "mode": "plan"}, {"prompt": "끄기", "judge": "off"}} {
 		if task := delegateAgy(t, d, args); task.State != "completed" || task.Job.Verdict != "" {
@@ -75,7 +77,26 @@ func TestParseVerdict(t *testing.T) {
 			t.Fatalf("parseVerdict(%q) = %q|%q %v, 원하는 값 %q", in, v, rem, ok, want)
 		}
 	}
-	if _, _, ok := parseVerdict("판정 없음"); ok {
-		t.Fatal("VERDICT 없는 응답을 판정으로 읽음")
+	for _, bad := range []string{"판정 없음", "요구사항 누락이라 VERDICT: DONE: 불가", "따라서 아직 VERDICT: DONE"} {
+		if v, _, ok := parseVerdict(bad); ok {
+			t.Fatalf("parseVerdict(%q) = %s, 판정 줄이 아닌데 읽음", bad, v)
+		}
+	}
+}
+
+func TestNoJudgeAgentsLeavesVerdictEmpty(t *testing.T) {
+	d := newTestDispatcher(t, newMockPool(t))
+	if task := delegateAgy(t, d, map[string]any{"prompt": "구현해"}); task.State != "completed" || task.Job.Verdict != "" {
+		t.Fatalf("판정자 없음 = %s/%q", task.State, task.Job.Verdict)
+	}
+}
+
+func TestCommandAgentIsNeverJudge(t *testing.T) {
+	writeCards(t, finisherCard)
+	writeJobsConfig(t, `{"judge_agents":["finisher"]}`)
+	d := newTestDispatcher(t, newMockPool(t))
+	task := delegateAgy(t, d, map[string]any{"prompt": "구현해"})
+	if task.State != "completed" || !strings.HasPrefix(task.Job.Verdict, judgeSkippedNote) {
+		t.Fatalf("command 판정자 = %s/%q", task.State, task.Job.Verdict)
 	}
 }

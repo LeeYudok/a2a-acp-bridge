@@ -58,6 +58,42 @@ func TestQuotaWithoutFallbackSuspendsUntilCooldownEnds(t *testing.T) {
 	if rep, _ := d.RecoverJobs(); len(rep.Resumed)+len(rep.Interrupted) != 0 {
 		t.Fatalf("한도가 풀리기 전에 넘겨받음: %+v", rep)
 	}
+	// 한도가 풀리면 세션이 없어도 원래 요청으로 새로 시작한다(이번엔 다시 한도 → 보류 2회째)
+	_, _ = d.Board.UpdateTaskJob(task.TaskID, nil, func(t *board.Task) error { t.Job.NotBefore = 1; return nil })
+	if rep, _ := d.RecoverJobs(); len(rep.Resumed) != 1 {
+		t.Fatalf("한도가 풀린 뒤 재개하지 않음: %+v", rep)
+	}
+	d.Wait()
+	if got := mustTask(t, d, task.TaskID); got.State != "working" || got.Job.QuotaWaits != 2 {
+		t.Fatalf("재개 뒤 = %s/quota_waits %d", got.State, got.Job.QuotaWaits)
+	}
+}
+
+func TestQuotaWaitsAreCapped(t *testing.T) {
+	writeCards(t, quotaCards)
+	d := newTestDispatcher(t, nil)
+	task := delegateCard(t, d, map[string]any{"agent_id": "limited", "prompt": "일", "fallback": "none", "async": true})
+	_, _ = d.Board.UpdateTaskJob(task.TaskID, nil, func(t *board.Task) error {
+		t.Job.NotBefore, t.Job.QuotaWaits = 1, maxQuotaWaits
+		return nil
+	})
+	if rep, _ := d.RecoverJobs(); len(rep.Resumed) != 1 {
+		t.Fatalf("재개하지 않음: %+v", rep)
+	}
+	d.Wait()
+	if got := mustTask(t, d, task.TaskID); got.State != "input-required" || !strings.Contains(got.Job.LastError, "한도 보류") {
+		t.Fatalf("상한 뒤 = %s/%q", got.State, got.Job.LastError)
+	}
+}
+
+func TestFallbackNoneAsArrayDisablesChain(t *testing.T) {
+	writeCards(t, quotaCards)
+	writeJobsConfig(t, `{"default_fallback":["finisher"]}`)
+	d := newTestDispatcher(t, nil)
+	task := delegateCard(t, d, map[string]any{"agent_id": "limited", "prompt": "일", "fallback": []any{"none"}, "async": true})
+	if len(task.Job.Fallback) != 0 || task.Job.Agent != "limited" {
+		t.Fatalf("[\"none\"] = %v/%s", task.Job.Fallback, task.Job.Agent)
+	}
 }
 
 func TestQuotaPattern(t *testing.T) {
