@@ -46,6 +46,8 @@ type Dispatcher struct {
 	asyncWG      sync.WaitGroup
 	extraPoolsMu sync.Mutex
 	extraPools   map[string]*acp.SessionPool
+	watchMu      sync.Mutex
+	watchStop    func()
 }
 
 // Wait 는 비동기(--no-wait)로 큐잉된 모든 백그라운드 작업이 끝날 때까지 기다린다
@@ -55,6 +57,7 @@ func (d *Dispatcher) Wait() {
 
 // Close 는 비동기 작업을 기다린 뒤 상주 ACP 워커를 모두 정리한다
 func (d *Dispatcher) Close() {
+	d.stopWatch() // 감시가 새 작업을 띄우지 않게 먼저 멈춘다
 	d.Wait()
 	if d.Pool != nil {
 		d.Pool.CloseAll()

@@ -49,7 +49,7 @@ func dispatchSubcommand(ctx context.Context, d *dispatch.Dispatcher, cwd, sub st
 	switch sub {
 	case "mcp":
 		if os.Getenv("A2A_RECOVER_JOBS") == "1" {
-			logRecover(d)
+			watchRecover(d)
 		}
 		return mcp.Serve(ctx, d, os.Stdin, os.Stdout)
 	case "recover":
@@ -101,8 +101,7 @@ func runServeCmd(d *dispatch.Dispatcher, rest []string) error {
 	if err := fs.Parse(rest); err != nil {
 		return err
 	}
-	logRecover(d)
-	return a2a.ListenAndServe(d, *addr)
+	return a2a.ListenAndServe(d, *addr, func() { watchRecover(d) })
 }
 
 func withCommandTimeout(parent context.Context, d time.Duration) (context.Context, context.CancelFunc, error) {

@@ -100,8 +100,13 @@ func handle(sc *bufio.Scanner, out io.Writer, req request) {
 			return
 		}
 		fmt.Fprintln(out, `{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"tool_call","name":"edit_file"}}}`)
-		if !strings.Contains(string(req.Params), EmptyPrompt) {
+		params := string(req.Params)
+		crashOnce(params)
+		if !strings.Contains(params, EmptyPrompt) {
 			fmt.Fprintln(out, `{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"모의 ACP 응답"}}}}`)
+		}
+		if strings.Contains(params, "DOK3_DONE") && !strings.Contains(params, EmptyPrompt) && !partialOnce(params) {
+			fmt.Fprintln(out, `{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"\nDOK3_DONE"}}}}`)
 		}
 		fmt.Fprintf(out, `{"jsonrpc":"2.0","id":%d,"result":{"stopReason":"end_turn"}}`+"\n", *req.ID)
 	}
@@ -155,5 +160,32 @@ func writeLoadedSession(out io.Writer, req request) {
 // RejectLoad 로 시작하는 세션 ID 는 session/load 가 거절한다(재연결 실패 시험용)
 const RejectLoad = "gone-"
 
-// EmptyPrompt 가 프롬프트에 들어 있으면 모의 에이전트는 메시지 없이 end_turn 으로 턴을 마친다
+// EmptyPrompt 가 프롬프트에 들어 있으면 모의 에이전트는 메시지·완료 표시 없이 end_turn 으로 턴을 마친다
 const EmptyPrompt = "__ACPTEST_EMPTY__"
+
+// PartialOnce 가 프롬프트에 있으면 이 프로세스의 첫 턴은 완료 표시 없이 끝난다(끝까지 실행 시험용)
+const PartialOnce = "__ACPTEST_PARTIAL_ONCE__"
+
+// CrashOnce 가 프롬프트에 있고 작업 폴더에 .acptest-crashed 가 없으면, 파일을 만들고 프로세스를 죽인다
+const CrashOnce = "__ACPTEST_CRASH_ONCE__"
+
+var partialSeen bool
+
+func partialOnce(params string) bool {
+	if !strings.Contains(params, PartialOnce) || partialSeen {
+		return false
+	}
+	partialSeen = true
+	return true
+}
+
+func crashOnce(params string) {
+	if !strings.Contains(params, CrashOnce) {
+		return
+	}
+	if _, err := os.Stat(".acptest-crashed"); err == nil {
+		return
+	}
+	_ = os.WriteFile(".acptest-crashed", []byte("1"), 0o600)
+	os.Exit(3)
+}
