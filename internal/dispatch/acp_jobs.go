@@ -235,7 +235,7 @@ func (d *Dispatcher) beginJobAttempt(taskID string, countTurn bool) (board.TaskJ
 		if countTurn {
 			t.Job.Attempts++
 		}
-		t.Job.Phase, t.Job.NotBefore = board.JobRunning, 0
+		t.Job.Phase, t.Job.NotBefore, t.Job.FreshResume = board.JobRunning, 0, false
 		t.State = "working"
 		return nil
 	})

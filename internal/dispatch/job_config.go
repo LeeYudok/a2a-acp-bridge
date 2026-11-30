@@ -62,6 +62,9 @@ func (d *Dispatcher) fallbackFor(agentID string, args map[string]any, cfg jobsCo
 			return nil, true, nil // 명시적으로 끈다
 		}
 		list, err = stringList(v)
+		if len(list) == 1 && (list[0] == "none" || list[0] == "off") {
+			return nil, true, nil // 배열 스키마로 ["none"] 을 준 경우도 끈다
+		}
 		return list, true, err
 	}
 	for _, id := range cfg.DefaultFallback {
