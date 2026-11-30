@@ -122,7 +122,7 @@ func TestRecoverJobsMarksUnrecoverable(t *testing.T) {
 	d.Wait() // 재연결은 백그라운드에서 실패한다
 	for id, want := range map[string]string{gone: "재연결 실패", manual: "manual"} {
 		task := mustTask(t, d, id)
-		if task.State != "input-required" || task.Job.Phase != board.JobInterrupted || !strings.Contains(task.Job.LastError, want) {
+		if task.State != "input-required" || task.Job.Phase != board.JobInterrupted || !strings.Contains(task.Job.LastError, want) || task.Job.Attempts != 1 {
 			t.Fatalf("%s = %s/%s/%q", id, task.State, task.Job.Phase, task.Job.LastError)
 		}
 	}
@@ -211,5 +211,23 @@ func TestNonACPAgentRejectsJobOptions(t *testing.T) {
 	_, err := d.CallTool(context.Background(), "a2a_delegate_to_agent", map[string]any{"agent_id": "codex", "prompt": "x", "verify": "true"})
 	if err == nil || !strings.Contains(err.Error(), "ACP") {
 		t.Fatalf("비 ACP 에이전트가 verify 를 받아들임: %v", err)
+	}
+}
+
+// 검증부터 재개했다가 실패해도, 기록된 세션이 없으면 새 세션으로 턴을 돌리지 않는다
+func TestVerifyResumeWithoutSessionDoesNotOpenNewSession(t *testing.T) {
+	d := newTestDispatcher(t, newMockPool(t))
+	id := seedOrphan(t, d, board.ResumeSession, "", deadPID(t))
+	_, _ = d.Board.UpdateTaskJob(id, nil, func(task *board.Task) error {
+		task.Job.Phase, task.Job.Verify = board.JobVerifying, "exit 1"
+		return nil
+	})
+	if rep, err := d.RecoverJobs(); err != nil || len(rep.Resumed) != 1 {
+		t.Fatalf("RecoverJobs = %+v, %v", rep, err)
+	}
+	d.Wait()
+	task := mustTask(t, d, id)
+	if task.State != "input-required" || task.Job.Attempts != 1 || task.SessionRef != "" {
+		t.Fatalf("결과 = %s/%d/%q, 원하는 값 input-required/1/빈 세션", task.State, task.Job.Attempts, task.SessionRef)
 	}
 }
