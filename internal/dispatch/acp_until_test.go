@@ -67,9 +67,21 @@ func TestVerifyWaitsForDoneMarker(t *testing.T) {
 func TestVerifyDeadlineKeepsVerifyingPhase(t *testing.T) {
 	d := newTestDispatcher(t, newMockPool(t))
 	d.AsyncTimeout = 500 * time.Millisecond
-	task := delegateAgy(t, d, map[string]any{"prompt": "검증 오래", "verify": "sleep 5", "max_attempts": float64(1), "async": true})
-	if task.State != "working" || task.Job.Phase != board.JobVerifying || task.Job.Runner != "" {
-		t.Fatalf("검증 중 시간 상한 = %s/%s/%q, 원하는 값 working/verifying/빈 runner", task.State, task.Job.Phase, task.Job.Runner)
+	task := delegateAgy(t, d, map[string]any{"prompt": "검증 오래", "verify": "sleep 5", "max_attempts": float64(2), "async": true})
+	if task.State != "working" || task.Job.Phase != board.JobVerifying || task.Job.Runner != "" || task.Job.Attempts != 1 {
+		t.Fatalf("검증 중 시간 상한 = %s/%s/%q/%d, 원하는 값 working/verifying/빈 runner/1", task.State, task.Job.Phase, task.Job.Runner, task.Job.Attempts)
+	}
+	// 복구는 턴 없이 검증부터 다시 하고, 검증 횟수가 상한에 닿으면 무한히 돌지 않고 사람 확인으로 넘긴다
+	if rep, _ := d.RecoverJobs(); len(rep.Resumed) != 1 {
+		t.Fatalf("검증 재개 실패: %+v", rep)
+	}
+	d.Wait()
+	got := mustTask(t, d, task.TaskID)
+	if got.State != "input-required" || got.Job.VerifyRuns != 2 || got.Job.Attempts != 1 {
+		t.Fatalf("검증 상한 = %s/%d/%d, 원하는 값 input-required/2/1", got.State, got.Job.VerifyRuns, got.Job.Attempts)
+	}
+	if rep, _ := d.RecoverJobs(); len(rep.Resumed)+len(rep.Interrupted) != 0 {
+		t.Fatalf("끝난 작업을 다시 넘겨받음: %+v", rep)
 	}
 }
 

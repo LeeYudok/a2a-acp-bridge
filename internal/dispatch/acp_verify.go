@@ -12,6 +12,7 @@ import (
 func (d *Dispatcher) verifyJob(ctx context.Context, taskID, cwd, command string) (string, error) {
 	if _, err := d.Board.UpdateOwnedJob(taskID, runnerID, func(t *board.Task) error {
 		t.Job.Phase = board.JobVerifying
+		t.Job.VerifyRuns++
 		return nil
 	}); err != nil {
 		return "", err // 끝났거나 넘겨준 작업에서는 검증 명령을 돌리지 않는다
