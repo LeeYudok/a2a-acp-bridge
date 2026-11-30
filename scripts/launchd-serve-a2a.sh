@@ -21,13 +21,22 @@ LOG_DIR="$HOME/Library/Logs/dok3orchestrator"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 DOMAIN="gui/$(id -u)"
 
+# healthz 를 칠 주소. 호스트를 생략했거나 와일드카드면 루프백으로 친다.
+case "$ADDR" in
+:*) HEALTH_ADDR="127.0.0.1$ADDR" ;;
+0.0.0.0:*) HEALTH_ADDR="127.0.0.1:${ADDR#0.0.0.0:}" ;;
+*) HEALTH_ADDR="$ADDR" ;;
+esac
+
 xml_escape() {
 	printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'
 }
 
+# write_plist 는 임시 파일에 쓰고 plutil 검사를 통과해야 $PLIST 로 바꾼다
 write_plist() {
 	mkdir -p "$(dirname "$PLIST")" "$LOG_DIR" "$DATA_DIR"
-	cat >"$PLIST" <<EOF
+	tmp="$PLIST.tmp.$$"
+	cat >"$tmp" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -56,22 +65,42 @@ write_plist() {
 </dict>
 </plist>
 EOF
-	plutil -lint "$PLIST" >/dev/null
+	if ! plutil -lint "$tmp" >/dev/null; then
+		rm -f "$tmp"
+		echo "plist 검사 실패 — 기존 설정을 그대로 둔다" >&2
+		return 1
+	fi
+	mv -f "$tmp" "$PLIST"
 }
 
 ensure_token() {
+	mkdir -p "$DATA_DIR"
 	if [ ! -s "$TOKEN_FILE" ]; then
 		(umask 077 && openssl rand -hex 32 >"$TOKEN_FILE")
 	fi
 	chmod 600 "$TOKEN_FILE"
 }
 
+# unload 는 서비스를 내리고 launchd 에서 사라질 때까지(최대 10초) 기다린다
+unload() {
+	launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || return 0
+	i=0
+	while launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1 && [ $i -lt 20 ]; do
+		i=$((i + 1))
+		sleep 0.5
+	done
+}
+
+healthz_code() {
+	curl -s --max-time 3 -o /dev/null -w '%{http_code}' "http://$HEALTH_ADDR/healthz" || true
+}
+
 wait_healthz() {
 	i=0
 	while [ $i -lt 20 ]; do
-		code=$(curl -s -o /dev/null -w '%{http_code}' "http://$ADDR/healthz" || true)
+		code=$(healthz_code)
 		if [ "$code" = "200" ]; then
-			echo "healthz: 200 (http://$ADDR/healthz)"
+			echo "healthz: 200 (http://$HEALTH_ADDR/healthz)"
 			return 0
 		fi
 		i=$((i + 1))
@@ -86,20 +115,36 @@ case "${1:-}" in
 install)
 	[ -x "$BIN" ] || { echo "바이너리가 없다: $BIN" >&2; exit 1; }
 	ensure_token
+	backup=""
+	if [ -f "$PLIST" ]; then
+		backup="$PLIST.prev"
+		cp -p "$PLIST" "$backup"
+	fi
 	write_plist
-	launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
+	unload
 	launchctl bootstrap "$DOMAIN" "$PLIST"
 	echo "설치: $PLIST"
-	wait_healthz
+	if ! wait_healthz; then
+		# 깨진 에이전트가 KeepAlive 로 계속 재시작하지 않게 내리고, 이전 설정이 있으면 되돌린다
+		unload
+		if [ -n "$backup" ]; then
+			mv -f "$backup" "$PLIST"
+			launchctl bootstrap "$DOMAIN" "$PLIST" && echo "이전 설정으로 되돌림: $PLIST" >&2
+		else
+			rm -f "$PLIST"
+		fi
+		exit 1
+	fi
+	rm -f "$backup"
 	;;
 uninstall)
-	launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
+	unload
 	rm -f "$PLIST"
 	echo "제거: $PLIST (토큰 파일 $TOKEN_FILE 과 로그는 남긴다)"
 	;;
 status)
 	launchctl print "$DOMAIN/$LABEL" 2>/dev/null | grep -E '^\s*(state|pid|last exit code) =' || echo "등록되지 않음: $LABEL"
-	curl -s -o /dev/null -w "healthz: %{http_code}\n" "http://$ADDR/healthz" || true
+	echo "healthz: $(healthz_code)"
 	;;
 *)
 	echo "사용법: $0 install | uninstall | status" >&2
