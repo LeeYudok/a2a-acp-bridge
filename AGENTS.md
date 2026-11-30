@@ -14,6 +14,7 @@
 | `internal/dispatch` | 도구 스키마(`Tools`)와 도구 이름 → acp·codex·claude·board 라우팅, 발신자(`Caller`·`from_agent`), 지휘권 리스 도구 |
 | `internal/acp` | ACP 프로토콜, 상주 워커, 세션 풀, `session/list` |
 | `internal/acp/acptest` | 테스트용 모의 ACP 에이전트 |
+| `internal/turnwatch` | 에이전트 턴 진행 감시와 실행 중 JSONL 관찰 |
 | `internal/codex` | `codex exec` 러너 |
 | `internal/claude` | `claude -p --output-format json` 러너(Claude Code 위임) |
 | `internal/board` | 공유 보드(태스크·메시지·명명 세션)와 `coord.json` 지휘권 리스, 파일별 flock + 임시 파일 원자 저장 |
@@ -134,6 +135,7 @@ scripts/check-agents-yaml.sh   # AGENTS.yaml 검증(python3 + PyYAML)
 - 모든 위임(ACP·Codex·Claude·Pi·command)은 같은 작업 루프를 타고 보드 태스크에 `job`(전체 프롬프트·cwd·완료 조건·재개 정책·시도 횟수·단계·실행 프로세스)을 저장한다. 완료 조건 `verify` 가 실패하면 출력을 붙여 같은 세션에서 `max_attempts` 까지 다시 시도한다.
 - `fallback`(대체 에이전트 목록)이 있으면 시도를 다 쓰거나 세션에 다시 붙지 못할 때 같은 작업 ID 로 다음 에이전트에 넘기고 `job.handoffs` 에 남긴다(#68). command 실행기는 `until_done` 기본값이 false 다.
 - 기본값은 `jobs.json`(데이터 폴더, 재정의 `A2A_JOBS_FILE`): `default_fallback`·`max_attempts`·`judge`·`judge_agents`(#81·#83). 사용량 한도 오류는 시도를 쓰지 않고 30분 쉬게 한 뒤 넘기고, 넘길 곳이 없으면 `job.not_before` 까지 보류한다(#82). verify 없는 쓰기 작업은 다른 에이전트가 읽기 전용으로 완료를 판정하고 CONTINUE 면 같은 세션에서 잇는다(#83). 테스트는 `A2A_JOBS_FILE` 을 격리한다.
+- `jobs.json`의 `stall_timeout`(기본 `10m`)은 ACP·Codex·Pi의 진행 이벤트 간격과 Claude의 턴 전체 시간 상한이다. 턴이 이 시간에 걸리면 런타임 오류로 처리한다(#87).
 - 작업은 끝나기 전에 멈추지 않는다(#67): `until_done`(기본 true)은 에이전트가 마지막 줄에 `DOK3_DONE` 을 쓸 때까지 같은 세션에서 계속하게 하고, 런타임 오류는 시도가 남았으면 백오프 후 재시도하며, 실행 시간 상한은 취소가 아니라 보류(`suspended`, 상태 `working`)다. `resume` 기본값은 `session` 이다.
 - 상주 실행(#76): `scripts/launchd-serve-a2a.sh install` 이 launchd 사용자 에이전트(`com.doksam.dok3orchestrator.serve-a2a`, RunAtLoad·KeepAlive)로 `serve-a2a` 를 127.0.0.1:8765 에 띄운다. 토큰은 `~/.local/share/dok3orchestrator/serve-a2a.token`(600), 로그는 `~/Library/Logs/dok3orchestrator/serve-a2a.log`, 상태 확인은 토큰 없는 `GET /healthz`. 바이너리를 바꾸면 `launchctl kickstart -k gui/$(id -u)/com.doksam.dok3orchestrator.serve-a2a` 로 다시 띄운다.
 - `serve-a2a` 는 시작할 때와 그 뒤 `-recover-interval`(기본 30초)마다, MCP 서버는 `A2A_RECOVER_JOBS=1` 일 때 주인 잃은 작업을 넘겨받는다. `resume=session` 이고 세션에 다시 붙으면 같은 작업 ID 로 잇고, 아니면 `input-required`·`interrupted` 로 두고 사유를 `job.last_error` 에 남긴다. 수동 복구는 `dok3orchestrator recover` 다.

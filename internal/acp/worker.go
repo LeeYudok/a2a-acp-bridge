@@ -20,6 +20,7 @@ type worker struct {
 	metaMu         sync.RWMutex
 	cmd            *exec.Cmd
 	stdin          io.WriteCloser
+	stdout         io.ReadCloser
 	reader         *bufio.Scanner
 	sessionID      string
 	cwd            string
@@ -36,12 +37,21 @@ type worker struct {
 	exited         atomic.Bool
 }
 
-func spawnWorker(command []string, cwd, sessionID string) (*worker, error) {
-	w, err := startWorker(context.Background(), command, cwd)
+func spawnWorker(ctx context.Context, command []string, cwd, sessionID string) (*worker, error) {
+	w, err := launchWorker(context.Background(), command, cwd)
 	if err != nil {
 		return nil, err
 	}
-	sid, err := w.openSession(sessionID)
+	stop := w.killOnCancel(ctx)
+	err = w.initialize()
+	var sid string
+	if err == nil {
+		sid, err = w.openSession(sessionID)
+	}
+	stop()
+	if ctx.Err() != nil {
+		err = context.Cause(ctx)
+	}
 	if err != nil {
 		w.killProcess()
 		return nil, err
@@ -51,6 +61,18 @@ func spawnWorker(command []string, cwd, sessionID string) (*worker, error) {
 }
 
 func startWorker(ctx context.Context, command []string, cwd string) (*worker, error) {
+	w, err := launchWorker(ctx, command, cwd)
+	if err != nil {
+		return nil, err
+	}
+	if err := w.initialize(); err != nil {
+		w.killProcess()
+		return nil, err
+	}
+	return w, nil
+}
+
+func launchWorker(ctx context.Context, command []string, cwd string) (*worker, error) {
 	if len(command) == 0 {
 		return nil, fmt.Errorf("ACP 실행 명령이 비어 있음")
 	}
@@ -73,6 +95,7 @@ func startWorker(ctx context.Context, command []string, cwd string) (*worker, er
 	w := &worker{
 		cmd:    cmd,
 		stdin:  stdin,
+		stdout: stdout,
 		reader: reader,
 		cwd:    cwd,
 	}
@@ -80,11 +103,6 @@ func startWorker(ctx context.Context, command []string, cwd string) (*worker, er
 		_ = cmd.Wait()
 		w.exited.Store(true)
 	}()
-
-	if err := w.initialize(); err != nil {
-		w.killProcess()
-		return nil, err
-	}
 	return w, nil
 }
 
@@ -237,6 +255,9 @@ func (w *worker) gracefulClose() {
 
 func (w *worker) killProcess() {
 	w.exited.Store(true)
+	if w.stdout != nil {
+		_ = w.stdout.Close()
+	}
 	if w.stdin != nil {
 		_ = w.stdin.Close()
 	}
