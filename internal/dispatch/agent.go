@@ -117,7 +117,10 @@ func (d *Dispatcher) executeExtraACPTurn(ctx context.Context, agentID string, po
 		return AgyDelegateResult{}, err
 	}
 	defer release()
-	res, err := pool.PromptWithOptions(ctx, t.cwd, t.prompt, t.sid, t.mode, t.model)
+	res, err := pool.PromptNotify(ctx, t.cwd, t.prompt, t.sid, t.mode, t.model, func(sid string) {
+		// 턴 시작 전에 세션 ID 를 기록해, 실행 중에도 작업 ID 로 ACP 세션을 찾을 수 있게 한다(#58).
+		_, _ = d.Board.UpsertTask(t.from, agentID, t.prompt, "", t.taskID, sid)
+	})
 	if err != nil {
 		_, _ = d.Board.UpsertTask(t.from, agentID, t.prompt, "failed", t.taskID, t.sid)
 		return AgyDelegateResult{}, err
@@ -126,7 +129,11 @@ func (d *Dispatcher) executeExtraACPTurn(ctx context.Context, agentID string, po
 		_, _ = d.Board.UpsertSession(t.sessionName, agentID, res.SessionID, t.cwd, t.mode, t.model)
 	}
 	warning := ""
-	if _, err := d.Board.CompleteDelegation(agentID, t.from, res.Response, t.taskID, res.SessionID); err != nil {
+	finish := d.Board.CompleteDelegation
+	if res.StopReason == "cancelled" {
+		finish = d.Board.CancelDelegation // 취소된 턴은 성공 완료와 구분한다(#59)
+	}
+	if _, err := finish(agentID, t.from, res.Response, t.taskID, res.SessionID); err != nil {
 		warning = err.Error()
 	}
 	return AgyDelegateResult{
