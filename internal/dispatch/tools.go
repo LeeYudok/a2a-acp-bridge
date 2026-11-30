@@ -39,7 +39,8 @@ func strProp(desc string) map[string]any {
 func withJobProps(props map[string]any) map[string]any {
 	props["verify"] = strProp("ACP 전용. 완료 조건 검증 셸 명령. 작업 폴더에서 실행해 실패하면 출력을 붙여 같은 세션에서 다시 시도한다")
 	props["resume"] = enumProp([]string{"manual", "session"})
-	props["max_attempts"] = map[string]any{"type": "integer", "description": "ACP 전용. 턴 시도 상한(1~10, 기본 3). 검증 재시도와 재시작 후 재개를 합산한다"}
+	props["max_attempts"] = map[string]any{"type": "integer", "description": "ACP 전용. 턴 시도 상한(1~10, 기본 3). 완료 표시 대기·검증 재시도·오류 재시도·재시작 후 재개를 합산한다"}
+	props["until_done"] = map[string]any{"type": "boolean", "description": "ACP 전용. 기본 true. 에이전트가 완료 표시(DOK3_DONE)를 남길 때까지 같은 세션에서 계속하게 한다"}
 	props["hold_lease"] = map[string]any{"type": "boolean", "description": "ACP 전용. 위임자가 지휘자면 작업이 도는 동안 리스를 만료 전에 갱신한다"}
 	return props
 }
