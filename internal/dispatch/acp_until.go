@@ -135,7 +135,8 @@ func (d *Dispatcher) suspendJob(r *jobRun, job board.TaskJob, res jobTurn, reaso
 	}
 	resumable := job.Resume == board.ResumeSession &&
 		((phase == board.JobVerifying && job.VerifyRuns < job.MaxAttempts) ||
-			(phase != board.JobVerifying && job.Attempts < job.MaxAttempts && r.t.sid != ""))
+			(phase != board.JobVerifying && job.Attempts < job.MaxAttempts && r.t.sid != "") ||
+			len(job.Fallback) > 0) // 스스로 잇지 못해도 복구가 대체 에이전트로 넘긴다
 	if !resumable {
 		d.interruptJob(r.t.taskID, reason+". 자동으로 이어 갈 수 없음(재개 정책·시도 횟수·세션 확인)")
 		out.StopReason = "interrupted"

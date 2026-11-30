@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/LeeYudok/dok3orchestrator/internal/acp/acptest"
 	"github.com/LeeYudok/dok3orchestrator/internal/board"
@@ -71,6 +72,7 @@ func TestCodexJobContinuesUntilDoneMarker(t *testing.T) {
 	script := filepath.Join(dir, "fake-codex")
 	content := `#!/bin/sh
 n=$(cat "$0.count" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$0.count"
+echo "$n $*" | head -1 >> "$0.args"
 printf '%s\n' '{"type":"thread.started","thread_id":"th-loop"}'
 if [ "$n" -ge 2 ]; then
   printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"다 했음\nDOK3_DONE"}}'
@@ -91,5 +93,86 @@ fi
 	task := mustTask(t, d, res.TaskID)
 	if res.Response != "다 했음" || res.ThreadID != "th-loop" || task.Job.Attempts != 2 || task.State != "completed" {
 		t.Fatalf("Codex 루프 = %q/%s/%d/%s", res.Response, res.ThreadID, task.Job.Attempts, task.State)
+	}
+	// 후속 턴도 시작할 때 정한 샌드박스(workspace-write)를 써야 한다
+	args, _ := os.ReadFile(script + ".args")
+	if strings.Count(string(args), "workspace-write") != 2 || strings.Contains(string(args), "read-only") {
+		t.Fatalf("Codex 샌드박스가 바뀜:\n%s", args)
+	}
+}
+
+func TestCodexFallsBackToAgyWithoutLeakingSandboxAsMode(t *testing.T) {
+	dir := t.TempDir()
+	script := filepath.Join(dir, "fake-codex")
+	body := "#!/bin/sh\nprintf '%s\\n' '{\"type\":\"thread.started\",\"thread_id\":\"th-x\"}'\nprintf '%s\\n' '{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"절반만\"}}'\n"
+	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("A2A_CODEX_COMMAND", script)
+	t.Setenv("A2A_CODEX_AGENT_ID", "")
+	writeCards(t, `[{"id":"agy","availability":"limited"}]`) // executor 없는 덮어쓰기 카드도 패닉 없이 처리한다
+	d := newTestDispatcher(t, newMockPool(t))
+	res, err := d.callDelegateCodex(context.Background(), map[string]any{"prompt": "끝내", "max_attempts": float64(1), "fallback": []any{"agy"}})
+	if err != nil {
+		t.Fatalf("Codex 위임 실패: %v", err)
+	}
+	task := mustTask(t, d, res.TaskID)
+	if task.State != "completed" || task.Job.Agent != "agy" || task.Job.Mode != "" || res.Agent != "agy" {
+		t.Fatalf("Codex→agy 넘김 = %s/%s/mode %q/%s", task.State, task.Job.Agent, task.Job.Mode, res.Agent)
+	}
+}
+
+func TestManualResumeStillFallsBackDuringRun(t *testing.T) {
+	writeCards(t, finisherCard)
+	d := newTestDispatcher(t, newMockPool(t))
+	task := delegateAgy(t, d, map[string]any{
+		"prompt": "끝내기 " + acptest.EmptyPrompt, "max_attempts": float64(1), "fallback": []any{"finisher"}, "resume": "manual",
+	})
+	if task.State != "completed" || task.Job.Agent != "finisher" {
+		t.Fatalf("manual 넘김 = %s/%s", task.State, task.Job.Agent)
+	}
+}
+
+func TestDeadlineWithoutSessionHandsOffOnRecovery(t *testing.T) {
+	writeCards(t, finisherCard)
+	writeFakeClaude(t, "sleep 5\n")
+	d := newTestDispatcher(t, nil)
+	d.AsyncTimeout = 300 * time.Millisecond
+	raw, err := d.CallTool(context.Background(), "a2a_delegate_to_claude", map[string]any{"prompt": "느림", "async": true, "fallback": []any{"finisher"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Wait()
+	id := raw.(ClaudeDelegateResult).TaskID
+	if task := mustTask(t, d, id); task.State != "working" || task.Job.Phase != board.JobSuspended {
+		t.Fatalf("보류 = %s/%s, 원하는 값 working/suspended", task.State, task.Job.Phase)
+	}
+	d.AsyncTimeout = 0
+	if rep, _ := d.RecoverJobs(); len(rep.Resumed) != 1 {
+		t.Fatalf("복구가 넘기지 않음: %+v", rep)
+	}
+	d.Wait()
+	if task := mustTask(t, d, id); task.State != "completed" || task.Job.Agent != "finisher" {
+		t.Fatalf("넘김 = %s/%s", task.State, task.Job.Agent)
+	}
+}
+
+func TestPiDeterministicSessionIsRecordedBeforeFirstTurn(t *testing.T) {
+	dir := t.TempDir()
+	script := filepath.Join(dir, "fake-pi")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nsleep 5\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeCards(t, `[{"id":"pi","executor":{"type":"pi","command":["`+script+`"]}}]`)
+	d := newTestDispatcher(t, nil)
+	d.AsyncTimeout = 300 * time.Millisecond
+	raw, err := d.CallTool(context.Background(), "a2a_delegate_to_agent", map[string]any{"agent_id": "pi", "prompt": "느림", "async": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Wait()
+	task := mustTask(t, d, raw.(PiDelegateResult).TaskID)
+	if !strings.HasPrefix(task.SessionRef, "a2a-pi-") || task.Job.Phase != board.JobSuspended {
+		t.Fatalf("Pi 세션 = %q/%s", task.SessionRef, task.Job.Phase)
 	}
 }

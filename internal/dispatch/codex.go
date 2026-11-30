@@ -49,8 +49,9 @@ func (d *Dispatcher) callDelegateCodex(ctx context.Context, args map[string]any)
 	if err := d.checkCodexSandbox(ctx, sandbox); err != nil {
 		return CodexDelegateResult{}, err
 	}
-	// 명명 세션에는 실제로 쓴 샌드박스를 남긴다(다음 위임이 같은 샌드박스로 잇는다)
-	t := agyTurn{from: d.caller(args), cwd: cwd, sid: tid, prompt: strArg(args, "prompt", ""), sessionName: sessionName, mode: codex.EffectiveSandbox(sandbox, tid)}
+	// 시작할 때 정한 샌드박스를 끝까지 쓴다. 생략하면 EffectiveSandbox 가 후속 턴에서 read-only 로 바꾸기 때문이다.
+	sandbox = codex.EffectiveSandbox(sandbox, tid)
+	t := agyTurn{from: d.caller(args), cwd: cwd, sid: tid, prompt: strArg(args, "prompt", ""), sessionName: sessionName, mode: sandbox}
 	res, err := d.startJob(ctx, args, target, codexBackend{target: target, sandbox: sandbox, command: command}, t, jobExtra{sandbox: sandbox})
 	return codexResult(res), err
 }

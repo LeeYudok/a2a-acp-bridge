@@ -52,7 +52,15 @@ func (d *Dispatcher) startJob(ctx context.Context, args map[string]any, agentID 
 		}
 	}
 	spec.Prompt, spec.Cwd, spec.Mode, spec.Model, spec.SessionName = t.prompt, t.cwd, t.mode, t.model, t.sessionName
-	if _, err := d.Board.UpdateTaskJob(t.taskID, &spec, nil); err != nil {
+	if _, isACP := backend.(acpBackend); !isACP {
+		spec.Mode = "" // job.mode 는 ACP 모드만 담는다. 샌드박스·권한은 각자 칸에 있다
+	}
+	if _, err := d.Board.UpdateTaskJob(t.taskID, &spec, func(task *board.Task) error {
+		if t.sid != "" {
+			task.SessionRef = t.sid // 결정적 Pi 세션처럼 시작 전에 정한 세션도 복구가 볼 수 있게 남긴다
+		}
+		return nil
+	}); err != nil {
 		_, _ = d.Board.UpsertTask(t.from, agentID, t.prompt, "failed", t.taskID, t.sid)
 		return AgyDelegateResult{}, err
 	}
@@ -110,7 +118,7 @@ func (d *Dispatcher) checkJobOptions(ctx context.Context, agentID, from string, 
 		if _, _, err := d.backendFor(id, spec); err != nil {
 			return fmt.Errorf("fallback: %w", err)
 		}
-		if card, ok := agents.Find(id); ok && card.Executor.Type == "codex" {
+		if card, ok := agents.Find(id); ok && card.Executor != nil && card.Executor.Type == "codex" {
 			if err := d.checkCodexSandbox(ctx, spec.Sandbox); err != nil {
 				return fmt.Errorf("fallback %s: %w", id, err)
 			}

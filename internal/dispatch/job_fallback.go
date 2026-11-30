@@ -8,16 +8,17 @@ import (
 	"github.com/LeeYudok/dok3orchestrator/internal/board"
 )
 
-// fallbackReplyLimit 는 넘길 때 전하는 이전 에이전트 마지막 응답의 최대 길이(바이트)다
-const fallbackReplyLimit = 3000
+// fallbackReplyLimit 는 넘길 때 전하는 이전 에이전트 마지막 응답의 최대 길이(글자)다
+const fallbackReplyLimit = 2000
 
 // failOver 는 지금 에이전트가 작업을 끝내지 못했을 때 남은 대체 에이전트 중 첫 실행 가능한 쪽으로 넘긴다(#68).
 // 같은 작업 ID·작업 폴더에서 시도 횟수를 새로 세고, 새 세션으로 시작한다. 넘겼으면 true.
 func (d *Dispatcher) failOver(r *jobRun, reason, lastReply string) bool {
 	job, err := d.jobSnapshot(r.t.taskID)
-	if err != nil || job.Resume != board.ResumeSession {
+	if err != nil {
 		return false
 	}
+	job.Mode, job.Model = "", "" // ACP 모드·모델은 이전 실행기 것이라 넘기지 않는다
 	for len(job.Fallback) > 0 {
 		next := job.Fallback[0]
 		job.Fallback = job.Fallback[1:]
@@ -31,7 +32,10 @@ func (d *Dispatcher) failOver(r *jobRun, reason, lastReply string) bool {
 			t.Assignee, t.SessionRef = next, ""
 			t.Job.Agent, t.Job.Fallback = next, job.Fallback
 			t.Job.Attempts, t.Job.VerifyRuns, t.Job.Phase = 0, 0, board.JobRunning
-			t.Job.Mode, t.Job.SessionName = mode, ""
+			t.Job.Mode, t.Job.Model, t.Job.SessionName = "", "", ""
+			if _, isACP := backend.(acpBackend); isACP {
+				t.Job.Mode = mode
+			}
 			t.Job.Handoffs = append(t.Job.Handoffs, prev+"→"+next+": "+reason)
 			t.Job.LastError = "넘김: " + prev + "→" + next + ": " + reason
 			t.State = "working"
@@ -43,15 +47,15 @@ func (d *Dispatcher) failOver(r *jobRun, reason, lastReply string) bool {
 		r.agentID, r.backend = next, backend
 		r.t.sid, r.t.sessionName, r.t.mode, r.t.model = "", "", mode, ""
 		r.prompt = fallbackPrompt(r.t.prompt, prev, reason, lastReply)
-		r.strict, r.verifyFirst = false, false
+		r.strict, r.verifyFirst, r.switched = false, false, true
 		return true
 	}
 	return false
 }
 
 func fallbackPrompt(original, prev, reason, lastReply string) string {
-	if len(lastReply) > fallbackReplyLimit {
-		lastReply = "…" + lastReply[len(lastReply)-fallbackReplyLimit:]
+	if runes := []rune(lastReply); len(runes) > fallbackReplyLimit {
+		lastReply = "…" + string(runes[len(runes)-fallbackReplyLimit:])
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "다른 에이전트(%s)가 이 작업을 끝내지 못해 넘겨받았다. 사유: %s\n", prev, reason)
@@ -78,4 +82,12 @@ func (d *Dispatcher) recoverByFallback(t board.Task, reason string) bool {
 	}
 	d.goAsync(func(ctx context.Context) { _, _ = d.runJob(ctx, r) })
 	return true
+}
+
+// modeIf 는 대체 에이전트가 끝냈을 때 원래 실행기의 모드를 결과에 남기지 않게 한다
+func modeIf(same bool, mode string) string {
+	if same {
+		return mode
+	}
+	return ""
 }

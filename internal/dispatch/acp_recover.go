@@ -67,7 +67,7 @@ func (d *Dispatcher) resumeJob(t board.Task) string {
 	case !verifyFirst && j.Attempts >= j.MaxAttempts:
 		return fmt.Sprintf("시도 횟수 %d/%d 를 모두 씀", j.Attempts, j.MaxAttempts)
 	}
-	backend, _, err := d.backendFor(j.Agent, *j)
+	backend, mode, err := d.backendFor(j.Agent, *j)
 	if err != nil {
 		return err.Error()
 	}
@@ -75,7 +75,7 @@ func (d *Dispatcher) resumeJob(t board.Task) string {
 		agentID: j.Agent, backend: backend, prompt: resumePrompt(j.Prompt), verifyFirst: verifyFirst, strict: true,
 		t: agyTurn{
 			from: t.Creator, cwd: j.Cwd, prompt: j.Prompt, sid: t.SessionRef,
-			sessionName: j.SessionName, mode: j.Mode, model: j.Model, taskID: t.TaskID,
+			sessionName: j.SessionName, mode: mode, model: j.Model, taskID: t.TaskID,
 		},
 	}
 	d.goAsync(func(ctx context.Context) { _, _ = d.runJob(ctx, r) })

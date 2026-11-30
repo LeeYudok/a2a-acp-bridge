@@ -36,7 +36,7 @@ func (d *Dispatcher) callDelegateClaude(ctx context.Context, args map[string]any
 	res, err := d.startJob(ctx, args, "claude", claudeBackend{mode: mode}, t, jobExtra{permissionMode: mode})
 	return ClaudeDelegateResult{
 		Agent: res.Agent, Protocol: res.Protocol, SessionID: res.SessionID, SessionName: res.SessionName, TaskID: res.TaskID,
-		PermissionMode: mode, BoardWarning: res.BoardWarning, Response: res.Response, StopReason: res.StopReason,
+		PermissionMode: modeIf(res.Agent == "claude", mode), BoardWarning: res.BoardWarning, Response: res.Response, StopReason: res.StopReason,
 		CostUSD: res.extra.CostUSD, Async: res.Async,
 	}, err
 }

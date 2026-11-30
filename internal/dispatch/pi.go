@@ -67,7 +67,7 @@ func (d *Dispatcher) callDelegatePi(ctx context.Context, card agents.Card, args 
 	}
 	return PiDelegateResult{
 		Agent: res.Agent, Protocol: res.Protocol, SessionID: res.SessionID, SessionName: res.SessionName, TaskID: res.TaskID,
-		Sandbox: sandbox, Model: resModel, Response: res.Response, StopReason: res.StopReason, CostUSD: res.extra.CostUSD,
+		Sandbox: modeIf(res.Agent == card.ID, sandbox), Model: resModel, Response: res.Response, StopReason: res.StopReason, CostUSD: res.extra.CostUSD,
 		Recovered: res.recovered, BoardWarning: res.BoardWarning, Async: res.Async,
 	}, err
 }
