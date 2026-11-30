@@ -10,10 +10,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/LeeYudok/dok3-orchestrator/internal/board"
-	"github.com/LeeYudok/dok3-orchestrator/internal/dispatch"
-	"github.com/LeeYudok/dok3-orchestrator/internal/jsonrpc"
-	"github.com/LeeYudok/dok3-orchestrator/internal/monitor"
+	"github.com/LeeYudok/dok3orchestrator/internal/board"
+	"github.com/LeeYudok/dok3orchestrator/internal/dispatch"
+	"github.com/LeeYudok/dok3orchestrator/internal/jsonrpc"
+	"github.com/LeeYudok/dok3orchestrator/internal/monitor"
 )
 
 const monitorCacheTTL = time.Second

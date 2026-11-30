@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/LeeYudok/dok3-orchestrator/internal/board"
+	"github.com/LeeYudok/dok3orchestrator/internal/board"
 )
 
 func TestDelegationHeartbeatRefreshesWorkingTask(t *testing.T) {

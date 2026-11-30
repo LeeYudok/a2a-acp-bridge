@@ -1,37 +1,37 @@
 [English](README.md) | **한국어** | [中文](README.zh.md) | [日本語](README.ja.md)
 
-# dok3-orchestrator
+# dok3orchestrator
 
-`dok3-orchestrator`는 여러 코딩 에이전트(`agy`, `codex`, `claude`, `hermes`, `pi` 및 `agents.json`에 등록한 동적 CLI)가 서로에게 작업을 맡기고 결과를 주고받게 하는 **중계 브리지(Go 단일 바이너리)** 다.
+`dok3orchestrator`는 여러 코딩 에이전트(`agy`, `codex`, `claude`, `hermes`, `pi` 및 `agents.json`에 등록한 동적 CLI)가 서로에게 작업을 맡기고 결과를 주고받게 하는 **중계 브리지(Go 단일 바이너리)** 다.
 
 - **내장 실행기**: `agy`(ACP 상주 세션 풀), `codex`(`codex exec --json`), `claude`(`claude -p --output-format json`)
 - **동적 실행기 (`agents.json`)**: `pi`(`pi -p --mode json --session-id` 멀티턴·세션 재개), `hermes`(`hermes acp --accept-hooks` ACP 상주 세션), 일반 `command` CLI
-- **인터페이스**: MCP 서버(`dok3-orchestrator mcp`), A2A HTTP 서버(`serve-a2a`), CLI(`ask-agent`, `ask-agy`, `ask-codex`, `ask-claude`, `coord`, `pool`, `cards`)
+- **인터페이스**: MCP 서버(`dok3orchestrator mcp`), A2A HTTP 서버(`serve-a2a`), CLI(`ask-agent`, `ask-agy`, `ask-codex`, `ask-claude`, `coord`, `pool`, `cards`)
 - **의존성**: Go 1.22+ 표준 라이브러리만 사용(Node.js/Python/외부 패키지 없음). 단일 바이너리만 복사하면 폐쇄망·SSH에서도 즉시 동작.
 
 ```sh
 # 1. 빌드 및 설치
-go build -o ~/.local/bin/dok3-orchestrator ./cmd/dok3-orchestrator
+go build -o ~/.local/bin/dok3orchestrator ./cmd/dok3orchestrator
 
 # 2. AGY, Codex, Claude Code에 MCP 서버 등록 (호출자 ID 고정 권장)
-agy mcp add --env A2A_AGENT_ID=agy dok3-orchestrator -- ~/.local/bin/dok3-orchestrator mcp
-codex mcp add --env A2A_AGENT_ID=codex dok3-orchestrator -- ~/.local/bin/dok3-orchestrator mcp
-claude mcp add dok3-orchestrator -e A2A_AGENT_ID=claude -- ~/.local/bin/dok3-orchestrator mcp
+agy mcp add --env A2A_AGENT_ID=agy dok3orchestrator -- ~/.local/bin/dok3orchestrator mcp
+codex mcp add --env A2A_AGENT_ID=codex dok3orchestrator -- ~/.local/bin/dok3orchestrator mcp
+claude mcp add dok3orchestrator -e A2A_AGENT_ID=claude -- ~/.local/bin/dok3orchestrator mcp
 
 # 3. 공통 위임(ask-agent)으로 Pi에 개발·멀티턴 위임
-dok3-orchestrator ask-agent --agent pi -s feat-x --sandbox workspace-write --from codex "인증 미들웨어 테스트 추가해줘"
-dok3-orchestrator ask-agent --agent pi -s feat-x --sandbox workspace-write --from codex "방금 추가한 테스트 실행해서 통과 확인해줘"
+dok3orchestrator ask-agent --agent pi -s feat-x --sandbox workspace-write --from codex "인증 미들웨어 테스트 추가해줘"
+dok3orchestrator ask-agent --agent pi -s feat-x --sandbox workspace-write --from codex "방금 추가한 테스트 실행해서 통과 확인해줘"
 
 # 4. 명명 세션(-s)으로 AGY·Claude Code 위임
-dok3-orchestrator ask-agy -s backend -mode auto "에러 처리 구조 점검해줘"
-dok3-orchestrator ask-claude -s review "최근 커밋의 에러 래핑 누락 여부 확인해줘"
+dok3orchestrator ask-agy -s backend -mode auto "에러 처리 구조 점검해줘"
+dok3orchestrator ask-claude -s review "최근 커밋의 에러 래핑 누락 여부 확인해줘"
 ```
 
 ---
 
 ## 0. 에이전트용 빠른 활용 가이드
 
-어떤 에이전트(Codex·Claude·AGY·Hermes 등)든 `dok3-orchestrator` MCP를 통해 다른 에이전트를 지휘하려면 아래 **4단계 루프**만 따르면 된다.
+어떤 에이전트(Codex·Claude·AGY·Hermes 등)든 `dok3orchestrator` MCP를 통해 다른 에이전트를 지휘하려면 아래 **4단계 루프**만 따르면 된다.
 
 ### 1단계: 가용 에이전트·지휘권 확인 (`a2a_discover_agents`)
 ```json
@@ -89,7 +89,7 @@ dok3-orchestrator ask-claude -s review "최근 커밋의 에러 래핑 누락 �
 | `claude` | `claude` | `--resume <session_id>` | `permission_mode: "plan"` | 같은 `session_name` 재호출로 재개 |
 | `command` | 일반 CLI | 단발 실행 | 명령 자체에 따름 | 재호출 |
 
-### `agents.json` 동적 에이전트 등록 예시 (`~/.local/share/dok3-orchestrator/agents.json`)
+### `agents.json` 동적 에이전트 등록 예시 (`~/.local/share/dok3orchestrator/agents.json`)
 ```json
 [
   {
@@ -119,7 +119,7 @@ dok3-orchestrator ask-claude -s review "최근 커밋의 에러 래핑 누락 �
 
 ## 1. 해결하는 문제와 핵심 기능
 
-AI 코딩 에이전트 셋(`agy`, `codex`, `claude`)을 함께 쓸 때 프로세스를 매번 새로 띄우면 초기화 지연이 생긴다. 세션 ID(UUID)도 사람이 직접 관리해야 한다. 누가 누구에게 무엇을 맡겼는지도 흩어진다. `dok3-orchestrator`는 `openclaw/acpx`의 세션 런타임 구조를 Go 단일 바이너리로 재설계해 아래 아홉 가지 기능을 제공한다.
+AI 코딩 에이전트 셋(`agy`, `codex`, `claude`)을 함께 쓸 때 프로세스를 매번 새로 띄우면 초기화 지연이 생긴다. 세션 ID(UUID)도 사람이 직접 관리해야 한다. 누가 누구에게 무엇을 맡겼는지도 흩어진다. `dok3orchestrator`는 `openclaw/acpx`의 세션 런타임 구조를 Go 단일 바이너리로 재설계해 아래 아홉 가지 기능을 제공한다.
 
 | 기능 | 언제 쓰나 | 동작 원리 |
 | :--- | :--- | :--- |
@@ -147,7 +147,7 @@ AI 코딩 에이전트 셋(`agy`, `codex`, `claude`)을 함께 쓸 때 프로세
          │                  │                  │                  │
          ▼                  ▼                  ▼                  ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
-│ dok3-orchestrator (Go 단일 바이너리) · internal/ 패키지                    │
+│ dok3orchestrator (Go 단일 바이너리) · internal/ 패키지                    │
 │ cli ─▶ mcp · a2a ─▶ dispatch (도구 이름 → 실행기 라우팅)                │
 │                                                                         │
 │ ┌───────────────┐ ┌───────────────┐ ┌───────────────┐ ┌───────────────┐ │
@@ -173,7 +173,7 @@ AI 코딩 에이전트 셋(`agy`, `codex`, `claude`)을 함께 쓸 때 프로세
 1. **초기화 (`id: 1`, `initialize`)**
    브리지가 프로토콜 버전과 클라이언트 정보를 보낸다. 응답의 `agentCapabilities.sessionCapabilities`에서 `resume`과 `close` 지원 여부를 읽는다.
    ```json
-   {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"dok3-orchestrator","version":"2.0.0"}}}
+   {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"dok3orchestrator","version":"2.0.0"}}}
    ```
 2. **세션 열기 (`id: 2`, `session/new` | `session/resume` | `session/load`)**
    새 세션이면 `session/new`를 호출해 `sessionId`를 발급받는다. 기존 세션 ID가 있으면 `session/resume`을 먼저 시도한다. 실패하면 `session/load`를 호출하고 로드 중 쏟아지는 과거 `session/update` 알림은 모두 버린다.
@@ -234,7 +234,7 @@ AI 코딩 에이전트 셋(`agy`, `codex`, `claude`)을 함께 쓸 때 프로세
 `cmd/` 에는 진입점만 두고, 기능은 `internal/` 패키지로 나눈다. 패키지 하나가 책임 하나를 맡고, 파일은 300줄 이하로 유지한다.
 
 ```
-cmd/dok3-orchestrator/   main — cli.Run 호출만
+cmd/dok3orchestrator/   main — cli.Run 호출만
 internal/
   cli/                서브커맨드·플래그(-timeout, -cwd, -from) 해석
   dispatch/           도구 스키마(Tools)와 도구 이름 → acp·codex·claude·board 라우팅, 발신자 결정, 비동기 큐
@@ -262,15 +262,15 @@ internal/
 ```sh
 go vet ./...
 go test -race -v ./...
-go build -o ~/.local/bin/dok3-orchestrator ./cmd/dok3-orchestrator
+go build -o ~/.local/bin/dok3orchestrator ./cmd/dok3orchestrator
 ```
 
 ### 4.2 로컬 MCP 등록
 
 ```sh
-agy mcp add dok3-orchestrator -- ~/.local/bin/dok3-orchestrator mcp
-codex mcp add dok3-orchestrator -- ~/.local/bin/dok3-orchestrator mcp
-claude mcp add dok3-orchestrator -- ~/.local/bin/dok3-orchestrator mcp
+agy mcp add dok3orchestrator -- ~/.local/bin/dok3orchestrator mcp
+codex mcp add dok3orchestrator -- ~/.local/bin/dok3orchestrator mcp
+claude mcp add dok3orchestrator -- ~/.local/bin/dok3orchestrator mcp
 ```
 
 `claude mcp add`의 기본 범위는 현재 프로젝트(`local`)다. 모든 프로젝트에서 쓰려면 `-s user`를 붙인다.
@@ -278,9 +278,9 @@ claude mcp add dok3-orchestrator -- ~/.local/bin/dok3-orchestrator mcp
 MCP로 붙은 에이전트의 이름을 인식하지 못하면 발신자가 `user`로 기록된다. 발신자를 확실히 고정하려면 등록할 때 `A2A_AGENT_ID`를 환경변수로 넘긴다.
 
 ```sh
-agy mcp add --env A2A_AGENT_ID=agy dok3-orchestrator -- ~/.local/bin/dok3-orchestrator mcp
-codex mcp add --env A2A_AGENT_ID=codex dok3-orchestrator -- ~/.local/bin/dok3-orchestrator mcp
-claude mcp add dok3-orchestrator -e A2A_AGENT_ID=claude -- ~/.local/bin/dok3-orchestrator mcp
+agy mcp add --env A2A_AGENT_ID=agy dok3orchestrator -- ~/.local/bin/dok3orchestrator mcp
+codex mcp add --env A2A_AGENT_ID=codex dok3orchestrator -- ~/.local/bin/dok3orchestrator mcp
+claude mcp add dok3orchestrator -e A2A_AGENT_ID=claude -- ~/.local/bin/dok3orchestrator mcp
 ```
 
 호출자와 대상 Codex가 서로 다른 홈을 쓰면 대상 홈도 함께 넘긴다. 예를 들어 DeepSeek Codex에서 정식 Codex를 호출할 때는 다음과 같이 등록한다.
@@ -289,19 +289,19 @@ claude mcp add dok3-orchestrator -e A2A_AGENT_ID=claude -- ~/.local/bin/dok3-orc
 codex mcp add \
   --env A2A_AGENT_ID=codex \
   --env A2A_CODEX_HOME=/Users/me/.codex \
-  dok3-orchestrator -- ~/.local/bin/dok3-orchestrator mcp
+  dok3orchestrator -- ~/.local/bin/dok3orchestrator mcp
 ```
 
 ### 4.3 SSH 원격 호스트 MCP 등록
 
-원격 서버에 `dok3-orchestrator`와 `agy`·`codex`·`claude`를 두면 로컬에서 SSH 표준 입출력으로 원격 에이전트 풀을 부를 수 있다.
+원격 서버에 `dok3orchestrator`와 `agy`·`codex`·`claude`를 두면 로컬에서 SSH 표준 입출력으로 원격 에이전트 풀을 부를 수 있다.
 
 ```sh
 cat << 'EOF' > ~/.local/bin/remote-a2a-mcp
 #!/usr/bin/env bash
 set -euo pipefail
 exec ssh -q -o LogLevel=ERROR <원격호스트별칭> \
-  'cd /path/to/remote/workspace && exec ~/.local/bin/dok3-orchestrator mcp'
+  'cd /path/to/remote/workspace && exec ~/.local/bin/dok3orchestrator mcp'
 EOF
 chmod +x ~/.local/bin/remote-a2a-mcp
 
@@ -316,7 +316,7 @@ MCP stdio 스트림이 깨지지 않도록 `ssh -q -o LogLevel=ERROR` 옵션을 
 
 ## 5. MCP 도구 상세 명세
 
-MCP 서버(`dok3-orchestrator mcp`)는 아래 11개 도구를 노출한다.
+MCP 서버(`dok3orchestrator mcp`)는 아래 11개 도구를 노출한다.
 
 | 도구 이름 | 언제 쓰나 | 필수 인자 | 선택 인자 |
 | :--- | :--- | :--- | :--- |
@@ -332,7 +332,7 @@ MCP 서버(`dok3-orchestrator mcp`)는 아래 11개 도구를 노출한다.
 | `a2a_receive_messages` | 특정 에이전트(내장·동적 에이전트 또는 `user`) 앞으로 온 메시지를 읽을 때. `mark_read: false` 면 읽음 처리하지 않는다 | `agent_id` | `unread_only`, `mark_read` |
 | `a2a_task_status` | 특정 `task_id`의 진행 상태와 대화 내역을 조회하거나 상태를 바꿀 때 (`state`: `submitted`/`working`/`input-required`/`completed`/`failed`) | 없음 | `task_id`, `state` |
 
-`from_agent`는 등록된 에이전트 ID(내장 `agy`·`codex`·`claude`와 `agents.json` 의 동적 에이전트) 또는 `user` 다. 생략하면 2.4절의 순서로 정한다. `a2a_send_message`의 `to_agent`는 등록된 에이전트 ID 중 하나다. 동적 에이전트는 `A2A_AGENTS_FILE`(기본 `~/.local/share/dok3-orchestrator/agents.json`)에 소문자 slug(`^[a-z0-9][a-z0-9-]{0,23}$`)로 추가한다. 파일이 깨져 있으면 경고 없이 동적 에이전트가 빠지니 `cards` 로 확인한다(#20). `a2a_task_status`는 `task_id`를 생략하면 최근 태스크 20건을 돌려준다.
+`from_agent`는 등록된 에이전트 ID(내장 `agy`·`codex`·`claude`와 `agents.json` 의 동적 에이전트) 또는 `user` 다. 생략하면 2.4절의 순서로 정한다. `a2a_send_message`의 `to_agent`는 등록된 에이전트 ID 중 하나다. 동적 에이전트는 `A2A_AGENTS_FILE`(기본 `~/.local/share/dok3orchestrator/agents.json`)에 소문자 slug(`^[a-z0-9][a-z0-9-]{0,23}$`)로 추가한다. 파일이 깨져 있으면 경고 없이 동적 에이전트가 빠지니 `cards` 로 확인한다(#20). `a2a_task_status`는 `task_id`를 생략하면 최근 태스크 20건을 돌려준다.
 
 ### 5.1 `acp_delegate_to_agy` 호출 및 응답 예
 
@@ -417,7 +417,7 @@ AGY의 상주 ACP 세션에만 적용한다. Codex와 Claude Code는 호출마�
 
 ### 5.5 계열별 위임 풀
 
-기본 설정 파일은 `~/.local/share/dok3-orchestrator/pool.json`이다. `A2A_POOL_FILE`로 경로를 바꿀 수 있다. 파일이 없으면 상한은 무제한이고 하한은 0이다.
+기본 설정 파일은 `~/.local/share/dok3orchestrator/pool.json`이다. `A2A_POOL_FILE`로 경로를 바꿀 수 있다. 파일이 없으면 상한은 무제한이고 하한은 0이다.
 
 ```json
 {
@@ -441,9 +441,9 @@ AGY의 상주 ACP 세션에만 적용한다. Codex와 Claude Code는 호출마�
 `set`에는 `family`·`min`·`max`를 함께 전달하거나 `max_total`만 전달한다. `0 ≤ min ≤ max`, `max ≥ 1`, `max_total ≥ 1`이어야 한다.
 
 ```sh
-dok3-orchestrator pool status
-dok3-orchestrator pool set codex-glm --min 1 --max 3
-dok3-orchestrator pool set --max-total 15
+dok3orchestrator pool status
+dok3orchestrator pool set codex-glm --min 1 --max 3
+dok3orchestrator pool set --max-total 15
 ```
 
 로컬 CLI 변경은 기본적으로 `user` 권한을 쓴다. `A2A_AGENT_ID`를 지정한 CLI와 MCP 서버는 해당 ID가 `user`이거나 활성 지휘권 리스의 보유자일 때 변경할 수 있다. MCP의 클라이언트 이름과 요청의 발신자 필드는 변경 권한에 영향을 주지 않는다. HTTP 변경은 `A2A_POOL_WRITE_TOKEN`과 일치하는 `Authorization: Bearer …` 헤더가 있을 때 `user` 권한으로 처리한다.
@@ -455,8 +455,8 @@ dok3-orchestrator pool set --max-total 15
 AGY를 시작한 디렉터리에서 `agy-sessions`를 실행한다. ACP의 `session/list` 응답에서 `sessionId`, 작업 디렉터리, 제목, 갱신 시각을 확인할 수 있다. 응답에 `nextCursor`가 있으면 `agy-sessions -cursor <nextCursor>`로 다음 목록을 조회한다.
 
 ```sh
-dok3-orchestrator agy-sessions -cwd /path/to/repo -timeout 3m
-dok3-orchestrator ask-agy -session-id <sessionId> -timeout 5m "진행 중인 작업과 검증 결과를 알려줘"
+dok3orchestrator agy-sessions -cwd /path/to/repo -timeout 3m
+dok3orchestrator ask-agy -session-id <sessionId> -timeout 5m "진행 중인 작업과 검증 결과를 알려줘"
 ```
 
 ### 명령 예
@@ -465,55 +465,55 @@ dok3-orchestrator ask-agy -session-id <sessionId> -timeout 5m "진행 중인 작
 
 ```sh
 # 1. 에이전트 카드, 활성 명명 세션, 최근 태스크 조회
-dok3-orchestrator cards
+dok3orchestrator cards
 
 # 2. AGY에게 작업 위임 (-s 세션명, -mode 선적용 모드, -cwd/-timeout 지정)
-dok3-orchestrator ask-agy -s backend -mode auto -cwd /path/to/repo -timeout 5m "신규 엔드포인트 입력 검증 테스트 추가해줘"
+dok3orchestrator ask-agy -s backend -mode auto -cwd /path/to/repo -timeout 5m "신규 엔드포인트 입력 검증 테스트 추가해줘"
 
 # 3. AGY 비동기 큐 실행 (-no-wait 지정 시 즉시 task_id 반환)
-dok3-orchestrator ask-agy -s backend -no-wait "전체 패키지 정적 분석 실행해줘"
+dok3orchestrator ask-agy -s backend -no-wait "전체 패키지 정적 분석 실행해줘"
 
 # 4. Codex에게 읽기 전용(read-only) 코드 리뷰 위임
-dok3-orchestrator ask-codex -s review -sandbox read-only -cwd /path/to/repo -timeout 5m "최근 커밋의 에러 래핑 누락 여부 확인해줘"
+dok3orchestrator ask-codex -s review -sandbox read-only -cwd /path/to/repo -timeout 5m "최근 커밋의 에러 래핑 누락 여부 확인해줘"
 
 # 4-1. 다른 CODEX_HOME의 Codex 스레드에 위임 (재개 기본 샌드박스: read-only)
 THREAD_ID=01234567-89ab-cdef-0123-456789abcdef
-A2A_CODEX_HOME=/Users/me/.codex A2A_AGENT_ID=codex dok3-orchestrator ask-codex -thread-id "$THREAD_ID" -cwd /path/to/repo -timeout 5m "현재 작업 상태를 알려줘"
+A2A_CODEX_HOME=/Users/me/.codex A2A_AGENT_ID=codex dok3orchestrator ask-codex -thread-id "$THREAD_ID" -cwd /path/to/repo -timeout 5m "현재 작업 상태를 알려줘"
 
 # 5. Claude Code에게 읽기 전용 리뷰 위임 (기본 plan), 같은 -s 이름으로 이어가기
-dok3-orchestrator ask-claude -s review -cwd /path/to/repo -timeout 5m "internal/board 락 순서를 검토해줘"
-dok3-orchestrator ask-claude -s review "방금 지적한 부분을 어떻게 고치면 되는지 알려줘"
+dok3orchestrator ask-claude -s review -cwd /path/to/repo -timeout 5m "internal/board 락 순서를 검토해줘"
+dok3orchestrator ask-claude -s review "방금 지적한 부분을 어떻게 고치면 되는지 알려줘"
 
 # 6. Claude Code에게 파일 수정까지 허용
-dok3-orchestrator ask-claude -permission-mode acceptEdits -cwd /path/to/repo "README 오타를 고쳐줘"
+dok3orchestrator ask-claude -permission-mode acceptEdits -cwd /path/to/repo "README 오타를 고쳐줘"
 
 # 7. 세션 상태 조회 및 런타임 제어 (AGY 상주 세션 대상, sessions 는 status 로도 부른다)
-dok3-orchestrator sessions
-dok3-orchestrator set-mode -s backend -mode plan
-dok3-orchestrator set-model -s backend -model gemini-2.5-pro
-dok3-orchestrator cancel -s backend
-dok3-orchestrator close -s backend
+dok3orchestrator sessions
+dok3orchestrator set-mode -s backend -mode plan
+dok3orchestrator set-model -s backend -model gemini-2.5-pro
+dok3orchestrator cancel -s backend
+dok3orchestrator close -s backend
 
 # 8. 공유 보드 메시지 송신(delegate|review|reply|chat|sync) 및 수신함 확인
-dok3-orchestrator send -from agy -to codex -intent sync "머지 및 로컬 서버 기동 동기화"
-dok3-orchestrator inbox codex
-dok3-orchestrator inbox -all claude
+dok3orchestrator send -from agy -to codex -intent sync "머지 및 로컬 서버 기동 동기화"
+dok3orchestrator inbox codex
+dok3orchestrator inbox -all claude
 
 # 9. 발신자를 밝혀서 위임하면 응답(reply)이 그 발신자의 수신함으로 돌아온다
-A2A_AGENT_ID=codex dok3-orchestrator ask-claude "이 변경의 위험을 짚어줘"
-dok3-orchestrator inbox codex
-dok3-orchestrator ask-agy -from claude "테스트를 추가해줘"
-dok3-orchestrator inbox claude
+A2A_AGENT_ID=codex dok3orchestrator ask-claude "이 변경의 위험을 짚어줘"
+dok3orchestrator inbox codex
+dok3orchestrator ask-agy -from claude "테스트를 추가해줘"
+dok3orchestrator inbox claude
 # 발신자를 밝히지 않으면 user 수신함으로 돌아온다
-dok3-orchestrator inbox user
+dok3orchestrator inbox user
 
 # 10. 공유 보드 폴링 감시 (새 메시지·읽음·태스크 상태·지휘권 리스 변화를 JSON 이벤트로 출력)
-dok3-orchestrator watch
-dok3-orchestrator watch -agent codex -interval 2s -timeout 5m
-dok3-orchestrator watch -all
+dok3orchestrator watch
+dok3orchestrator watch -agent codex -interval 2s -timeout 5m
+dok3orchestrator watch -all
 
 # 11. A2A HTTP 서버 기동
-dok3-orchestrator serve-a2a -addr 127.0.0.1:8765
+dok3orchestrator serve-a2a -addr 127.0.0.1:8765
 ```
 
 ### 서브커맨드별 플래그
@@ -539,7 +539,7 @@ dok3-orchestrator serve-a2a -addr 127.0.0.1:8765
 
 ## 7. A2A HTTP 서버 API
 
-`dok3-orchestrator serve-a2a -addr 127.0.0.1:8765`로 기동하면 아래 HTTP 엔드포인트가 열린다. 느린 헤더 공격을 막기 위해 `ReadHeaderTimeout: 5s`와 요청 본문 `1 MiB` 상한이 기본 적용되어 있다. 위임 도구가 로컬 에이전트를 실행하므로 `A2A_SERVER_TOKEN`(또는 토큰 파일 경로 `A2A_SERVER_TOKEN_FILE`)을 두면 모든 엔드포인트가 `Authorization: Bearer <토큰>` 을 요구한다(없으면 401). `A2A_PRIVILEGED_WRITE_TOKEN`·`A2A_POOL_WRITE_TOKEN` 도 같은 헤더로 관문을 통과하고 그 권한을 함께 얻는다. 토큰 없이는 루프백 주소IP(`127.0.0.1`·`::1`)에서만 뜨고(`localhost` 같은 이름은 인정하지 않는다), 그 밖의 주소는 기동을 거부한다(#56).
+`dok3orchestrator serve-a2a -addr 127.0.0.1:8765`로 기동하면 아래 HTTP 엔드포인트가 열린다. 느린 헤더 공격을 막기 위해 `ReadHeaderTimeout: 5s`와 요청 본문 `1 MiB` 상한이 기본 적용되어 있다. 위임 도구가 로컬 에이전트를 실행하므로 `A2A_SERVER_TOKEN`(또는 토큰 파일 경로 `A2A_SERVER_TOKEN_FILE`)을 두면 모든 엔드포인트가 `Authorization: Bearer <토큰>` 을 요구한다(없으면 401). `A2A_PRIVILEGED_WRITE_TOKEN`·`A2A_POOL_WRITE_TOKEN` 도 같은 헤더로 관문을 통과하고 그 권한을 함께 얻는다. 토큰 없이는 루프백 주소IP(`127.0.0.1`·`::1`)에서만 뜨고(`localhost` 같은 이름은 인정하지 않는다), 그 밖의 주소는 기동을 거부한다(#56).
 
 | HTTP 메서드 및 경로 | 설명 |
 | :--- | :--- |
@@ -581,15 +581,15 @@ curl -s http://127.0.0.1:8765/a2a \
 
 | 환경변수 | 기본값 | 설명 |
 | :--- | :--- | :--- |
-| `A2A_POOL_FILE` | `~/.local/share/dok3-orchestrator/pool.json` | 계열별 하한·상한과 전체 상한 설정 |
+| `A2A_POOL_FILE` | `~/.local/share/dok3orchestrator/pool.json` | 계열별 하한·상한과 전체 상한 설정 |
 | `A2A_CODEX_AGENT_ID` | `codex` | 위임을 실행하는 Codex 라우트의 등록 카드 ID |
 | `A2A_POOL_WRITE_TOKEN` | 미설정 | HTTP 풀 변경의 Bearer 자격 증명 |
-| `A2A_BRIDGE_STORE` | `~/.local/share/dok3-orchestrator/a2a_board.json` | 태스크·메시지·명명 세션을 저장하는 JSON 파일 경로. 지휘권 리스는 같은 디렉터리의 `coord.json`에 저장한다 |
+| `A2A_BRIDGE_STORE` | `~/.local/share/dok3orchestrator/a2a_board.json` | 태스크·메시지·명명 세션을 저장하는 JSON 파일 경로. 지휘권 리스는 같은 디렉터리의 `coord.json`에 저장한다 |
 | `A2A_ACP_COMMAND` | `agy acp --dangerously-skip-permissions` | ACP 워커가 실행할 명령어와 인자 재정의 |
 | `A2A_CODEX_COMMAND` | `codex` | Codex 위임 시 실행할 바이너리 명령 재정의. 공백으로 나눈 첫 토큰이 실행 파일이고 나머지는 인자 앞에 붙는다 |
 | `A2A_CODEX_HOME` | (없음) | Codex 자식 프로세스에만 적용할 `CODEX_HOME`. DeepSeek Codex에서 정식 Codex처럼 다른 홈의 Codex를 호출할 때 지정한다 |
 | `A2A_CLAUDE_COMMAND` | `claude` | Claude Code 위임 시 실행할 바이너리 명령 재정의. 규칙은 `A2A_CODEX_COMMAND`와 같다 |
-| `A2A_AGENTS_FILE` | `~/.local/share/dok3-orchestrator/agents.json` | 내장 3종 외에 참여할 동적 에이전트 정의 파일. 같은 ID 면 내장 카드를 덮어쓴다 |
+| `A2A_AGENTS_FILE` | `~/.local/share/dok3orchestrator/agents.json` | 내장 3종 외에 참여할 동적 에이전트 정의 파일. 같은 ID 면 내장 카드를 덮어쓴다 |
 | `A2A_AGENT_ID` | (없음) | 이 프로세스를 부르는 에이전트 ID(내장·동적 에이전트 slug). 위임·`send` 에 `from_agent`·`-from` 이 없으면 이 값을 발신자로 기록하고, 이것도 없으면 `user` 로 기록한다. MCP 서버는 이 값이 비어 있을 때만 initialize 의 `clientInfo.name` 으로 발신자를 추정한다 |
 
 보드 저장소(`a2a_board.json`)와 지휘권 리스(`coord.json`)는 각각 내부 뮤텍스와 OS 파일 락으로 동시 쓰기를 직렬화한다. 락 파일은 `a2a_board.json.lock`과 `coord.json.lock`이다. `flock`은 Linux, macOS, BSD 계열에서 동작한다. 그 밖의 OS에서는 내부 뮤텍스만 쓴다.

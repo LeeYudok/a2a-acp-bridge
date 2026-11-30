@@ -1,37 +1,37 @@
 [English](README.md) | [한국어](README.ko.md) | **中文** | [日本語](README.ja.md)
 
-# dok3-orchestrator
+# dok3orchestrator
 
-`dok3-orchestrator` 是一个**单二进制 Go 编排器与 MCP/A2A/ACP 桥接器**，让多种 AI 编程智能体（`agy`、`codex`、`claude`、`hermes`、`pi` 以及在 `agents.json` 中注册的动态 CLI）能够互相委派任务并通过共享看板协作。
+`dok3orchestrator` 是一个**单二进制 Go 编排器与 MCP/A2A/ACP 桥接器**，让多种 AI 编程智能体（`agy`、`codex`、`claude`、`hermes`、`pi` 以及在 `agents.json` 中注册的动态 CLI）能够互相委派任务并通过共享看板协作。
 
 - **内置执行器**：`agy`（ACP 常驻会话池）、`codex`（`codex exec --json`）、`claude`（`claude -p --output-format json`）
 - **动态执行器（`agents.json`）**：`pi`（`pi -p --mode json --session-id` 多轮对话与会话恢复）、`hermes`（`hermes acp --accept-hooks` ACP 常驻会话）、通用 `command` CLI
-- **接口**：MCP stdio 服务器（`dok3-orchestrator mcp`）、A2A HTTP 服务器（`serve-a2a`）、CLI（`ask-agent`、`ask-agy`、`ask-codex`、`ask-claude`、`coord`、`pool`、`cards`）
+- **接口**：MCP stdio 服务器（`dok3orchestrator mcp`）、A2A HTTP 服务器（`serve-a2a`）、CLI（`ask-agent`、`ask-agy`、`ask-codex`、`ask-claude`、`coord`、`pool`、`cards`）
 - **零外部依赖**：仅使用 Go 1.22+ 标准库（无需 Node.js、Python 或第三方 Go 包）。只需复制单个二进制文件即可在离线 Linux 或 SSH 环境中直接运行。
 
 ```sh
 # 1. 构建并安装
-go build -o ~/.local/bin/dok3-orchestrator ./cmd/dok3-orchestrator
+go build -o ~/.local/bin/dok3orchestrator ./cmd/dok3orchestrator
 
 # 2. 在 AGY、Codex、Claude Code 中注册 MCP 服务器
-agy mcp add --env A2A_AGENT_ID=agy dok3-orchestrator -- ~/.local/bin/dok3-orchestrator mcp
-codex mcp add --env A2A_AGENT_ID=codex dok3-orchestrator -- ~/.local/bin/dok3-orchestrator mcp
-claude mcp add dok3-orchestrator -e A2A_AGENT_ID=claude -- ~/.local/bin/dok3-orchestrator mcp
+agy mcp add --env A2A_AGENT_ID=agy dok3orchestrator -- ~/.local/bin/dok3orchestrator mcp
+codex mcp add --env A2A_AGENT_ID=codex dok3orchestrator -- ~/.local/bin/dok3orchestrator mcp
+claude mcp add dok3orchestrator -e A2A_AGENT_ID=claude -- ~/.local/bin/dok3orchestrator mcp
 
 # 3. 通过 ask-agent 向 Pi 委派多轮开发任务
-dok3-orchestrator ask-agent --agent pi -s feat-x --sandbox workspace-write --from codex "为认证中间件添加单元测试"
-dok3-orchestrator ask-agent --agent pi -s feat-x --sandbox workspace-write --from codex "运行新增测试并确认通过"
+dok3orchestrator ask-agent --agent pi -s feat-x --sandbox workspace-write --from codex "为认证中间件添加单元测试"
+dok3orchestrator ask-agent --agent pi -s feat-x --sandbox workspace-write --from codex "运行新增测试并确认通过"
 
 # 4. 使用命名会话（-s）向 AGY 或 Claude Code 委派任务
-dok3-orchestrator ask-agy -s backend -mode auto "检查中间件的错误处理结构"
-dok3-orchestrator ask-claude -s review "检查最近提交是否遗漏错误包装"
+dok3orchestrator ask-agy -s backend -mode auto "检查中间件的错误处理结构"
+dok3orchestrator ask-claude -s review "检查最近提交是否遗漏错误包装"
 ```
 
 ---
 
 ## 0. 智能体快速上手指南
 
-任何 AI 智能体（Codex、Claude Code、AGY、Hermes 等）都可以通过 `dok3-orchestrator` MCP 按以下 **4 步循环** 编排其他智能体：
+任何 AI 智能体（Codex、Claude Code、AGY、Hermes 等）都可以通过 `dok3orchestrator` MCP 按以下 **4 步循环** 编排其他智能体：
 
 ### 第 1 步：发现可用智能体与租约（`a2a_discover_agents`）
 ```json
@@ -89,7 +89,7 @@ dok3-orchestrator ask-claude -s review "检查最近提交是否遗漏错误包�
 | `claude` | `claude` | `--resume <session_id>` | `permission_mode: "plan"` | 使用同一 `session_name` 重新调用 |
 | `command` | 通用 CLI | 单次执行 | 取决于命令本身 | 重新调用 |
 
-### `agents.json` 动态注册示例（`~/.local/share/dok3-orchestrator/agents.json`）
+### `agents.json` 动态注册示例（`~/.local/share/dok3orchestrator/agents.json`）
 ```json
 [
   {
@@ -141,5 +141,5 @@ dok3-orchestrator ask-claude -s review "检查最近提交是否遗漏错误包�
 gofmt -l .
 go vet ./...
 go test -race ./...
-go build -o ~/.local/bin/dok3-orchestrator ./cmd/dok3-orchestrator
+go build -o ~/.local/bin/dok3orchestrator ./cmd/dok3orchestrator
 ```

@@ -1,4 +1,4 @@
-// Package cli 는 dok3-orchestrator 서브커맨드와 플래그를 해석해 Dispatcher 를 호출한다.
+// Package cli 는 dok3orchestrator 서브커맨드와 플래그를 해석해 Dispatcher 를 호출한다.
 package cli
 
 import (
@@ -9,11 +9,11 @@ import (
 	"os"
 	"time"
 
-	"github.com/LeeYudok/dok3-orchestrator/internal/a2a"
-	"github.com/LeeYudok/dok3-orchestrator/internal/acp"
-	"github.com/LeeYudok/dok3-orchestrator/internal/board"
-	"github.com/LeeYudok/dok3-orchestrator/internal/dispatch"
-	"github.com/LeeYudok/dok3-orchestrator/internal/mcp"
+	"github.com/LeeYudok/dok3orchestrator/internal/a2a"
+	"github.com/LeeYudok/dok3orchestrator/internal/acp"
+	"github.com/LeeYudok/dok3orchestrator/internal/board"
+	"github.com/LeeYudok/dok3orchestrator/internal/dispatch"
+	"github.com/LeeYudok/dok3orchestrator/internal/mcp"
 )
 
 const defaultCommandTimeout = 3 * time.Minute
