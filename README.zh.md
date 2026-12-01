@@ -9,6 +9,8 @@
 - **内置执行器**：`agy`（ACP 常驻会话池）、`codex`（`codex exec --json`）、`claude`（`claude -p --output-format json`）
 - **动态执行器（`agents.json`）**：`pi`（`pi -p --mode json --session-id` 多轮对话与会话恢复）、`hermes`（`hermes acp --accept-hooks` ACP 常驻会话）、通用 `command` CLI
 - **接口**：MCP stdio 服务器（`dok3orchestrator mcp`）、A2A HTTP 服务器（`serve-a2a`）、CLI（`ask-agent`、`ask-agy`、`ask-codex`、`ask-claude`、`coord`、`pool`、`cards`）
+
+MCP stdio 并发执行工具，因此可以在委派期间发送消息。`notifications/cancelled` 会取消指定 ID 的请求。消息在保存前被取消时不会写入。同一个 MCP 会话内重复发送请求 ID，消息也只记录一次。
 - **零外部依赖**：仅使用 Go 1.22+ 标准库（无需 Node.js、Python 或第三方 Go 包）。只需复制单个二进制文件即可在离线 Linux 或 SSH 环境中直接运行。
 
 ```sh

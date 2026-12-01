@@ -131,7 +131,7 @@ func (d *Dispatcher) CallTool(ctx context.Context, name string, args map[string]
 	case "acp_session_control":
 		return d.callSessionControl(args)
 	case "a2a_send_message":
-		return d.Board.SendMessage(
+		return d.Board.SendMessageContext(ctx,
 			d.caller(args),
 			strArg(args, "to_agent", "codex"),
 			strArg(args, "content", ""),
