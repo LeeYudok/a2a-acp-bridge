@@ -75,7 +75,7 @@ func (d *Dispatcher) startJob(ctx context.Context, args map[string]any, agentID 
 		_, _ = d.Board.UpsertTask(t.from, agentID, t.prompt, "failed", t.taskID, t.sid)
 		return AgyDelegateResult{}, err
 	}
-	r := jobRun{agentID: agentID, backend: backend, t: t, prompt: t.prompt}
+	r := jobRun{agentID: agentID, backend: backend, t: t, prompt: t.prompt, sessionPolicy: &cfg}
 	if !boolArg(args, "async", false) {
 		return d.runJob(ctx, r)
 	}

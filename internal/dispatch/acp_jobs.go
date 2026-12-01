@@ -24,10 +24,11 @@ var runnerID = fmt.Sprintf("%d-%d", os.Getpid(), time.Now().UnixNano())
 
 // jobRun 은 한 작업을 실행하는 데 필요한 값이다
 type jobRun struct {
-	agentID string
-	backend jobBackend
-	t       agyTurn
-	prompt  string
+	agentID       string
+	backend       jobBackend
+	t             agyTurn
+	prompt        string
+	sessionPolicy *jobsConfig
 	// verifyFirst 는 검증 단계에서 멈춘 작업을 턴 없이 검증부터 잇게 한다
 	verifyFirst bool
 	// strict 는 턴마다 기록된 세션에 다시 붙고, 붙지 못하면 새 세션으로 넘어가지 않는다
@@ -42,9 +43,21 @@ type jobRun struct {
 
 // runJob 은 완료 조건을 만족할 때까지 턴과 검증을 반복한다. 보드 갱신은 모두 소유자 검사를 거친다.
 func (d *Dispatcher) runJob(ctx context.Context, r jobRun) (AgyDelegateResult, error) {
+	if r.sessionPolicy == nil { // recovered jobs use the current host configuration
+		cfg, _ := loadJobsConfig()
+		r.sessionPolicy = &cfg
+	}
+	r.configureSessionPool()
 	out, err := d.runJobLoop(ctx, &r)
 	out.Agent, out.Protocol, out.recovered = r.agentID, r.backend.protocol(), r.recovered
 	return out, err
+}
+
+func (r *jobRun) configureSessionPool() {
+	if b, ok := r.backend.(acpBackend); ok && r.sessionPolicy != nil {
+		ttl, _ := r.sessionPolicy.idleTTL()
+		b.pool.SetIdleTTL(ttl)
+	}
 }
 
 // runJobLoop 은 runJob 의 본체다. 대체 에이전트로 넘기면 r 의 실행기가 바뀐다.
@@ -231,10 +244,30 @@ func (d *Dispatcher) closeJob(r *jobRun, res jobTurn, state, content string, mut
 	if state == "canceled" && strings.TrimSpace(content) == "" {
 		content = "(취소됨: 응답 없음)"
 	}
-	if err := d.Board.FinishOwnedJob(r.t.taskID, runnerID, r.agentID, r.t.from, content, state, res.SessionID, mut); err != nil {
+	keepSession := r.t.sessionName != ""
+	update := func(job *board.TaskJob) {
+		if mut != nil {
+			mut(job)
+		}
+		keepSession = keepSession || job.Resume == board.ResumeSession
+	}
+	if err := d.Board.FinishOwnedJob(r.t.taskID, runnerID, r.agentID, r.t.from, content, state, res.SessionID, update); err != nil {
 		out.BoardWarning = err.Error()
+	} else if state == "completed" || state == "failed" || state == "canceled" {
+		r.releaseFinishedSession(keepSession)
 	}
 	return out, nil
+}
+
+func (r *jobRun) releaseFinishedSession(keepSession bool) {
+	b, ok := r.backend.(acpBackend)
+	if !ok || r.t.sid == "" || r.sessionPolicy == nil {
+		return
+	}
+	if closeOnDone := r.sessionPolicy.CloseSessionOnDone; closeOnDone != nil && !*closeOnDone {
+		return
+	}
+	b.pool.ReleaseSession(r.t.sid, keepSession)
 }
 
 func agyResult(agentID string, t agyTurn, res jobTurn, warning string) AgyDelegateResult {

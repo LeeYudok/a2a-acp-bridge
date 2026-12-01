@@ -119,6 +119,23 @@ dok3orchestrator ask-claude -s review "检查最近提交是否遗漏错误包�
 
 `jobs.json` 中的 `stall_timeout` 默认为 `10m`。ACP、Codex 和 Pi 每收到一条进度事件便重置计时器。Claude 使用整个轮次的时限。轮次超时按运行错误处理，并按现有策略重试或移交。
 
+| `jobs.json` 设置项 | 默认值 | 对 ACP 任务的作用 |
+|---|---|---|
+| `close_session_on_done` | `true` | 任务进入 `done` 后，终止没有其他请求使用的工作进程。命名会话和 `resume=session` 会话可重新加载。任务记录保留会话 ID。 |
+| `session_idle_ttl` | `"30m"` | 空闲达到指定时长时终止工作进程。`"0"` 禁用空闲清理。有正在执行或排队请求的进程会继续保留。 |
+
+| 任务阶段 | 行为 |
+|---|---|
+| `running` | 代理默认用 `DOK3_DONE` 标记完成。没有 `verify` 命令的写入任务可由 `judge=auto` 判定。缺少完成标记、收到 CONTINUE 判定或遇到可重试的错误时，可以继续下一轮。 |
+| `verifying` | 运行 `verify` 命令。如果检查失败且还有尝试次数，就重试。 |
+| `settling` | 用完尝试次数后，符合条件的任务会记录进度，再交给 `fallback` 代理或记录 `input-required` 等结果。 |
+| `suspended` | 达到运行时间或用量上限时暂停，满足条件后可恢复。 |
+| `reconnecting` | 运行进程退出或需要重试一轮时，重新连接记录中的会话。 |
+| `interrupted` | 等待用户输入，原因记录在 `job.last_error` 中。 |
+| `done` | 在看板中保留完成、失败或取消的结果，并按配置清理 ACP 工作进程。发布后可用 `cleanup-worktree --merged` 清理没有改动的工作区。 |
+
+`dok3orchestrator cleanup-worktree --merged` 检查已结束任务的工作区。若 HEAD 与任务基准提交不同、已进入刚抓取的 `origin/main`，且工作区没有未提交的更改或未跟踪文件，则将其删除。输出会说明跳过的原因。
+
 可写任务用尽尝试次数后，会在同一会话中执行最多两次记录轮次，每次最多 90 秒。移交信息或最终响应会列出已保存的 `.dok3-settlement-<task-id>-<agent-id>.md` 文件。运行 `cleanup-worktree` 前，将要保留的未跟踪记录移出工作目录。`resume=session` 会恢复中断的记录步骤并使用已有记录。判定为 `DONE` 时，须在 `EVIDENCE:` 行列出亲自核对的命令输出、文件内容或日志。缺少依据时按 `CONTINUE` 处理。
 
 ## 1. MCP 工具列表（11 个工具）

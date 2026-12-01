@@ -82,6 +82,7 @@ func TestBoardAndMessageLifecycle(t *testing.T) {
 }
 
 func TestACPSessionPoolAndRuntimeControl(t *testing.T) {
+	writeJobsConfig(t, `{"close_session_on_done":false}`)
 	d := newTestDispatcher(t, newMockPool(t))
 	ctx := context.Background()
 
@@ -135,6 +136,7 @@ func TestACPSessionPoolAndRuntimeControl(t *testing.T) {
 }
 
 func TestACPDelegateAppliesModeAndModelBeforePrompt(t *testing.T) {
+	writeJobsConfig(t, `{"close_session_on_done":false}`)
 	logPath := filepath.Join(t.TempDir(), "acp_methods.log")
 	acptest.LogMethods(t, logPath)
 	d := newTestDispatcher(t, newMockPool(t))

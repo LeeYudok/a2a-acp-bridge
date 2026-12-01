@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 )
 
 // ErrSessionNotFound 는 풀에 해당 세션의 살아있는 워커가 없을 때 반환한다
@@ -39,6 +40,9 @@ type SessionPool struct {
 	mu      sync.Mutex
 	command []string
 	workers map[string]*worker
+	// idleTTL 과 stopReaper 는 유휴 워커 정리 루프 상태다(#92). idle.go 가 다룬다.
+	idleTTL    time.Duration
+	stopReaper chan struct{}
 }
 
 // NewSessionPool 은 지정한 ACP 실행 명령으로 SessionPool 을 만든다.
@@ -84,6 +88,7 @@ func (p *SessionPool) PromptNotify(ctx context.Context, cwd, promptText, session
 		return TurnResult{}, err
 	}
 	res, err := w.runPromptTurn(ctx, promptText, reused, mode, model, onSession)
+	p.releaseWorker(w)
 	if err == nil && w.isAlive() {
 		return res, nil
 	}
@@ -95,6 +100,7 @@ func (p *SessionPool) PromptNotify(ctx context.Context, cwd, promptText, session
 	if err2 != nil {
 		return TurnResult{}, err
 	}
+	defer p.releaseWorker(w2)
 	if w2.sessionID != w.sessionID {
 		// 재시도가 맥락 없는 새 세션으로 바뀌면 조용히 이어가지 않는다
 		p.evictWorker(w2.sessionID, w2)
@@ -107,6 +113,7 @@ func (p *SessionPool) acquireWorker(ctx context.Context, cwd, sessionID string) 
 	p.mu.Lock()
 	if sessionID != "" {
 		if existing, ok := p.workers[sessionID]; ok && existing.isAlive() {
+			existing.users++
 			p.mu.Unlock()
 			return existing, true, nil
 		}
@@ -121,8 +128,10 @@ func (p *SessionPool) acquireWorker(ctx context.Context, cwd, sessionID string) 
 	defer p.mu.Unlock()
 	if existing, ok := p.workers[created.sessionID]; ok && existing.isAlive() {
 		created.killProcess()
+		existing.users++
 		return existing, true, nil
 	}
+	created.users++
 	p.workers[created.sessionID] = created
 	return created, false, nil
 }
@@ -153,6 +162,7 @@ func (p *SessionPool) ReconnectContext(ctx context.Context, cwd, sessionID strin
 	if err != nil {
 		return err
 	}
+	defer p.releaseWorker(w)
 	if w.sessionID != sessionID {
 		p.evictWorker(w.sessionID, w)
 		return fmt.Errorf("%s: %w", sessionID, ErrReconnectFailed)
@@ -178,6 +188,7 @@ func (p *SessionPool) SetMode(cwd, sessionID, modeID string) error {
 	if err != nil {
 		return err
 	}
+	defer p.releaseWorker(w)
 	w.turnMu.Lock()
 	defer w.turnMu.Unlock()
 	return w.applyModeLocked(modeID)
@@ -189,6 +200,7 @@ func (p *SessionPool) SetModel(cwd, sessionID, modelID string) error {
 	if err != nil {
 		return err
 	}
+	defer p.releaseWorker(w)
 	w.turnMu.Lock()
 	defer w.turnMu.Unlock()
 	return w.applyModelLocked(modelID)
@@ -212,9 +224,10 @@ func (p *SessionPool) CloseSession(sessionID string) error {
 // DiscardSession stops a worker without waiting for a session/close response.
 func (p *SessionPool) DiscardSession(sessionID string) { p.evictWorker(sessionID, nil) }
 
-// CloseAll 은 풀의 모든 상주 ACP 워커 프로세스를 정리한다
+// CloseAll 은 유휴 정리 루프를 멈추고 풀의 모든 상주 ACP 워커 프로세스를 정리한다
 func (p *SessionPool) CloseAll() {
 	p.mu.Lock()
+	p.setIdleTTLLocked(0)
 	all := make([]*worker, 0, len(p.workers))
 	for id, w := range p.workers {
 		delete(p.workers, id)
