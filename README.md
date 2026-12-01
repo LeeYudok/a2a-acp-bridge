@@ -2,6 +2,8 @@
 
 # dok3orchestrator
 
+Created by [LeeYudok](https://github.com/LeeYudok). Released under [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for attribution.
+
 `dok3orchestrator` is a **single-binary Go orchestrator & MCP/A2A/ACP bridge** that lets multiple AI coding agents (`agy`, `codex`, `claude`, `hermes`, `pi`, and any dynamic CLI registered in `agents.json`) delegate tasks to one another and coordinate through a shared board.
 
 - **Built-in executors**: `agy` (persistent ACP session pool), `codex` (`codex exec --json`), `claude` (`claude -p --output-format json`)
