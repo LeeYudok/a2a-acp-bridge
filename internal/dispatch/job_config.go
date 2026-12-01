@@ -23,7 +23,20 @@ type jobsConfig struct {
 	// Judge 는 완료 판정 기본값이다: "auto"(기본) 또는 "off".
 	Judge string `json:"judge,omitempty"`
 	// JudgeAgents 는 완료 판정자 후보 순서다. 비어 있으면 DefaultFallback 을 쓴다.
-	JudgeAgents []string `json:"judge_agents,omitempty"`
+	JudgeAgents        []string `json:"judge_agents,omitempty"`
+	CloseSessionOnDone *bool    `json:"close_session_on_done,omitempty"`
+	SessionIdleTTL     string   `json:"session_idle_ttl,omitempty"`
+}
+
+func (c jobsConfig) idleTTL() (time.Duration, error) {
+	if c.SessionIdleTTL == "" {
+		return 30 * time.Minute, nil
+	}
+	ttl, err := time.ParseDuration(c.SessionIdleTTL)
+	if err != nil || ttl < 0 {
+		return 0, fmt.Errorf("jobs.json session_idle_ttl must be a nonnegative duration: %q", c.SessionIdleTTL)
+	}
+	return ttl, nil
 }
 
 func jobsConfigPath() (string, error) {
@@ -58,6 +71,9 @@ func loadJobsConfig() (jobsConfig, error) {
 		if err != nil || idle <= 0 {
 			return jobsConfig{}, fmt.Errorf("jobs.json stall_timeout must be a positive duration: %q", cfg.StallTimeout)
 		}
+	}
+	if _, err := cfg.idleTTL(); err != nil {
+		return jobsConfig{}, err
 	}
 	return cfg, nil
 }

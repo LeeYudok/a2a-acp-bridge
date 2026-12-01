@@ -28,7 +28,7 @@ func (d *Dispatcher) callCleanupWorktree(ctx context.Context, args map[string]an
 	if err != nil {
 		return CleanupResult{}, err
 	}
-	if task.Worktree == nil || (task.State != "completed" && task.State != "failed" && task.State != "canceled") {
+	if !finishedCheckout(task) {
 		return CleanupResult{}, fmt.Errorf("task %q must have a finished worktree", id)
 	}
 	result := CleanupResult{TaskID: id, PublishedCommit: published, Cleaned: true}
@@ -43,12 +43,18 @@ func (d *Dispatcher) callCleanupWorktree(ctx context.Context, args map[string]an
 	return result, nil
 }
 
+func finishedCheckout(task board.Task) bool {
+	return task.Worktree != nil && (task.State == "completed" || task.State == "failed" || task.State == "canceled")
+}
+
 func (d *Dispatcher) cleanupWorktree(ctx context.Context, task board.Task, published string) error {
 	wt := *task.Worktree
+	bulk := published == ""
 	if wt.Path == "" {
 		return fmt.Errorf("task %q already cleaned at %s", task.TaskID, wt.PublishedCommit)
 	}
-	if _, err := os.Stat(wt.Path); os.IsNotExist(err) && wt.GitDir != "" && wt.PublishedCommit == published {
+	if _, err := os.Stat(wt.Path); os.IsNotExist(err) && wt.GitDir != "" &&
+		wt.PublishedCommit != "" && (bulk || wt.PublishedCommit == published) {
 		wt.Path = ""
 		return d.Board.SetTaskWorktree(task.TaskID, wt)
 	}
@@ -57,6 +63,12 @@ func (d *Dispatcher) cleanupWorktree(ctx context.Context, task board.Task, publi
 		return fmt.Errorf("checkout is busy: %w", err)
 	}
 	defer release()
+	if bulk {
+		published, err = checkoutCommit(ctx, wt)
+		if err != nil {
+			return err
+		}
+	}
 	gitDir, err := gitWorktree(ctx, wt.Path, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
 		return err
@@ -65,7 +77,7 @@ func (d *Dispatcher) cleanupWorktree(ctx context.Context, task board.Task, publi
 	if err != nil {
 		return err
 	}
-	dirty, err := verifyRemovableCheckout(ctx, wt.Path, main)
+	dirty, err := verifyRemovableCheckout(ctx, wt.Path, main, bulk)
 	if err != nil {
 		return err
 	}
@@ -89,6 +101,17 @@ func (d *Dispatcher) cleanupWorktree(ctx context.Context, task board.Task, publi
 	}
 	wt.Path = ""
 	return d.Board.SetTaskWorktree(task.TaskID, wt)
+}
+
+func checkoutCommit(ctx context.Context, wt board.TaskWorktree) (string, error) {
+	head, err := gitWorktree(ctx, wt.Path, "rev-parse", "--verify", "HEAD^{commit}")
+	if err != nil {
+		return "", err
+	}
+	if head == wt.BaseCommit {
+		return "", fmt.Errorf("worktree has no task commit beyond its base")
+	}
+	return head, nil
 }
 
 func publishedMain(ctx context.Context, cwd, published string) (string, error) {
@@ -116,7 +139,7 @@ func isLinkedCheckout(list, checkout string) bool {
 	return false
 }
 
-func verifyRemovableCheckout(ctx context.Context, cwd, main string) (bool, error) {
+func verifyRemovableCheckout(ctx context.Context, cwd, main string, requireClean bool) (bool, error) {
 	head, err := gitWorktree(ctx, cwd, "rev-parse", "--verify", "HEAD^{commit}")
 	if err != nil {
 		return false, err
@@ -140,6 +163,9 @@ func verifyRemovableCheckout(ctx context.Context, cwd, main string) (bool, error
 	status, err := gitWorktree(ctx, cwd, "status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none", "-z")
 	if err != nil || status == "" {
 		return false, err
+	}
+	if requireClean {
+		return false, fmt.Errorf("worktree contains unstaged or untracked changes")
 	}
 	return true, verifyPublishedChanges(ctx, cwd, head, main)
 }

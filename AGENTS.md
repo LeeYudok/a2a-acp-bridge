@@ -129,6 +129,7 @@ scripts/check-agents-yaml.sh   # AGENTS.yaml 검증(python3 + PyYAML)
 ### 머지 후 worktree 정리
 
 - PR 머지나 직접 푸시로 변경 사항이 원격 `main`에 반영되면 `cleanup-worktree <task-id> <published-commit-sha>`를 실행한다. 검증을 통과한 작업 checkout을 제거하고 보드 이력과 체크포인트를 보존한다. 미반영·스테이징·무시 파일이 남으면 정리를 멈춘다.
+- `cleanup-worktree --merged`는 끝난 작업의 checkout 중 HEAD가 기준 커밋과 다르고 새로 가져온 `origin/main`에 포함된 깨끗한 checkout을 정리한다. 결과에 건너뛴 이유를 기록한다.
 
 ### 작업 관리: 끝까지 실행·대체 에이전트·재시작 복구
 
