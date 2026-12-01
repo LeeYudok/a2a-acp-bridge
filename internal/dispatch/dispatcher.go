@@ -140,9 +140,14 @@ func (d *Dispatcher) CallTool(ctx context.Context, name string, args map[string]
 		)
 	case "a2a_receive_messages":
 		agentID := strArg(args, "agent_id", "agy")
-		order := strArg(args, "order", "newest")
-		if order != "newest" && order != "oldest" {
-			return nil, fmt.Errorf("a2a_receive_messages: order 는 newest 또는 oldest 입니다: %q", order)
+		// order 는 생략했을 때만 newest 로 본다. 빈 문자열·다른 타입은 읽음 처리 전에 거절한다(PR #94 리뷰).
+		order := "newest"
+		if v, ok := args["order"]; ok {
+			s, isStr := v.(string)
+			if !isStr || (s != "newest" && s != "oldest") {
+				return nil, fmt.Errorf("a2a_receive_messages: order 는 newest 또는 oldest 입니다: %v", v)
+			}
+			order = s
 		}
 		in, err := d.Board.ReceiveInbox(agentID, boolArg(args, "unread_only", true), boolArg(args, "mark_read", true), 20, order == "oldest")
 		if err != nil {
