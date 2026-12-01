@@ -22,9 +22,11 @@ var ErrNoPool = errors.New("ACP 세션 풀이 설정되지 않음")
 
 // ReceiveResponse 는 a2a_receive_messages 응답이다
 type ReceiveResponse struct {
-	AgentID  string          `json:"agent_id"`
-	Count    int             `json:"count"`
-	Messages []board.Message `json:"messages"`
+	AgentID   string          `json:"agent_id"`
+	Count     int             `json:"count"`
+	Total     int             `json:"total"`
+	Truncated bool            `json:"truncated"`
+	Messages  []board.Message `json:"messages"`
 }
 
 // TaskListResponse 는 a2a_task_status 전체 조회 응답이다
@@ -138,11 +140,15 @@ func (d *Dispatcher) CallTool(ctx context.Context, name string, args map[string]
 		)
 	case "a2a_receive_messages":
 		agentID := strArg(args, "agent_id", "agy")
-		msgs, err := d.Board.ReceiveMessages(agentID, boolArg(args, "unread_only", true), boolArg(args, "mark_read", true), 20)
+		order := strArg(args, "order", "newest")
+		if order != "newest" && order != "oldest" {
+			return nil, fmt.Errorf("a2a_receive_messages: order 는 newest 또는 oldest 입니다: %q", order)
+		}
+		in, err := d.Board.ReceiveInbox(agentID, boolArg(args, "unread_only", true), boolArg(args, "mark_read", true), 20, order == "oldest")
 		if err != nil {
 			return nil, err
 		}
-		return ReceiveResponse{AgentID: agentID, Count: len(msgs), Messages: msgs}, nil
+		return ReceiveResponse{AgentID: agentID, Count: len(in.Messages), Total: in.Total, Truncated: in.Truncated, Messages: in.Messages}, nil
 	case "a2a_task_status":
 		return d.callTaskStatus(args)
 	default:

@@ -165,11 +165,12 @@ func Tools() []ToolSchema {
 		},
 		{
 			Name:        "a2a_receive_messages",
-			Description: "공유 A2A 메시지 보드에서 특정 에이전트(agy, codex, claude) 앞으로 도착한 메시지를 읽습니다.",
+			Description: "공유 A2A 메시지 보드에서 특정 에이전트(agy, codex, claude) 앞으로 도착한 메시지를 읽습니다. 최대 20건이며 기본은 가장 최근 20건(order=newest)입니다. 결과는 오래된 순으로 정렬되고, total(조건에 맞는 전체 건수)·truncated(잘림 여부)를 함께 돌려줍니다.",
 			InputSchema: objectSchema(map[string]any{
 				"agent_id":    enumProp(agents.Senders()),
 				"unread_only": map[string]any{"type": "boolean"},
 				"mark_read":   map[string]any{"type": "boolean"},
+				"order":       map[string]any{"type": "string", "enum": []string{"newest", "oldest"}, "description": "20건을 넘을 때 고를 쪽. newest(기본)=가장 최근, oldest=가장 오래된"},
 			}, "agent_id"),
 		},
 		{
