@@ -243,7 +243,7 @@ When a writable job uses all its attempts and has a session, it enters `settling
 | `a2a_agent_role` | List, set, or clear agent role labels | `action` | `agent`, `role` |
 | `acp_session_control` | Control live ACP sessions (`status` \| `cancel` \| `set_mode` \| `set_model` \| `close`) | `action` | `session`, `mode`, `model`, `cwd` |
 | `a2a_send_message` | Post a message to the shared board (`delegate` \| `review` \| `reply` \| `chat` \| `sync`) | `to_agent`, `content` | `from_agent`, `intent`, `task_id` |
-| `a2a_receive_messages` | Read inbox messages for an agent or `user` | `agent_id` | `unread_only`, `mark_read` |
+| `a2a_receive_messages` | Read inbox messages for an agent or `user`. Returns at most 20 messages, the newest 20 by default (`order: "oldest"` picks the oldest), sorted oldest first, with `total` and `truncated` | `agent_id` | `unread_only`, `mark_read`, `order` |
 | `a2a_task_status` | Query task status/history or update state | — | `task_id`, `state` |
 
 ---

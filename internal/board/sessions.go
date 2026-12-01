@@ -5,37 +5,63 @@ import (
 	"slices"
 )
 
-// ReceiveMessages 는 대상 에이전트의 수신 메시지를 조회하고 필요 시 읽음 처리한다
+// Inbox 는 수신함 조회 결과다. Total 은 조건에 맞는 전체 건수, Truncated 는 limit 때문에 일부만 돌려줬는지다.
+type Inbox struct {
+	Messages  []Message
+	Total     int
+	Truncated bool
+}
+
+// ReceiveMessages 는 대상 에이전트의 수신 메시지를 조회하고 필요 시 읽음 처리한다.
+// limit 를 넘으면 가장 최근 limit 건을 돌려준다(#90). 결과는 오래된 순이다.
 func (b *Board) ReceiveMessages(agentID string, unreadOnly, markRead bool, limit int) ([]Message, error) {
-	var out []Message
+	in, err := b.ReceiveInbox(agentID, unreadOnly, markRead, limit, false)
+	return in.Messages, err
+}
+
+// ReceiveInbox 는 조건에 맞는 메시지 중 limit 건을 고른다. oldestFirst 가 false 면 가장 최근 것을,
+// true 면 가장 오래된 것을 고른다. 결과는 어느 쪽이든 오래된 순으로 정렬하고, 돌려준 메시지만 읽음 처리한다.
+// 예전에는 오래된 순으로 limit 에서 멈춰, 오래된 미읽음이 쌓이면 새 메시지가 결과에 들어오지 못했다(#90).
+func (b *Board) ReceiveInbox(agentID string, unreadOnly, markRead bool, limit int, oldestFirst bool) (Inbox, error) {
+	in := Inbox{Messages: []Message{}}
 	err := b.withLock(func() error {
 		st, err := b.load()
 		if err != nil {
 			return err
 		}
-		now := nowSeconds()
-		out = []Message{}
-		changed := false
+		var idx []int
 		for i := range st.Messages {
 			m := &st.Messages[i]
 			if m.ToAgent != agentID || (unreadOnly && m.ReadAt > 0) {
 				continue
 			}
+			idx = append(idx, i)
+		}
+		in.Total = len(idx)
+		if limit > 0 && len(idx) > limit {
+			in.Truncated = true
+			if oldestFirst {
+				idx = idx[:limit]
+			} else {
+				idx = idx[len(idx)-limit:]
+			}
+		}
+		now := nowSeconds()
+		changed := false
+		for _, i := range idx {
+			m := &st.Messages[i]
 			if markRead && m.ReadAt == 0 {
 				m.ReadAt = now
 				changed = true
 			}
-			out = append(out, *m)
-			if limit > 0 && len(out) >= limit {
-				break
-			}
+			in.Messages = append(in.Messages, *m)
 		}
 		if changed {
 			return b.save(st)
 		}
 		return nil
 	})
-	return out, err
+	return in, err
 }
 
 // GetTask 는 특정 task_id 의 상세 정보와 메시지 목록을 반환한다

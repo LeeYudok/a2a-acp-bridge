@@ -171,8 +171,13 @@ func runInboxCmd(ctx context.Context, d *dispatch.Dispatcher, rest []string) err
 	fs := flag.NewFlagSet("inbox", flag.ContinueOnError)
 	all := fs.Bool("all", false, "읽은 메시지 포함 조회")
 	peek := fs.Bool("peek", false, "읽음 표시 없이 조회(mark_read=false)")
+	oldest := fs.Bool("oldest", false, "20건을 넘으면 가장 최근 대신 가장 오래된 것부터 조회(order=oldest)")
 	if err := fs.Parse(rest); err != nil {
 		return err
+	}
+	order := "newest"
+	if *oldest {
+		order = "oldest"
 	}
 	if fs.NArg() < 1 {
 		return fmt.Errorf("inbox: 에이전트 ID(agy|codex|claude|user 등)가 필요합니다")
@@ -183,6 +188,7 @@ func runInboxCmd(ctx context.Context, d *dispatch.Dispatcher, rest []string) err
 		"agent_id":    fs.Arg(0),
 		"unread_only": !*all,
 		"mark_read":   !*peek,
+		"order":       order,
 	})
 	return printResult(res, err)
 }
