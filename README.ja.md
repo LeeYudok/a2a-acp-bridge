@@ -123,6 +123,21 @@ dok3orchestrator ask-claude -s review "直近コミットでエラーラップ�
 |---|---|---|
 | `close_session_on_done` | `true` | ジョブが `done` に達し、他のリクエストが使っていないワーカーを終了します。名前付きセッションと `resume=session` のセッションは再読み込みできるように保持し、ジョブの記録にはセッション ID を残します。 |
 | `session_idle_ttl` | `"30m"` | 指定時間アイドル状態が続いたワーカーを終了します。`"0"` で無効になります。実行中や待機中の ACP リクエストがあるワーカーは保持します。 |
+| `notify` | 無効 | ジョブの状態変化（`completed`・`failed`・`input-required`・`suspended`）を登録済みバックエンド（現在は `notify_queue`）で通知します。失敗時は 1 回だけ再試行し、ログのみに記録して状態遷移を妨げません。 |
+
+`jobs.json` の通知設定例（`notify_queue` は `ssh pig` 経由で `doksamlabs.public.notify_queue` へ base64 で insert し、`git-common-dir` 基準の `discord:<project>` へ送ります。Webhook URL や DB 資格情報は保存しません）:
+
+```json
+{
+  "notify": {
+    "enabled": true,
+    "backend": "notify_queue",
+    "states": ["completed", "failed", "input-required", "suspended"],
+    "host": "pig",
+    "source": "dok3orchestrator"
+  }
+}
+```
 
 | ジョブの段階 | 動作 |
 |---|---|

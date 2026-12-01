@@ -206,6 +206,23 @@ Set `stall_timeout` in `jobs.json` to a positive duration such as `10m` (the def
 |---|---|---|
 | `close_session_on_done` | `true` | Releases the worker when the job reaches `done`, provided no other request is using it. Named sessions and jobs with `resume=session` keep their reloadable session. The board keeps the job's session ID. |
 | `session_idle_ttl` | `"30m"` | Stops workers after the configured idle duration. `"0"` disables idle eviction. Active and queued ACP requests are protected. An evicted worker's session can be loaded again when the runtime supports it. |
+| `notify` | disabled | Sends job status notifications (`completed`, `failed`, `input-required`, `suspended`) via a registered backend (currently `notify_queue`). Delivery retries once on failure and logs errors without blocking job state transitions. |
+
+Example `jobs.json` notification configuration (`notify_queue` inserts into `doksamlabs.public.notify_queue` over `ssh pig` using base64-encoded values and `discord:<project>` resolved from `git-common-dir`; no webhook URLs or DB credentials are stored in `dok3orchestrator`):
+
+```json
+{
+  "notify": {
+    "enabled": true,
+    "backend": "notify_queue",
+    "states": ["completed", "failed", "input-required", "suspended"],
+    "host": "pig",
+    "source": "dok3orchestrator"
+  }
+}
+```
+
+Omit `states` to receive all four states, or restrict it (for example `["failed", "input-required"]`) to alert only when intervention is needed.
 
 | Job phase | What happens |
 |---|---|

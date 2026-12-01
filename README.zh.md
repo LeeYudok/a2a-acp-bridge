@@ -123,6 +123,21 @@ dok3orchestrator ask-claude -s review "检查最近提交是否遗漏错误包�
 |---|---|---|
 | `close_session_on_done` | `true` | 任务进入 `done` 后，终止没有其他请求使用的工作进程。命名会话和 `resume=session` 会话可重新加载。任务记录保留会话 ID。 |
 | `session_idle_ttl` | `"30m"` | 空闲达到指定时长时终止工作进程。`"0"` 禁用空闲清理。有正在执行或排队请求的进程会继续保留。 |
+| `notify` | 禁用 | 通过已注册的后端（当前为 `notify_queue`）发送任务状态通知（`completed`、`failed`、`input-required`、`suspended`）。失败后重试一次，仅记录日志，不阻塞任务状态转换。 |
+
+`jobs.json` 通知配置示例（`notify_queue` 通过 `ssh pig` 以 base64 编码写入 `doksamlabs.public.notify_queue`，并按 `git-common-dir` 路由到 `discord:<project>`；编排器不保存 Webhook URL 或数据库凭据）：
+
+```json
+{
+  "notify": {
+    "enabled": true,
+    "backend": "notify_queue",
+    "states": ["completed", "failed", "input-required", "suspended"],
+    "host": "pig",
+    "source": "dok3orchestrator"
+  }
+}
+```
 
 | 任务阶段 | 行为 |
 |---|---|
