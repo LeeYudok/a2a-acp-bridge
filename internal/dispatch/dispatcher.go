@@ -12,6 +12,7 @@ import (
 	"github.com/LeeYudok/dok3orchestrator/internal/acp"
 	"github.com/LeeYudok/dok3orchestrator/internal/agents"
 	"github.com/LeeYudok/dok3orchestrator/internal/board"
+	"github.com/LeeYudok/dok3orchestrator/internal/notify"
 )
 
 // ErrUnknownTool 은 등록되지 않은 도구명이 들어왔을 때 반환한다
@@ -43,16 +44,20 @@ type Dispatcher struct {
 	PoolActor string
 	// AsyncTimeout 은 async(--no-wait) 작업의 실행 시간 상한이다. 0 이면 상한이 없다(MCP 서버 기본).
 	AsyncTimeout time.Duration
+	// Notifier 는 알림 백엔드를 직접 주입할 때 쓴다. nil 이면 jobs.json 의 notify 설정으로 만든다.
+	Notifier     notify.Notifier
 	asyncWG      sync.WaitGroup
+	notifyWG     sync.WaitGroup
 	extraPoolsMu sync.Mutex
 	extraPools   map[string]*acp.SessionPool
 	watchMu      sync.Mutex
 	watchStop    func()
 }
 
-// Wait 는 비동기(--no-wait)로 큐잉된 모든 백그라운드 작업이 끝날 때까지 기다린다
+// Wait 는 비동기(--no-wait)로 큐잉된 모든 백그라운드 작업과 알림 전송이 끝날 때까지 기다린다
 func (d *Dispatcher) Wait() {
 	d.asyncWG.Wait()
+	d.notifyWG.Wait()
 }
 
 // Close 는 비동기 작업을 기다린 뒤 상주 ACP 워커를 모두 정리한다

@@ -118,7 +118,7 @@ func (d *Dispatcher) stopSettlement(ctx context.Context, r *jobRun, job board.Ta
 		if job.Resume == board.ResumeSession {
 			r.handOff, out.StopReason = true, "suspended"
 		}
-		_, err := d.Board.UpdateOwnedJob(r.t.taskID, runnerID, func(t *board.Task) error {
+		task, err := d.Board.UpdateOwnedJob(r.t.taskID, runnerID, func(t *board.Task) error {
 			t.Job.LastError, t.Job.Settlement.Note = reason, job.Settlement.Note
 			if !r.handOff {
 				t.State, t.Job.Phase = "input-required", board.JobInterrupted
@@ -127,6 +127,12 @@ func (d *Dispatcher) stopSettlement(ctx context.Context, r *jobRun, job board.Ta
 		})
 		if err != nil {
 			out.BoardWarning = err.Error()
+		} else {
+			st := "input-required"
+			if r.handOff {
+				st = "suspended"
+			}
+			d.notifyTask(r.sessionPolicy, task, st, reason)
 		}
 		return turnOutcome{done: true, out: out}
 	}

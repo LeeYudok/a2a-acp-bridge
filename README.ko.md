@@ -123,6 +123,23 @@ dok3orchestrator ask-claude -s review "최근 커밋의 에러 래핑 누락 여
 |---|---|---|
 | `close_session_on_done` | `true` | 작업이 `done`에 이르고 다른 요청에서 사용하지 않는 워커를 종료한다. 이름 있는 세션과 `resume=session` 세션은 다시 불러올 수 있게 두고, 작업 기록에는 세션 ID를 보존한다. |
 | `session_idle_ttl` | `"30m"` | 설정한 시간만큼 유휴 상태인 워커를 종료한다. `"0"`은 유휴 정리를 끈다. 실행 중이거나 대기 중인 ACP 요청이 있으면 워커를 유지한다. |
+| `notify` | 비활성 | 작업 상태 변화(`completed`, `failed`, `input-required`, `suspended`)를 등록된 백엔드(현재 `notify_queue`)로 알린다. 실패 시 1회 재시도하고 오류는 로그에만 남겨 상태 전이를 막지 않는다. |
+
+`jobs.json` 알림 설정 예시(`notify_queue`는 `ssh pig` 경유로 `doksamlabs.public.notify_queue`에 base64 인코딩 insert를 수행하고 `git-common-dir` 기준 `discord:<프로젝트>` 채널로 라우팅한다. 오케스트레이터에 웹훅 URL·DB 비밀을 두지 않는다):
+
+```json
+{
+  "notify": {
+    "enabled": true,
+    "backend": "notify_queue",
+    "states": ["completed", "failed", "input-required", "suspended"],
+    "host": "pig",
+    "source": "dok3orchestrator"
+  }
+}
+```
+
+`states`를 비우면 네 상태를 모두 알리고, `["failed", "input-required"]`처럼 줄여 사람 확인이 필요한 경우만 받을 수 있다.
 
 | 작업 단계 | 동작 |
 |---|---|

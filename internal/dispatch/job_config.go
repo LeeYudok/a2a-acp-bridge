@@ -10,6 +10,7 @@ import (
 
 	"github.com/LeeYudok/dok3orchestrator/internal/board"
 	"github.com/LeeYudok/dok3orchestrator/internal/datadir"
+	"github.com/LeeYudok/dok3orchestrator/internal/notify"
 )
 
 // jobsConfig 는 모든 위임에 적용하는 작업 기본값이다(#81·#83). 데이터 폴더의 jobs.json,
@@ -23,9 +24,10 @@ type jobsConfig struct {
 	// Judge 는 완료 판정 기본값이다: "auto"(기본) 또는 "off".
 	Judge string `json:"judge,omitempty"`
 	// JudgeAgents 는 완료 판정자 후보 순서다. 비어 있으면 DefaultFallback 을 쓴다.
-	JudgeAgents        []string `json:"judge_agents,omitempty"`
-	CloseSessionOnDone *bool    `json:"close_session_on_done,omitempty"`
-	SessionIdleTTL     string   `json:"session_idle_ttl,omitempty"`
+	JudgeAgents        []string       `json:"judge_agents,omitempty"`
+	CloseSessionOnDone *bool          `json:"close_session_on_done,omitempty"`
+	SessionIdleTTL     string         `json:"session_idle_ttl,omitempty"`
+	Notify             *notify.Config `json:"notify,omitempty"`
 }
 
 func (c jobsConfig) idleTTL() (time.Duration, error) {
@@ -74,6 +76,11 @@ func loadJobsConfig() (jobsConfig, error) {
 	}
 	if _, err := cfg.idleTTL(); err != nil {
 		return jobsConfig{}, err
+	}
+	if cfg.Notify != nil {
+		if err := cfg.Notify.Validate(); err != nil {
+			return jobsConfig{}, fmt.Errorf("jobs.json notify: %w", err)
+		}
 	}
 	return cfg, nil
 }
