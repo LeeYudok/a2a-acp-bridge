@@ -6,6 +6,8 @@
 
 ## 구조
 
+배포 라이선스는 [Apache License 2.0](LICENSE)이다. LeeYudok 원작자 고지는 [NOTICE](NOTICE)에 둔다.
+
 `cmd/dok3orchestrator` 는 진입점만 두고, 기능은 `internal/` 패키지로 나눈다. 의존 방향은 `cli → mcp·a2a → dispatch → acp·codex·claude·board·agents` 한 방향이다. 하위 패키지는 상위 패키지를 import 하지 않는다.
 
 | 패키지 | 책임 |
