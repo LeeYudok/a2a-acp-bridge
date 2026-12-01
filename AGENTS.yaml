@@ -8,7 +8,7 @@ meta:
   name: dok3orchestrator
   description: 'Single Go binary that connects agy (ACP), Codex, Claude Code, Pi and CLI agents over MCP stdio, A2A HTTP and a CLI, with a shared file board, coordinator lease and managed jobs'
   owner: LeeYudok
-  updated: '2026-12-01'
+  updated: '2026-12-02'
   repo_url: 'https://github.com/LeeYudok/dok3orchestrator'
   tracker: github
   issue_tracker_url: 'https://github.com/LeeYudok/dok3orchestrator/issues'
@@ -116,6 +116,7 @@ commands:
     resident_restart: 'launchctl kickstart -k gui/$(id -u)/com.doksam.dok3orchestrator.serve-a2a'
     healthz: 'curl -s http://127.0.0.1:8765/healthz'
     recover: 'dok3orchestrator recover'
+    cleanup_merged_worktrees: 'dok3orchestrator cleanup-worktree --merged'
     ask_agy: 'dok3orchestrator ask-agy -from claude "<prompt>"'
   checks:
     agents_yaml: scripts/check-agents-yaml.sh

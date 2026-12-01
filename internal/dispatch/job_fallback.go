@@ -51,6 +51,7 @@ func (d *Dispatcher) failOver(r *jobRun, reason, lastReply string) bool {
 			return false
 		}
 		r.agentID, r.backend = next, backend
+		r.configureSessionPool()
 		r.t.sid, r.t.sessionName, r.t.mode, r.t.model = "", "", mode, ""
 		r.prompt = fallbackPrompt(r.t.prompt, prev, reason, lastReply)
 		r.strict, r.verifyFirst, r.switched = false, false, true

@@ -35,6 +35,11 @@ func TestWithCommandTimeout(t *testing.T) {
 }
 
 func TestCLIFlagsTimeoutAndCwd(t *testing.T) {
+	config := filepath.Join(t.TempDir(), "jobs.json")
+	if err := os.WriteFile(config, []byte(`{"close_session_on_done":false}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("A2A_JOBS_FILE", config)
 	pool := acp.NewSessionPool(acptest.Command(t))
 	t.Cleanup(pool.CloseAll)
 	customDir := t.TempDir()
