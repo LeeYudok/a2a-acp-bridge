@@ -9,6 +9,8 @@ Created by [LeeYudok](https://github.com/LeeYudok). Released under [Apache Licen
 - **Built-in executors**: `agy` (persistent ACP session pool), `codex` (`codex exec --json`), `claude` (`claude -p --output-format json`)
 - **Dynamic executors (`agents.json`)**: `pi` (`pi -p --mode json --session-id` multi-turn & session resume), `hermes` (`hermes acp --accept-hooks` persistent ACP), and generic `command` CLIs
 - **Interfaces**: MCP stdio server (`dok3orchestrator mcp`), A2A HTTP server (`serve-a2a`), CLI (`ask-agent`, `ask-agy`, `ask-codex`, `ask-claude`, `coord`, `pool`, `cards`)
+
+MCP stdio tools run concurrently, so messages can be sent while a delegation is running. `notifications/cancelled` cancels the request with the matching ID. Cancellation before the message write prevents it. Repeating a request ID in the same MCP session does not send the message twice.
 - **Zero external dependencies**: Built with Go 1.22+ standard library only (no Node.js, Python, or third-party Go packages). Copy one binary to run anywhere, including air-gapped Linux or SSH hosts.
 
 ```sh
