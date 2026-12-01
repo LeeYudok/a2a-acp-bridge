@@ -177,9 +177,12 @@ After a PR merges or a commit lands directly on the remote `main`, finish the ta
 
 ```sh
 dok3orchestrator cleanup-worktree <task-id> <published-commit-sha>
+dok3orchestrator cleanup-worktree --merged
 ```
 
 The command fetches `origin/main` and verifies the published commit, the checkout HEAD and any unstaged or untracked changes before removal. It compares changes as Git content and refuses removal for staged, ignored, unmerged, or hidden-index changes. Cleanup closes named sessions that point into the removed checkout. Task history and local checkpoint refs remain available. The equivalent MCP tool is `a2a_cleanup_worktree`.
+
+The CLI's `--merged` option checks all finished task checkouts on the board. It removes a checkout only when its HEAD differs from the task's recorded base, is reachable from freshly fetched `origin/main`, and the checkout is clean. Staged, unstaged, untracked, and ignored files all prevent bulk removal. The JSON output reports each checked task and the reason it was skipped.
 
 ### Managed jobs: run until done, completion checks, fallback and restart recovery
 
@@ -198,6 +201,21 @@ Every delegation (ACP, Codex, Claude, Pi and command executors) runs through the
 Defaults live in `~/.local/share/dok3orchestrator/jobs.json` (override `A2A_JOBS_FILE`), for example `{"default_fallback":["agy","codex","claude"],"max_attempts":3,"judge":"auto"}`. Without `fallback`, a delegation uses `default_fallback` minus its own agent and any agent that cannot run; `fallback: "none"` turns it off. `judge_agents` defaults to `default_fallback`. Usage-limit errors (429, rate limit, quota, usage limit) do not use an attempt: the agent cools down for 30 minutes (board `cooldowns`), hand-offs skip agents that are cooling down, and with nowhere to go the job is suspended until `job.not_before` and resumed by the watcher.
 
 Set `stall_timeout` in `jobs.json` to a positive duration such as `10m` (the default). During an ACP, Codex or Pi turn, each progress event resets this timer. For Claude, it caps the whole turn because its result arrives as one JSON object. A turn timeout uses the existing runtime-error retry and fallback policy. The job-level deadline and explicit cancellation keep their own behavior.
+
+| `jobs.json` key | Default | Effect on ACP jobs |
+|---|---|---|
+| `close_session_on_done` | `true` | Releases the worker when the job reaches `done`, provided no other request is using it. Named sessions and jobs with `resume=session` keep their reloadable session. The board keeps the job's session ID. |
+| `session_idle_ttl` | `"30m"` | Stops workers after the configured idle duration. `"0"` disables idle eviction. Active and queued ACP requests are protected. An evicted worker's session can be loaded again when the runtime supports it. |
+
+| Job phase | What happens |
+|---|---|
+| `running` | The agent runs a turn. The default completion contract requires `DOK3_DONE`. When a write job has no `verify` command, `judge=auto` can check the result. Missing completion, a CONTINUE verdict, or a retryable error can trigger another turn. |
+| `verifying` | The job runs its `verify` command and retries if the check fails with attempts remaining. |
+| `settling` | After exhausting attempts, an eligible job records progress before handing off to the next `fallback` agent or reporting a final status such as `input-required`. |
+| `suspended` | The deadline or usage limit paused the job. The watcher can resume it when eligible. |
+| `reconnecting` | After the old runner exits or a turn must be retried, the runner tries to attach to the recorded session. |
+| `interrupted` | The task needs input. The board records the reason in `job.last_error`. |
+| `done` | The task is completed, failed, or canceled. The board retains its history. ACP cleanup follows the settings above. After publication, `cleanup-worktree --merged` can remove the clean checkout. |
 
 When a writable job uses all its attempts and has a session, it enters `settling`. Up to two extra turns in that session can write `.dok3-settlement-<task-id>-<agent-id>.md` in the working directory. Each turn has a 90-second ceiling, and the regular attempt count stays the same. The handoff or final reply includes the filename when the file was saved. Archive any untracked settlement note you want to keep before running `cleanup-worktree`; the cleanup check protects it like other untracked files. With `resume=session`, recovery continues an interrupted settlement and uses any note already saved.
 

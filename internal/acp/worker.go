@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/LeeYudok/dok3orchestrator/internal/turnwatch"
 )
@@ -32,6 +33,8 @@ type worker struct {
 	supportsClose  bool
 	nextReqID      atomic.Int64
 	turnCount      atomic.Int64
+	lastUsed       time.Time // protected by SessionPool.mu
+	users          int       // protected by SessionPool.mu
 	activePrompt   atomic.Bool
 	activeTurn     atomic.Pointer[turnControl]
 	exited         atomic.Bool
@@ -255,6 +258,9 @@ func (w *worker) turnCancelled() bool {
 
 func (w *worker) gracefulClose() {
 	if w.supportsClose && w.isAlive() {
+		// 응답하지 않는 에이전트가 session/close 에서 호출자를 붙잡지 않게 시간 상한 뒤 프로세스를 끝낸다
+		force := time.AfterFunc(closeGrace, w.killProcess)
+		defer force.Stop()
 		w.turnMu.Lock()
 		reqID := int(w.nextReqID.Add(1))
 		_, _, _, _ = w.sendRPC(reqID, "session/close", map[string]any{"sessionId": w.sessionID}, true)

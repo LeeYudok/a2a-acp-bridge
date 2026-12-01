@@ -119,6 +119,23 @@ dok3orchestrator ask-claude -s review "최근 커밋의 에러 래핑 누락 여
 
 `jobs.json`에서 `stall_timeout`을 설정한다. 기본값은 `10m`이다. ACP·Codex·Pi는 진행 이벤트를 받으면 타이머를 다시 시작한다. Claude는 결과를 한 번에 보내므로 턴 전체에 같은 상한을 적용한다. 시간이 지나면 해당 턴을 런타임 오류로 처리해 기존 정책대로 재시도하고 대체 에이전트로 넘긴다.
 
+| `jobs.json` 키 | 기본값 | ACP 작업에서의 동작 |
+|---|---|---|
+| `close_session_on_done` | `true` | 작업이 `done`에 이르고 다른 요청에서 사용하지 않는 워커를 종료한다. 이름 있는 세션과 `resume=session` 세션은 다시 불러올 수 있게 두고, 작업 기록에는 세션 ID를 보존한다. |
+| `session_idle_ttl` | `"30m"` | 설정한 시간만큼 유휴 상태인 워커를 종료한다. `"0"`은 유휴 정리를 끈다. 실행 중이거나 대기 중인 ACP 요청이 있으면 워커를 유지한다. |
+
+| 작업 단계 | 동작 |
+|---|---|
+| `running` | 에이전트는 기본적으로 `DOK3_DONE`으로 완료를 알린다. `verify`가 없는 쓰기 작업은 `judge=auto`로 결과를 판정할 수 있다. 완료 표시가 없거나 판정이 CONTINUE이거나 재시도 가능한 오류가 나면 다음 턴으로 이어간다. |
+| `verifying` | `verify` 명령을 실행한다. 검증에 실패하고 시도가 남았으면 재시도한다. |
+| `settling` | 시도를 다 쓴 작업은 조건에 따라 진행 기록을 남긴 뒤 `fallback` 에이전트에게 넘기거나 `input-required` 등의 결과를 기록한다. |
+| `suspended` | 실행 시간 또는 사용량 한도에 걸려 보류한다. 조건을 충족하면 다시 시작한다. |
+| `reconnecting` | 실행기가 중단되거나 턴을 재시도할 때 기록된 세션에 다시 붙는다. |
+| `interrupted` | 사용자 입력을 기다린다. 사유는 `job.last_error`에 남긴다. |
+| `done` | 완료·실패·취소 결과를 보드에 남기고 설정에 따라 ACP 워커를 정리한다. 게시한 뒤에는 `cleanup-worktree --merged`로 깨끗한 checkout을 정리할 수 있다. |
+
+`dok3orchestrator cleanup-worktree --merged`는 끝난 작업의 checkout을 확인한다. HEAD가 기준 커밋과 다르고 새로 가져온 `origin/main`에 포함되며 checkout에 미커밋 변경이나 미추적 파일이 없으면 삭제한다. 결과에는 건너뛴 이유를 적는다.
+
 쓰기 작업이 시도를 다 쓰면 같은 세션에서 마무리 턴을 최대 두 번 실행한다. 턴마다 90초 상한을 두고 기존 시도 횟수는 그대로 둔다. 저장한 진행 기록 `.dok3-settlement-<task-id>-<agent-id>.md`는 넘김 사유나 최종 응답에 표시한다. 보존할 기록 파일을 작업 폴더 밖에 옮긴 뒤 `cleanup-worktree`를 실행한다. 정리 명령은 추적하지 않는 파일이 남아 있으면 중단한다. `resume=session`은 재시작 뒤 마무리를 이어가고 이미 쓴 기록을 사용한다. 완료 판정의 `DONE`에는 직접 확인한 명령 출력, 파일 내용 또는 로그를 `EVIDENCE:` 줄로 적어야 한다. 근거가 없으면 `CONTINUE`로 처리한다.
 
 ## 1. 해결하는 문제와 핵심 기능
