@@ -2,6 +2,8 @@
 
 # dok3orchestrator
 
+제작자는 [LeeYudok](https://github.com/LeeYudok)입니다. [Apache License 2.0](LICENSE)으로 배포합니다. 원작자 고지는 [NOTICE](NOTICE)에 있습니다.
+
 `dok3orchestrator`는 여러 코딩 에이전트(`agy`, `codex`, `claude`, `hermes`, `pi` 및 `agents.json`에 등록한 동적 CLI)가 서로에게 작업을 맡기고 결과를 주고받게 하는 **중계 브리지(Go 단일 바이너리)** 다.
 
 - **내장 실행기**: `agy`(ACP 상주 세션 풀), `codex`(`codex exec --json`), `claude`(`claude -p --output-format json`)

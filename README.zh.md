@@ -2,6 +2,8 @@
 
 # dok3orchestrator
 
+由 [LeeYudok](https://github.com/LeeYudok) 开发，采用 [Apache License 2.0](LICENSE) 发布。原作者署名见 [NOTICE](NOTICE)。
+
 `dok3orchestrator` 是一个**单二进制 Go 编排器与 MCP/A2A/ACP 桥接器**，让多种 AI 编程智能体（`agy`、`codex`、`claude`、`hermes`、`pi` 以及在 `agents.json` 中注册的动态 CLI）能够互相委派任务并通过共享看板协作。
 
 - **内置执行器**：`agy`（ACP 常驻会话池）、`codex`（`codex exec --json`）、`claude`（`claude -p --output-format json`）

@@ -2,6 +2,8 @@
 
 # dok3orchestrator
 
+開発者は [LeeYudok](https://github.com/LeeYudok) です。[Apache License 2.0](LICENSE) で配布しています。著作者の表記は [NOTICE](NOTICE) を参照してください。
+
 `dok3orchestrator` は、複数の AI コーディングエージェント（`agy`、`codex`、`claude`、`hermes`、`pi`、および `agents.json` に登録した動的 CLI）が互いにタスクを委任し、共有ボードを通じて連携するための **単一バイナリ Go オーケストレーター＆MCP/A2A/ACP ブリッジ** です。
 
 - **組み込みエグゼキューター**: `agy`（ACP 常駐セッションプール）、`codex`（`codex exec --json`）、`claude`（`claude -p --output-format json`）
