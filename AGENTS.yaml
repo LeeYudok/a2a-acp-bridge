@@ -8,6 +8,7 @@ meta:
   name: dok3orchestrator
   description: 'Single Go binary that connects agy (ACP), Codex, Claude Code, Pi and CLI agents over MCP stdio, A2A HTTP and a CLI, with a shared file board, coordinator lease and managed jobs'
   owner: LeeYudok
+  license: 'Apache-2.0'
   updated: '2026-12-02'
   repo_url: 'https://github.com/LeeYudok/dok3orchestrator'
   tracker: github
@@ -164,3 +165,5 @@ docs:
 - {path: AGENTS.md, what: 'Agent instructions (human SoT)'}
 - {path: README.md, what: 'Overview and usage (English)'}
 - {path: README.ko.md, what: 'Overview and usage (Korean)'}
+- {path: LICENSE, what: 'Apache License 2.0'}
+- {path: NOTICE, what: 'Original author attribution to LeeYudok'}
