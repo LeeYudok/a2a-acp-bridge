@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"slices"
 	"time"
@@ -79,7 +80,8 @@ func loadJobsConfig() (jobsConfig, error) {
 	}
 	if cfg.Notify != nil {
 		if err := cfg.Notify.Validate(); err != nil {
-			return jobsConfig{}, fmt.Errorf("jobs.json notify: %w", err)
+			log.Printf("dok3orchestrator jobs.json notify config ignored (%s): %v", path, err)
+			cfg.Notify = &notify.Config{Enabled: false}
 		}
 	}
 	return cfg, nil
