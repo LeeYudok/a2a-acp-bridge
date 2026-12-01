@@ -125,7 +125,7 @@ sys.exit(rc)
 			Args []string `json:"args"`
 		}
 		readJSON(t, psqlLogFile, &psqlRec)
-		assertPsqlSet(t, psqlRec.Args, "ch", "discord")
+		assertPsqlSet(t, psqlRec.Args, "ch", "discord:"+SanitizeChannelName(ev.Project))
 	})
 }
 

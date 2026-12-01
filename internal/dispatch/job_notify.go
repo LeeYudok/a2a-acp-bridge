@@ -17,6 +17,10 @@ var (
 // notifyJob 은 보드에 저장된 작업의 시작 시각을 읽어 상태 변화 알림을 비동기로 보낸다.
 // 알림 실패는 로그에만 남기고 작업 상태 전이를 막지 않는다(#93).
 func (d *Dispatcher) notifyJob(policy *jobsConfig, taskID, agentID, state, cwd, summary string) {
+	cfg := d.resolveNotifyConfig(policy)
+	if cfg == nil || !cfg.Enabled || !cfg.AllowsState(state) {
+		return
+	}
 	var dur time.Duration
 	if task, err := d.Board.GetTask(taskID); err == nil {
 		dur = taskDuration(task)

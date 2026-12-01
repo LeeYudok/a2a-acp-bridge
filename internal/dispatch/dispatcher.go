@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"sync"
 	"time"
 
@@ -54,10 +55,23 @@ type Dispatcher struct {
 	watchStop    func()
 }
 
+var notifyWaitTimeout = 5 * time.Second
+
 // Wait 는 비동기(--no-wait)로 큐잉된 모든 백그라운드 작업과 알림 전송이 끝날 때까지 기다린다
 func (d *Dispatcher) Wait() {
 	d.asyncWG.Wait()
-	d.notifyWG.Wait()
+	done := make(chan struct{})
+	go func() {
+		d.notifyWG.Wait()
+		close(done)
+	}()
+	timer := time.NewTimer(notifyWaitTimeout)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+		log.Printf("dok3orchestrator notify wait timed out after %s", notifyWaitTimeout)
+	}
 }
 
 // Close 는 비동기 작업을 기다린 뒤 상주 ACP 워커를 모두 정리한다

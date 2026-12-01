@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+	"time"
 )
 
 const (
@@ -58,6 +59,7 @@ func (q *QueueNotifier) Notify(ctx context.Context, ev Event) error {
 	sshBin := orDefault(q.SSHBin, "ssh")
 	script := q.BuildRemoteScript(ev)
 	cmd := exec.CommandContext(ctx, sshBin, "-o", "ConnectTimeout=8", "-o", "BatchMode=yes", host, script)
+	cmd.WaitDelay = 2 * time.Second
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		detail := strings.TrimSpace(string(out))
@@ -79,12 +81,7 @@ func (q *QueueNotifier) BuildRemoteScript(ev Event) string {
 	chanName := SanitizeChannelName(ev.Project)
 	chExpr := "ch='discord'"
 	if chanName != "" {
-		envKey := EnvKeyForChannel(chanName)
-		almEnv := shellQuote(orDefault(q.AlmEnv, defaultAlmEnv))
-		chExpr = fmt.Sprintf(
-			"if grep -qE '^%s=.+' %s 2>/dev/null; then ch='discord:%s'; else ch='discord'; fi",
-			envKey, almEnv, chanName,
-		)
+		chExpr = fmt.Sprintf("ch='discord:%s'", chanName)
 	}
 
 	envExpr := envLoadExpr(orDefault(q.EnvFile, defaultQueueEnv))

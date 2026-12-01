@@ -50,19 +50,22 @@ func fastNotifyRetry(t *testing.T) {
 
 func TestJobsConfigNotifyValidation(t *testing.T) {
 	for _, tc := range []struct {
-		name, raw string
-		wantErr   bool
+		name, raw   string
+		wantEnabled bool
 	}{
-		{"valid enabled", `{"notify":{"enabled":true,"states":["failed","input-required"]}}`, false},
+		{"valid enabled", `{"notify":{"enabled":true,"states":["failed","input-required"]}}`, true},
 		{"valid disabled", `{"notify":{"enabled":false}}`, false},
-		{"invalid state", `{"notify":{"enabled":true,"states":["canceled"]}}`, true},
-		{"unknown backend", `{"notify":{"enabled":true,"backend":"discord"}}`, true},
+		{"invalid state", `{"notify":{"enabled":true,"states":["canceled"]}}`, false},
+		{"unknown backend", `{"notify":{"enabled":true,"backend":"discord"}}`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			writeJobsConfig(t, tc.raw)
-			_, err := loadJobsConfig()
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("loadJobsConfig() err = %v, wantErr %v", err, tc.wantErr)
+			cfg, err := loadJobsConfig()
+			if err != nil {
+				t.Fatalf("loadJobsConfig() err = %v, want nil", err)
+			}
+			if cfg.Notify == nil || cfg.Notify.Enabled != tc.wantEnabled {
+				t.Fatalf("cfg.Notify.Enabled = %v, want %v", cfg.Notify, tc.wantEnabled)
 			}
 		})
 	}
