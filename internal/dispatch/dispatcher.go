@@ -131,13 +131,7 @@ func (d *Dispatcher) CallTool(ctx context.Context, name string, args map[string]
 	case "acp_session_control":
 		return d.callSessionControl(args)
 	case "a2a_send_message":
-		return d.Board.SendMessage(
-			d.caller(args),
-			strArg(args, "to_agent", "codex"),
-			strArg(args, "content", ""),
-			strArg(args, "intent", "delegate"),
-			strArg(args, "task_id", ""),
-		)
+		return d.callSendMessage(args)
 	case "a2a_receive_messages":
 		agentID := strArg(args, "agent_id", "agy")
 		// order 는 생략했을 때만 newest 로 본다. 빈 문자열·다른 타입은 읽음 처리 전에 거절한다(PR #94 리뷰).
