@@ -1,10 +1,12 @@
 package board
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 )
@@ -191,5 +193,32 @@ func TestReplyToDirection(t *testing.T) {
 	}
 	if r, err := b.SendReply(OperatorAgent, "", "운영자 답", "reply", q.MessageID); err != nil || r.ToAgent != "alice" || r.TaskID != q.TaskID {
 		t.Fatalf("운영자 답 = %+v, %v", r, err)
+	}
+}
+
+func TestSendReplyContextCancellationAndReplay(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "board.json")
+	b := New(path)
+	q, err := b.SendMessage("claude", "codex", "질문", "delegate", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := WithMessageRequestKey(context.Background(), "session:reply-1")
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := New(path).SendReplyContext(canceled, "codex", "", "답", "reply", q.MessageID); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled SendReplyContext = %v", err)
+	}
+	first, err := New(path).SendReplyContext(ctx, "codex", "", "답", "reply", q.MessageID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := New(path).SendReplyContext(ctx, "codex", "", "답", "reply", q.MessageID)
+	if err != nil || !reflect.DeepEqual(second, first) {
+		t.Fatalf("replayed SendReplyContext = %+v, %v; want %+v", second, err, first)
+	}
+	inbox, err := New(path).ReceiveInbox("claude", false, false, 20, false)
+	if err != nil || inbox.Total != 1 {
+		t.Fatalf("inbox = %+v, %v; want one reply", inbox, err)
 	}
 }

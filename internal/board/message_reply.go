@@ -91,31 +91,47 @@ func resolveReply(messages []Message, msg *Message, operator bool) error {
 // SendReply 는 replyTo 메시지의 task_id 를 이어 받아 답을 기록한다(#95 보강: reply 스레드).
 // 원 메시지가 없으면 ErrMessageNotFound, 방향이 맞지 않으면 ErrReplyNotAddressed 다(#118).
 func (b *Board) SendReply(fromAgent, toAgent, content, intent, replyTo string) (Message, error) {
+	return b.SendReplyContext(context.Background(), fromAgent, toAgent, content, intent, replyTo)
+}
+
+// SendReplyContext checks cancellation before committing and reuses an existing request ID.
+func (b *Board) SendReplyContext(ctx context.Context, fromAgent, toAgent, content, intent, replyTo string) (Message, error) {
+	if err := ctx.Err(); err != nil {
+		return Message{}, err
+	}
 	if intent == "" {
 		intent = "reply"
 	}
-	var msg Message
+	messageID := requestedMessageID(ctx)
+	msg := Message{FromAgent: fromAgent, ToAgent: toAgent, Content: content, Intent: intent, ReplyTo: replyTo}
 	err := b.withLock(func() error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		st, err := b.load()
 		if err != nil {
 			return err
 		}
-		orig, ok := findMessage(st.Messages, replyTo)
-		if !ok {
-			return fmt.Errorf("reply_to %s: %w", replyTo, ErrMessageNotFound)
+		if previous, ok := findMessage(st.Messages, messageID); ok {
+			msg = previous
+			return nil
 		}
-		if toAgent, err = checkReplyDirection(orig, fromAgent, toAgent, fromAgent == OperatorAgent); err != nil {
+		if err := resolveReply(st.Messages, &msg, fromAgent == OperatorAgent); err != nil {
 			return err
 		}
 		state := "submitted"
 		if intent == "reply" {
 			state = "working"
 		}
-		msg, err = addMessageReply(&st, fromAgent, toAgent, content, intent, orig.TaskID, state, "", replyTo, MessageContract())
+		msg, err = addMessageReply(&st, msg.FromAgent, msg.ToAgent, msg.Content, msg.Intent, msg.TaskID, state, "", msg.ReplyTo, MessageContract())
 		if err != nil {
 			return err
 		}
-		return b.save(st)
+		if messageID != "" {
+			msg.MessageID = messageID
+			st.Messages[len(st.Messages)-1] = msg
+		}
+		return b.saveContext(ctx, st)
 	})
 	return msg, err
 }

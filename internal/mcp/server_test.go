@@ -11,6 +11,7 @@ import (
 	"github.com/LeeYudok/dok3orchestrator/internal/acp"
 	"github.com/LeeYudok/dok3orchestrator/internal/board"
 	"github.com/LeeYudok/dok3orchestrator/internal/dispatch"
+	"github.com/LeeYudok/dok3orchestrator/internal/jsonrpc"
 )
 
 func TestServeHandlesInitializeAndToolsList(t *testing.T) {
@@ -62,5 +63,57 @@ func TestCoordinatorMutationRequiresHostIdentity(t *testing.T) {
 	callTool(ctx, d, 3, params)
 	if lease, err := d.Board.GetCoordinator(); err != nil || lease == nil || lease.Leader != "claude" {
 		t.Fatalf("host-verified mutation failed: %+v, %v", lease, err)
+	}
+}
+
+func TestMCPSendMessageCancellationAndRequestReplay(t *testing.T) {
+	t.Setenv("A2A_JOBS_FILE", filepath.Join(t.TempDir(), "jobs.json"))
+	d := &dispatch.Dispatcher{Board: board.New(filepath.Join(t.TempDir(), "board.json")), PoolActor: "codex"}
+	q, err := d.Board.SendMessage("claude", "codex", "질문", "chat", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := jsonrpc.Request{
+		JSONRPC: "2.0",
+		ID:      7,
+		Method:  "tools/call",
+		Params: map[string]any{
+			"name": "a2a_send_message",
+			"arguments": map[string]any{
+				"reply_to": q.MessageID,
+				"content":  "EVIDENCE: internal/mcp/server.go:84\nUNVERIFIED: 없음",
+			},
+		},
+	}
+	ctx := board.WithMessageRequestKey(context.Background(), "mcp-session:7")
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	canceledResp := Handle(canceled, d, req)
+	if isErr, _ := canceledResp["result"].(map[string]any)["isError"].(bool); !isErr {
+		t.Fatalf("canceled MCP send must fail: %+v", canceledResp)
+	}
+	firstResp := Handle(ctx, d, req)
+	secondResp := Handle(ctx, d, req)
+	parseMsg := func(resp map[string]any) board.Message {
+		t.Helper()
+		res := resp["result"].(map[string]any)
+		if isErr, _ := res["isError"].(bool); isErr {
+			t.Fatalf("unexpected MCP error: %+v", res)
+		}
+		text := res["content"].([]map[string]any)[0]["text"].(string)
+		var msg board.Message
+		if err := json.Unmarshal([]byte(text), &msg); err != nil {
+			t.Fatalf("unmarshal MCP message: %v (%s)", err, text)
+		}
+		return msg
+	}
+	first := parseMsg(firstResp)
+	second := parseMsg(secondResp)
+	if first.Intent != "reply" || first.MessageID != second.MessageID {
+		t.Fatalf("MCP replay mismatch: first=%+v second=%+v", first, second)
+	}
+	inbox, err := d.Board.ReceiveInbox("claude", false, false, 20, false)
+	if err != nil || inbox.Total != 1 {
+		t.Fatalf("inbox = %+v, %v; want one reply", inbox, err)
 	}
 }
