@@ -129,7 +129,7 @@ dok3orchestrator ask-claude -s review "최근 커밋의 에러 래핑 누락 여
 | `require_evidence` | `true` | `until_done` 작업의 최종 답에 `EVIDENCE:` 줄이 없으면 같은 세션에 근거(파일:줄·명령과 결과·커밋 SHA·URL)와 `UNVERIFIED:` 를 다시 요구한다(#95). 시도를 다 쓰면 `input-required` 다. 위임 인자 `require_evidence` 로 작업마다 바꾼다. |
 | `notify` | 비활성 | 작업 상태 변화(`completed`, `failed`, `input-required`, `suspended`)를 등록된 백엔드(현재 `notify_queue`)로 알린다. 실패 시 1회 재시도하고 오류는 로그에만 남겨 상태 전이를 막지 않는다. |
 
-`jobs.json` 알림 설정 예시(`notify_queue`는 `ssh pig` 경유로 `doksamlabs.public.notify_queue`에 base64 인코딩 insert를 수행하고 `git-common-dir` 기준 `discord:<프로젝트>` 채널로 라우팅한다. 오케스트레이터에 웹훅 URL·DB 비밀을 두지 않는다):
+`jobs.json` 알림 설정 예시(`notify_queue`는 `ssh pig` 경유로 `doksamlabs.public.notify_queue`에 base64 인코딩 insert를 수행한다. `git-common-dir` 기준 프로젝트명이 `^[a-z0-9_-]{1,32}$`(소문자·숫자·`_`·`-`, 1~32자)에 맞으면 `discord:<프로젝트>`, 아니면 `discord`로 폴백한다. `Wait()`/`Close()`는 진행 중인 알림을 최대 `5s`까지 기다린 뒤 남은 알림 컨텍스트를 취소한다. 오케스트레이터에 웹훅 URL·DB 비밀을 두지 않는다):
 
 ```json
 {

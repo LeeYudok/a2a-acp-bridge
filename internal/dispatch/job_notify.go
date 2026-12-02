@@ -78,12 +78,18 @@ func (d *Dispatcher) sendJobNotify(policy *jobsConfig, ev notify.Event) {
 	ev.Summary = notify.Summarize(ev.Summary, notify.DefaultSummaryLimit)
 	retryDelay := notifyRetryDelay
 	attemptTimeout := notifyAttemptTimeout
+	ctx := d.notifyContext()
 	d.notifyWG.Add(1)
 	go func() {
 		defer d.notifyWG.Done()
-		ctx := d.notifyContext()
+		if ctx.Err() != nil {
+			return
+		}
 		if ev.Project == "" {
 			ev.Project = notify.ResolveProject(ctx, ev.Cwd)
+		}
+		if ctx.Err() != nil {
+			return
 		}
 		if err := notify.Deliver(ctx, n, ev, retryDelay, attemptTimeout); err != nil {
 			log.Printf("dok3orchestrator notify failed (task=%s agent=%s state=%s): %v", ev.TaskID, ev.Agent, ev.State, err)

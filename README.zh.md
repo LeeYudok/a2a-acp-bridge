@@ -129,7 +129,7 @@ dok3orchestrator ask-claude -s review "检查最近提交是否遗漏错误包�
 | `require_evidence` | `true` | `until_done` 任务的最终回复没有 `EVIDENCE:` 时，在同一会话中再次要求依据和 `UNVERIFIED:`（#95）。尝试次数用完则为 `input-required`。 |
 | `notify` | 禁用 | 通过已注册的后端（当前为 `notify_queue`）发送任务状态通知（`completed`、`failed`、`input-required`、`suspended`）。失败后重试一次，仅记录日志，不阻塞任务状态转换。 |
 
-`jobs.json` 通知配置示例（`notify_queue` 通过 `ssh pig` 以 base64 编码写入 `doksamlabs.public.notify_queue`，并按 `git-common-dir` 路由到 `discord:<project>`；编排器不保存 Webhook URL 或数据库凭据）：
+`jobs.json` 通知配置示例（`notify_queue` 通过 `ssh pig` 以 base64 编码写入 `doksamlabs.public.notify_queue`；若基于 `git-common-dir` 的项目名符合 `^[a-z0-9_-]{1,32}$`（1–32 位小写字母、数字、`_`、`-`），则路由到 `discord:<project>`，否则回退到 `discord`。`Wait()`/`Close()` 最多等待进行中的通知 `5s`，超时后取消剩余通知上下文；编排器不保存 Webhook URL 或数据库凭据）：
 
 ```json
 {

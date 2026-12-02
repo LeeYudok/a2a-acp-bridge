@@ -205,3 +205,36 @@ func TestJobNotifyQueueViaFakeSSH(t *testing.T) {
 		}
 	}
 }
+
+type notifyFunc func(context.Context, notify.Event) error
+
+func (f notifyFunc) Notify(ctx context.Context, ev notify.Event) error {
+	return f(ctx, ev)
+}
+
+func TestDispatcherCloseImmediateCancelsNotify(t *testing.T) {
+	origWait := notifyWaitTimeout
+	notifyWaitTimeout = 20 * time.Millisecond
+	t.Cleanup(func() { notifyWaitTimeout = origWait })
+
+	started := make(chan struct{})
+	canceled := make(chan struct{})
+	n := notifyFunc(func(ctx context.Context, ev notify.Event) error {
+		close(started)
+		<-ctx.Done()
+		close(canceled)
+		return ctx.Err()
+	})
+	d := &Dispatcher{Notifier: n}
+	policy := &jobsConfig{Notify: &notify.Config{Enabled: true, Backend: "notify_queue"}}
+	d.sendJobNotify(policy, notify.Event{TaskID: "t-close", Agent: "agy", State: notify.StateCompleted, Project: "dok3orchestrator"})
+
+	<-started
+	d.Close()
+
+	select {
+	case <-canceled:
+	case <-time.After(time.Second):
+		t.Fatal("Dispatcher.Close() 후 알림 컨텍스트가 취소되지 않음")
+	}
+}

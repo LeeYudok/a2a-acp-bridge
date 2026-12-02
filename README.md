@@ -213,7 +213,7 @@ Set `stall_timeout` in `jobs.json` to a positive duration such as `10m` (the def
 | `require_evidence` | `true` | See the `require_evidence` job option. |
 | `notify` | disabled | Sends job status notifications (`completed`, `failed`, `input-required`, `suspended`) via a registered backend (currently `notify_queue`). Delivery retries once on failure and logs errors without blocking job state transitions. |
 
-Example `jobs.json` notification configuration (`notify_queue` inserts into `doksamlabs.public.notify_queue` over `ssh pig` using base64-encoded values and `discord:<project>` resolved from `git-common-dir`; no webhook URLs or DB credentials are stored in `dok3orchestrator`):
+Example `jobs.json` notification configuration (`notify_queue` inserts into `doksamlabs.public.notify_queue` over `ssh pig` using base64-encoded values; routes to `discord:<project>` when the `git-common-dir` project name matches `^[a-z0-9_-]{1,32}$` (1–32 lowercase alphanumeric, `_`, `-`), otherwise falls back to `discord`. `Wait()`/`Close()` waits up to `5s` for in-flight notifications and then cancels remaining notification contexts; no webhook URLs or DB credentials are stored in `dok3orchestrator`):
 
 ```json
 {

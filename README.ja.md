@@ -129,7 +129,7 @@ dok3orchestrator ask-claude -s review "直近コミットでエラーラップ�
 | `require_evidence` | `true` | `until_done` ジョブの最終回答に `EVIDENCE:` がなければ、同じセッションで根拠と `UNVERIFIED:` を再要求します（#95）。試行を使い切ると `input-required` です。 |
 | `notify` | 無効 | ジョブの状態変化（`completed`・`failed`・`input-required`・`suspended`）を登録済みバックエンド（現在は `notify_queue`）で通知します。失敗時は 1 回だけ再試行し、ログのみに記録して状態遷移を妨げません。 |
 
-`jobs.json` の通知設定例（`notify_queue` は `ssh pig` 経由で `doksamlabs.public.notify_queue` へ base64 で insert し、`git-common-dir` 基準の `discord:<project>` へ送ります。Webhook URL や DB 資格情報は保存しません）:
+`jobs.json` の通知設定例（`notify_queue` は `ssh pig` 経由で `doksamlabs.public.notify_queue` へ base64 で insert します。`git-common-dir` 基準のプロジェクト名が `^[a-z0-9_-]{1,32}$`（小文字英数字・`_`・`-`、1〜32文字）に一致する場合は `discord:<project>`、一致しない場合は `discord` にフォールバックします。`Wait()`/`Close()` は進行中の通知を最大 `5s` 待機し、超過後は残りの通知コンテキストをキャンセルします。Webhook URL や DB 資格情報は保存しません）:
 
 ```json
 {
