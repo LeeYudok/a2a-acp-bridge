@@ -199,6 +199,10 @@ func (b *Board) recordMessage(fromAgent, toAgent, content, intent, taskID, state
 
 func addMessage(st *boardState, from, to, content, intent, taskID, state, session string) (Message, error) {
 	now := nowSeconds()
+	// 끝난 작업에 남기는 메시지는 상태를 되돌리지 않는다. 상태는 a2a_task_status·작업 실행기만 바꾼다(#116)
+	if i := findTask(st.Tasks, taskID); i >= 0 && terminalState(st.Tasks[i].State) && !terminalState(state) {
+		state = ""
+	}
 	task, err := upsertTaskInState(st, from, to, content, state, taskID, session, now)
 	if err != nil {
 		return Message{}, err
