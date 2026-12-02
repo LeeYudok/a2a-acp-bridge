@@ -149,19 +149,25 @@ func runSendCmd(ctx context.Context, d *dispatch.Dispatcher, rest []string) erro
 	to := fs.String("to", "codex", "수신 에이전트 (agy|codex|claude)")
 	intent := fs.String("intent", "delegate", "메시지 의도 (delegate|review|reply|chat|sync)")
 	taskID := fs.String("task-id", "", "태스크 ID")
+	replyTo := fs.String("reply-to", "", "답하는 메시지 ID. 주면 그 메시지의 task_id 를 이어 쓴다(#95)")
 	if err := fs.Parse(rest); err != nil {
 		return err
 	}
 	if fs.NArg() < 1 {
 		return fmt.Errorf("send: 메시지 본문이 필요합니다")
 	}
+	toAgent := *to
+	if *replyTo != "" {
+		toAgent = explicitFlag(fs, "to", *to) // -to 를 안 줬으면 원 발신자에게 보낸다
+	}
 	cmdCtx, cancel := context.WithTimeout(ctx, defaultCommandTimeout)
 	defer cancel()
 	res, err := d.CallTool(cmdCtx, "a2a_send_message", map[string]any{
 		"from_agent": *from,
-		"to_agent":   *to,
+		"to_agent":   toAgent,
 		"intent":     *intent,
 		"task_id":    *taskID,
+		"reply_to":   *replyTo,
 		"content":    fs.Arg(0),
 	})
 	return printResult(res, err)
