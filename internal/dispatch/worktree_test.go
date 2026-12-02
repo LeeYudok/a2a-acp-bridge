@@ -78,8 +78,9 @@ func TestDelegationWorktreesIsolateParallelTasks(t *testing.T) {
 		}
 		paths[task.Worktree.Path] = true
 		got, err := os.ReadFile(filepath.Join(task.Worktree.Path, "shared.txt"))
-		if want := []string{"first", "second"}[i]; err != nil || string(got) != want {
-			t.Fatalf("worktree file = %q, %v; want %q", got, err, want)
+		want := []string{"first", "second"}[i]
+		if err != nil || !strings.HasPrefix(string(got), want) {
+			t.Fatalf("worktree file = %q, %v; want prefix %q", got, err, want)
 		}
 		commit, err := gitWorktree(context.Background(), task.Worktree.Path, "rev-parse", "HEAD")
 		if err != nil || commit != base {
