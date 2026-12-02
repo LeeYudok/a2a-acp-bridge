@@ -47,7 +47,7 @@ func (d *Dispatcher) handleQuota(r *jobRun, job board.TaskJob, res jobTurn, err 
 		}
 	}
 	fresh := r.t.sid == ""
-	_, uerr := d.Board.UpdateOwnedJob(r.t.taskID, runnerID, func(t *board.Task) error {
+	task, uerr := d.Board.UpdateOwnedJob(r.t.taskID, runnerID, func(t *board.Task) error {
 		t.Job.Phase, t.Job.NotBefore, t.Job.FreshResume = board.JobSuspended, until, fresh
 		t.Job.QuotaWaits++
 		t.Job.LastError = "보류: " + reason + " — " + time.Unix(int64(until), 0).Format("2006-01-02 15:04:05") + " 이후 다시 시도"
@@ -57,6 +57,8 @@ func (d *Dispatcher) handleQuota(r *jobRun, job board.TaskJob, res jobTurn, err 
 	out.StopReason = "suspended"
 	if uerr != nil {
 		out.BoardWarning = uerr.Error()
+	} else {
+		d.notifyTask(r.sessionPolicy, task, "suspended", task.Job.LastError)
 	}
 	r.handOff = true
 	return turnOutcome{done: true, out: out}

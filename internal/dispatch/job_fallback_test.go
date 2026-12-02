@@ -197,6 +197,14 @@ func TestReadOnlyJobStaysReadOnlyAcrossHandoffs(t *testing.T) {
 
 func writeJobsConfig(t *testing.T, body string) {
 	t.Helper()
+	// 가짜 에이전트는 EVIDENCE 없이 답하므로 따로 정하지 않았으면 근거 되묻기(#95)를 끈다
+	if !strings.Contains(body, "require_evidence") {
+		if rest := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(body), "{")); rest == "}" {
+			body = `{"require_evidence":false}`
+		} else {
+			body = `{"require_evidence":false,` + rest
+		}
+	}
 	path := filepath.Join(t.TempDir(), "jobs.json")
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)

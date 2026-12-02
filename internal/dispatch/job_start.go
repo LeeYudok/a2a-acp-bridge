@@ -50,6 +50,7 @@ func (d *Dispatcher) startJob(ctx context.Context, args map[string]any, agentID 
 	if spec.Judge, spec.JudgeAgents, err = judgeSpec(args, cfg); err != nil {
 		return AgyDelegateResult{}, err
 	}
+	spec.SkipEvidence = !boolArg(args, "require_evidence", cfg.requireEvidence())
 	spec.Sandbox, spec.PermissionMode = extra.sandbox, extra.permissionMode
 	spec.Mode = t.mode                // 읽기 전용 분류(readOnlyJob)가 ACP mode=plan 도 본다(#98)
 	spec.ReadOnly = readOnlyJob(spec) // 계약 검사에서 리뷰 위임(읽기 전용)을 분류하는 데 쓴다(#98)

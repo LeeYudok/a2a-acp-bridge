@@ -2,6 +2,8 @@
 
 # dok3orchestrator
 
+由 [LeeYudok](https://github.com/LeeYudok) 开发，采用 [Apache License 2.0](LICENSE) 发布。原作者署名见 [NOTICE](NOTICE)。
+
 `dok3orchestrator` 是一个**单二进制 Go 编排器与 MCP/A2A/ACP 桥接器**，让多种 AI 编程智能体（`agy`、`codex`、`claude`、`hermes`、`pi` 以及在 `agents.json` 中注册的动态 CLI）能够互相委派任务并通过共享看板协作。
 
 - **内置执行器**：`agy`（ACP 常驻会话池）、`codex`（`codex exec --json`）、`claude`（`claude -p --output-format json`）
@@ -123,6 +125,23 @@ dok3orchestrator ask-claude -s review "检查最近提交是否遗漏错误包�
 |---|---|---|
 | `close_session_on_done` | `true` | 任务进入 `done` 后，终止没有其他请求使用的工作进程。命名会话和 `resume=session` 会话可重新加载。任务记录保留会话 ID。 |
 | `session_idle_ttl` | `"30m"` | 空闲达到指定时长时终止工作进程。`"0"` 禁用空闲清理。有正在执行或排队请求的进程会继续保留。 |
+| `message_contract` | `"warn"` | 看板消息契约（#102）。`delegate` 需要目标、依据材料、要问的事、约束和回复格式，`review`/`reply` 需要具体的 `EVIDENCE:` 和 `UNVERIFIED:`。`warn` 记录 `contract_missing` 并返回 `warnings`，`enforce` 拒绝，`off` 不检查也不评分。`chat`/`sync` 不检查。 |
+| `require_evidence` | `true` | `until_done` 任务的最终回复没有 `EVIDENCE:` 时，在同一会话中再次要求依据和 `UNVERIFIED:`（#95）。尝试次数用完则为 `input-required`。 |
+| `notify` | 禁用 | 通过已注册的后端（当前为 `notify_queue`）发送任务状态通知（`completed`、`failed`、`input-required`、`suspended`）。失败后重试一次，仅记录日志，不阻塞任务状态转换。 |
+
+`jobs.json` 通知配置示例（`notify_queue` 通过 `ssh pig` 以 base64 编码写入 `doksamlabs.public.notify_queue`，并按 `git-common-dir` 路由到 `discord:<project>`；编排器不保存 Webhook URL 或数据库凭据）：
+
+```json
+{
+  "notify": {
+    "enabled": true,
+    "backend": "notify_queue",
+    "states": ["completed", "failed", "input-required", "suspended"],
+    "host": "pig",
+    "source": "dok3orchestrator"
+  }
+}
+```
 
 | 任务阶段 | 行为 |
 |---|---|
@@ -150,7 +169,7 @@ dok3orchestrator ask-claude -s review "检查最近提交是否遗漏错误包�
 | `a2a_delegate_to_codex` | 直接向 Codex（`codex exec`）委派任务 | `prompt` | `session_name`, `thread_id`, `sandbox`, `async`, `cwd`, `from_agent` |
 | `a2a_delegate_to_claude` | 直接向 Claude Code（`claude -p`）委派任务 | `prompt` | `session_name`, `session_id`, `permission_mode`, `async`, `cwd`, `from_agent` |
 | `acp_session_control` | 控制运行中的 ACP 会话（`status` \| `cancel` \| `set_mode` \| `set_model` \| `close`） | `action` | `session`, `mode`, `model`, `cwd` |
-| `a2a_send_message` | 向共享看板发送消息（`delegate` \| `review` \| `reply` \| `chat` \| `sync`） | `to_agent`, `content` | `from_agent`, `intent`, `task_id` |
+| `a2a_send_message` | 向共享看板发送消息（`delegate` \| `review` \| `reply` \| `chat` \| `sync`）。`reply_to` 把回复接到原消息的任务，回复按4项评分并存为 `score` | `content` | `to_agent`, `from_agent`, `intent`, `task_id`, `reply_to` |
 | `a2a_receive_messages` | 读取智能体或 `user` 收件箱中的消息 | `agent_id` | `unread_only`, `mark_read` |
 | `a2a_task_status` | 查询任务状态/历史或更新状态 | — | `task_id`, `state` |
 

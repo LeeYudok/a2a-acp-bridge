@@ -174,12 +174,14 @@ func (d *Dispatcher) suspendJob(r *jobRun, job board.TaskJob, res jobTurn, reaso
 		out.StopReason = "interrupted"
 		return turnOutcome{done: true, out: out}
 	}
-	_, err := d.Board.UpdateOwnedJob(r.t.taskID, runnerID, func(t *board.Task) error {
+	task, err := d.Board.UpdateOwnedJob(r.t.taskID, runnerID, func(t *board.Task) error {
 		t.Job.Phase, t.Job.LastError = phase, "보류: "+reason
 		return nil
 	})
 	if err != nil {
 		out.BoardWarning = err.Error()
+	} else {
+		d.notifyTask(r.sessionPolicy, task, "suspended", task.Job.LastError)
 	}
 	r.handOff = true // 작업 폴더 잠금을 푼 뒤 실행 주체를 비운다(releaseSuspended)
 	return turnOutcome{done: true, out: out}
