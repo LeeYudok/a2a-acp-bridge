@@ -89,12 +89,15 @@ func (d *Dispatcher) resumeJob(t board.Task) string {
 
 // interruptJob 은 자동으로 이어갈 수 없는 작업을 사람이 확인할 상태로 둔다
 func (d *Dispatcher) interruptJob(taskID, reason string) {
-	_, _ = d.Board.UpdateOwnedJob(taskID, runnerID, func(t *board.Task) error {
+	task, err := d.Board.UpdateOwnedJob(taskID, runnerID, func(t *board.Task) error {
 		t.State = "input-required"
 		t.Job.Phase = board.JobInterrupted
 		t.Job.LastError = reason
 		return nil
 	})
+	if err == nil {
+		d.notifyTask(nil, task, "input-required", reason)
+	}
 }
 
 func resumePrompt(original string) string {
