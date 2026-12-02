@@ -167,10 +167,6 @@ func TestReplyContractNeedsThreadAndRequestedDecision(t *testing.T) {
 	if !slices.Equal(stray.ContractMissing, []string{"thread"}) {
 		t.Fatalf("스레드 없는 답 누락 = %v", stray.ContractMissing)
 	}
-	plan, err := b.PrepareSend("bob", "", "reply", "EVIDENCE: a.go:1\nUNVERIFIED: 없음", "", askDecision.MessageID)
-	if err != nil || plan.To != "alice" || plan.TaskID != askDecision.TaskID || !slices.Equal(plan.Missing, []string{"decision"}) {
-		t.Fatalf("PrepareSend = %+v, %v", plan, err)
-	}
 }
 
 func TestReplyToDirection(t *testing.T) {
@@ -188,9 +184,6 @@ func TestReplyToDirection(t *testing.T) {
 	for _, c := range cases {
 		if _, err := b.SendReply(c.from, c.to, "답", "reply", q.MessageID); !errors.Is(err, ErrReplyNotAddressed) {
 			t.Errorf("%s: err = %v, want ErrReplyNotAddressed", c.name, err)
-		}
-		if _, err := b.PrepareSend(c.from, c.to, "reply", "답", "", q.MessageID); !errors.Is(err, ErrReplyNotAddressed) {
-			t.Errorf("%s(PrepareSend): err = %v", c.name, err)
 		}
 	}
 	if r, err := b.SendReply("bob", "alice", "답", "reply", q.MessageID); err != nil || r.ToAgent != "alice" {

@@ -1,6 +1,7 @@
 package board
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -50,11 +51,22 @@ func (b *Board) load() (boardState, error) {
 }
 
 func (b *Board) save(st boardState) error {
+	return b.saveContext(context.Background(), st)
+}
+
+func (b *Board) saveContext(ctx context.Context, st boardState) error {
 	st.Coordinator = nil
-	return writeAtomicJSON(b.path, st, "보드")
+	return writeAtomicJSONContext(ctx, b.path, st, "보드")
 }
 
 func writeAtomicJSON(path string, value any, label string) error {
+	return writeAtomicJSONContext(context.Background(), path, value, label)
+}
+
+func writeAtomicJSONContext(ctx context.Context, path string, value any, label string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("%s 디렉터리 생성 실패: %w", label, err)
@@ -75,6 +87,10 @@ func writeAtomicJSON(path string, value any, label string) error {
 		}
 	}()
 	if err := writeTempFile(tmpFile, raw, label); err != nil {
+		return err
+	}
+	// The rename publishes the change. A committed write cannot be cancelled.
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if err := os.Rename(tmpName, path); err != nil {
