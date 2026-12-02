@@ -26,6 +26,11 @@ type watchEvent struct {
 	State       string                  `json:"state,omitempty"`
 	Content     string                  `json:"content,omitempty"`
 	Coordinator *board.CoordinatorLease `json:"coordinator,omitempty"`
+	// 근거·계약·채점(#95·#102). 새 메시지 이벤트에만 붙는다
+	ReplyTo         string            `json:"reply_to,omitempty"`
+	Evidence        string            `json:"evidence,omitempty"`
+	ContractMissing []string          `json:"contract_missing,omitempty"`
+	Score           *board.ReplyScore `json:"score,omitempty"`
 }
 
 func runWatchCmd(ctx context.Context, d *dispatch.Dispatcher, rest []string) error {
@@ -108,6 +113,7 @@ func diffBoard(prev, cur board.Snapshot, agent string, all bool) []watchEvent {
 				Type: "message", Op: "new", MessageID: m.MessageID,
 				FromAgent: m.FromAgent, ToAgent: m.ToAgent,
 				TaskID: m.TaskID, Content: m.Content,
+				ReplyTo: m.ReplyTo, Evidence: m.Evidence, ContractMissing: m.ContractMissing, Score: m.Score,
 			})
 		}
 		if m.ReadAt > 0 && (!seen || old.ReadAt == 0) {

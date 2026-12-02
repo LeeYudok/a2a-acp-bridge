@@ -120,3 +120,41 @@ func assertNoLeftoverTempFiles(t *testing.T, store string) {
 		t.Fatalf("정리되지 않은 임시 파일 발견: %v", matches)
 	}
 }
+
+// TestReceiveInboxNewestWhenTruncated 는 오래된 미읽음이 limit 를 넘게 쌓여도 새 메시지가 결과에 들어오는지 본다(#90).
+func TestReceiveInboxNewestWhenTruncated(t *testing.T) {
+	b := New(filepath.Join(t.TempDir(), "board.json"))
+	for i := range 25 {
+		if _, err := b.SendMessage("agy", "claude", fmt.Sprintf("old-%02d", i), "sync", ""); err != nil {
+			t.Fatalf("SendMessage 실패: %v", err)
+		}
+	}
+	if _, err := b.SendMessage("agy", "claude", "new-reply", "reply", "task-x"); err != nil {
+		t.Fatalf("SendMessage 실패: %v", err)
+	}
+
+	in, err := b.ReceiveInbox("claude", true, false, 20, false)
+	if err != nil {
+		t.Fatalf("ReceiveInbox 실패: %v", err)
+	}
+	if in.Total != 26 || !in.Truncated || len(in.Messages) != 20 {
+		t.Fatalf("total=%d truncated=%v len=%d, 원하는 값 26/true/20", in.Total, in.Truncated, len(in.Messages))
+	}
+	if first, last := in.Messages[0].Content, in.Messages[19].Content; first != "old-06" || last != "new-reply" {
+		t.Fatalf("최근 20건(오래된 순)이어야 합니다: first=%q last=%q", first, last)
+	}
+
+	old, err := b.ReceiveInbox("claude", true, false, 20, true)
+	if err != nil || old.Messages[0].Content != "old-00" || old.Messages[19].Content != "old-19" {
+		t.Fatalf("oldestFirst 는 가장 오래된 20건이어야 합니다: %v", err)
+	}
+
+	// 돌려준 20건만 읽음 처리하고, 고르지 않은 오래된 6건은 미읽음으로 남긴다
+	if _, err := b.ReceiveInbox("claude", true, true, 20, false); err != nil {
+		t.Fatalf("읽음 처리 실패: %v", err)
+	}
+	rest, err := b.ReceiveMessages("claude", true, false, 0)
+	if err != nil || len(rest) != 6 || rest[0].Content != "old-00" || rest[5].Content != "old-05" {
+		t.Fatalf("남은 미읽음이 old-00~old-05 6건이어야 합니다: len=%d err=%v", len(rest), err)
+	}
+}
