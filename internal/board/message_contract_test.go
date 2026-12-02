@@ -22,7 +22,7 @@ func TestEvidenceLevel(t *testing.T) {
 	cases := []struct{ name, content, want string }{
 		{"없음", "다 했습니다.", EvidenceMissing},
 		{"이름표만", "EVIDENCE: 확인했습니다\nUNVERIFIED: 없음", EvidenceWeak},
-		{"보드 ID만", "EVIDENCE: Claude 보드 메시지 msg-faccf2f412 및 LeeYudok/skills#300.", EvidenceWeak},
+		{"보드 ID만", "EVIDENCE: 보드 메시지 msg-a0000000a1 및 example/repo#3.", EvidenceWeak},
 		{"파일:줄", "EVIDENCE: internal/board/board.go:190 에서 state 를 덮어쓴다", EvidencePresent},
 		{"명령 결과", "- **EVIDENCE**:\n- `go test -race ./...` 통과", EvidencePresent},
 		{"커밋", "EVIDENCE: 476cc0d 에서 재현", EvidencePresent},
@@ -62,8 +62,9 @@ func TestCheckMessageContract(t *testing.T) {
 	}
 }
 
-// TestIssue102ExperimentReproduces 는 #102 실측 1(같은 상대·같은 상황, 빈약한 질문 A vs 계약 질문 B)의
-// 실제 보드 메시지를 순서대로 다시 보내 자동 채점이 사람 채점(A 1/4, B 4/4)과 같은지 본다.
+// TestIssue102ExperimentReproduces 는 #102 실측 1(같은 상대·같은 상황, 빈약한 질문 A vs 계약 질문 B)과
+// 구조·근거 형태가 같은 합성 메시지를 순서대로 보내 자동 채점이 사람 채점(A 1/4, B 4/4)과 같은지 본다.
+// fixture 는 공개 레포라 실제 보드 내용 대신 익명 합성본을 쓴다(#118).
 func TestIssue102ExperimentReproduces(t *testing.T) {
 	useContract(t, ContractWarn)
 	raw, err := os.ReadFile(filepath.Join("testdata", "issue102_ab.json"))
@@ -83,20 +84,20 @@ func TestIssue102ExperimentReproduces(t *testing.T) {
 		}
 		got[m.MessageID] = sent
 	}
-	a, b := got["msg-d28d4937c4"], got["msg-ff4e5814fb"]
+	a, b := got["msg-a0000000a3"], got["msg-b0000000b2"]
 	if a.Score == nil || b.Score == nil {
 		t.Fatalf("답 채점이 없다: A=%v B=%v", a.Score, b.Score)
 	}
 	if a.Score.Total != 1 || a.Score.Thread || a.Score.Decision || a.Score.Evidence || !a.Score.Unverified {
 		t.Errorf("A 채점 = %s, want 1/4 (unverified 만)", a.Score)
 	}
-	if b.Score.Total != 4 || b.Score.Answers != got["msg-011ad121f8"].MessageID {
-		t.Errorf("B 채점 = %s (질문 %s), want 4/4 (질문 %s)", b.Score, b.Score.Answers, got["msg-011ad121f8"].MessageID)
+	if b.Score.Total != 4 || b.Score.Answers != got["msg-b0000000b1"].MessageID {
+		t.Errorf("B 채점 = %s (질문 %s), want 4/4 (질문 %s)", b.Score, b.Score.Answers, got["msg-b0000000b1"].MessageID)
 	}
 	if a.Evidence != EvidenceWeak || b.Evidence != EvidencePresent {
 		t.Errorf("근거 수준 A=%s B=%s, want weak/present", a.Evidence, b.Evidence)
 	}
-	if q := got["msg-011ad121f8"]; q.Score != nil || len(q.ContractMissing) != 0 {
+	if q := got["msg-b0000000b1"]; q.Score != nil || len(q.ContractMissing) != 0 {
 		t.Errorf("B 질문(review 꼴 질문)은 채점·누락 표시가 없어야 한다: %v %v", q.Score, q.ContractMissing)
 	}
 }
