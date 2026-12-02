@@ -125,8 +125,8 @@ dok3orchestrator ask-claude -s review "直近コミットでエラーラップ�
 |---|---|---|
 | `close_session_on_done` | `true` | ジョブが `done` に達し、他のリクエストが使っていないワーカーを終了します。名前付きセッションと `resume=session` のセッションは再読み込みできるように保持し、ジョブの記録にはセッション ID を残します。 |
 | `session_idle_ttl` | `"30m"` | 指定時間アイドル状態が続いたワーカーを終了します。`"0"` で無効になります。実行中や待機中の ACP リクエストがあるワーカーは保持します。 |
-| `message_contract` | `"warn"` | ボードメッセージ契約（#102）。`delegate` は目標・根拠資料・質問・制約・回答形式、`review`・`reply` は具体的な `EVIDENCE:` と `UNVERIFIED:` が必要です。`warn` は `contract_missing` を記録し `warnings` で知らせ、`enforce` は拒否し、`off` は検査・採点をしません。`chat`・`sync` は検査しません。 |
-| `require_evidence` | `true` | `until_done` ジョブの最終回答に `EVIDENCE:` がなければ、同じセッションで根拠と `UNVERIFIED:` を再要求します（#95）。試行を使い切ると `input-required` です。 |
+| `message_contract` | `"warn"` | ボードメッセージ契約（#102）。`delegate` は目標・根拠資料・質問・制約・回答形式、`review`・`reply` は具体的な `EVIDENCE:` と `UNVERIFIED:` に加え、質問者のスレッドへの接続（`thread`）と、決定を求められた場合の `DECISION:`（`decision`）が必要です。`warn` は `contract_missing` を記録し `warnings` で知らせ、`enforce` は拒否し、`off` は検査・採点をしません。`chat`・`sync` は検査しません。 |
+| `require_evidence` | `true` | エージェントのジョブ（単発 command 実行器を除く）の最終回答に `EVIDENCE:` がなければ、同じセッションで根拠と `UNVERIFIED:` を再要求します（#95）。試行を使い切ると `input-required` です。`verify` が通れば、そのコマンドを根拠行として残します。 |
 
 | ジョブの段階 | 動作 |
 |---|---|
@@ -154,7 +154,7 @@ dok3orchestrator ask-claude -s review "直近コミットでエラーラップ�
 | `a2a_delegate_to_codex` | Codex（`codex exec`）へ直接委任 | `prompt` | `session_name`, `thread_id`, `sandbox`, `async`, `cwd`, `from_agent` |
 | `a2a_delegate_to_claude` | Claude Code（`claude -p`）へ直接委任 | `prompt` | `session_name`, `session_id`, `permission_mode`, `async`, `cwd`, `from_agent` |
 | `acp_session_control` | 稼働中の ACP セッション制御（`status` \| `cancel` \| `set_mode` \| `set_model` \| `close`） | `action` | `session`, `mode`, `model`, `cwd` |
-| `a2a_send_message` | 共有ボードへメッセージ送信（`delegate` \| `review` \| `reply` \| `chat` \| `sync`）。`reply_to` で元メッセージのタスクに回答をつなぎ、回答は4項目で採点して `score` に残します | `content` | `to_agent`, `from_agent`, `intent`, `task_id`, `reply_to` |
+| `a2a_send_message` | 共有ボードへメッセージ送信（`delegate` \| `review` \| `reply` \| `chat` \| `sync`）。`reply_to` で元メッセージのタスクに回答をつなぎ（回答できるのは元の受信者のみ、運用者 `user` は例外。宛先は元の送信者に固定）、回答は4項目で採点して `score` に残します | `content` | `to_agent`, `from_agent`, `intent`, `task_id`, `reply_to` |
 | `a2a_receive_messages` | エージェントまたは `user` 宛てのメッセージを受信 | `agent_id` | `unread_only`, `mark_read` |
 | `a2a_task_status` | タスク状態・履歴の照会または状態更新 | — | `task_id`, `state` |
 

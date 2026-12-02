@@ -218,7 +218,7 @@ func (d *Dispatcher) runJobVerify(ctx context.Context, r *jobRun, job board.Task
 	case errors.Is(verr, board.ErrJobClosed) || errors.Is(verr, board.ErrNotJobOwner):
 		return agyResult(r.agentID, r.t, res, verr.Error()), true, nil
 	case verr == nil:
-		res2, err := d.closeJob(r, res, "completed", res.Response+"\n\n완료 조건 검증 통과: "+job.Verify, func(j *board.TaskJob) {
+		res2, err := d.closeJob(r, res, "completed", verifiedReply(res.Response, job.Verify), func(j *board.TaskJob) {
 			j.Verified, j.LastError = true, ""
 		})
 		return res2, true, err

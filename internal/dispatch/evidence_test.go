@@ -3,6 +3,8 @@ package dispatch
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -73,7 +75,7 @@ func TestSendMessageContractModesAndReplyTo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if w := raw.(board.Message).Warnings; len(w) != 1 || !strings.Contains(w[0], "reply_to") {
+	if w := raw.(board.Message).Warnings; len(w) != 2 || w[0] != "contract: missing thread" || !strings.Contains(w[1], "reply_to") {
 		t.Fatalf("스레드 없는 reply 경고 = %v", w)
 	}
 
@@ -93,5 +95,48 @@ func TestSendMessageContractModesAndReplyTo(t *testing.T) {
 	raw, err = d.CallTool(ctx, "a2a_send_message", map[string]any{"from_agent": "codex", "to_agent": "claude", "intent": "chat", "content": "설정이 틀려도 보낸다"})
 	if err != nil || len(raw.(board.Message).Warnings) != 1 {
 		t.Fatalf("틀린 jobs.json 에서 전송 = %v, %v", raw, err)
+	}
+}
+
+// verify 가 통과한 완료는 오케스트레이터가 실행한 검증 명령을 근거로 남기고 다시 묻지 않는다(#118)
+func TestVerifiedCompletionRecordsEvidence(t *testing.T) {
+	writeJobsConfig(t, `{"require_evidence":true}`)
+	d := newTestDispatcher(t, newMockPool(t))
+	task := delegateAgy(t, d, map[string]any{"prompt": "검증으로 끝내기", "verify": "true"})
+	last := task.Messages[len(task.Messages)-1]
+	if task.State != "completed" || task.Job.Attempts != 1 || !task.Job.Verified {
+		t.Fatalf("결과 = %s/%d verified=%v", task.State, task.Job.Attempts, task.Job.Verified)
+	}
+	if last.Evidence != board.EvidencePresent || !strings.Contains(last.Content, "EVIDENCE: `true` 종료 코드 0") {
+		t.Fatalf("검증 통과 답 근거 = %s, 내용 %q", last.Evidence, last.Content)
+	}
+}
+
+// until_done 을 끈 에이전트 작업도 근거 없이 끝나면 되묻는다(#118). command 실행기만 예외다.
+func TestSingleTurnJobStillAsksForEvidence(t *testing.T) {
+	writeJobsConfig(t, `{"require_evidence":true}`)
+	d := newTestDispatcher(t, newMockPool(t))
+	task := delegateAgy(t, d, map[string]any{"prompt": "한 번에 " + acptest.EvidenceOnAsk, "until_done": false})
+	if task.State != "completed" || task.Job.Attempts != 2 || task.Messages[len(task.Messages)-1].Evidence != board.EvidencePresent {
+		t.Fatalf("결과 = %s/%d", task.State, task.Job.Attempts)
+	}
+}
+
+// command 실행기(일회성 CLI)는 완료 계약을 모르므로 근거를 되묻지 않는다(#118)
+func TestCommandExecutorIsNotAskedForEvidence(t *testing.T) {
+	writeJobsConfig(t, `{"require_evidence":true}`)
+	dir := t.TempDir()
+	agentsFile := filepath.Join(dir, "agents.json")
+	if err := os.WriteFile(agentsFile, []byte(`[{"id":"echoer","name":"Echoer","endpoint":"echo","executor":{"type":"command","command":["/bin/echo"]}}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("A2A_AGENTS_FILE", agentsFile)
+	d := &Dispatcher{Board: board.New(filepath.Join(dir, "board.json")), DefaultCwd: dir, Caller: "codex"}
+	raw, err := d.CallTool(context.Background(), "a2a_delegate_to_agent", map[string]any{"agent_id": "echoer", "prompt": "hello-cmd"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res := raw.(CommandDelegateResult); res.Response != "hello-cmd" {
+		t.Fatalf("Response = %q, want hello-cmd(되묻기 없이 한 번에 끝)", res.Response)
 	}
 }
