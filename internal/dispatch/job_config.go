@@ -25,7 +25,7 @@ type jobsConfig struct {
 	// Judge 는 완료 판정 기본값이다: "auto"(기본) 또는 "off".
 	Judge string `json:"judge,omitempty"`
 	// JudgeAgents 는 완료 판정자 후보 순서다. 비어 있으면 DefaultFallback 을 쓴다.
-	JudgeAgents        []string       `json:"judge_agents,omitempty"`
+	JudgeAgents        []string        `json:"judge_agents,omitempty"`
 	CloseSessionOnDone *bool           `json:"close_session_on_done,omitempty"`
 	SessionIdleTTL     string          `json:"session_idle_ttl,omitempty"`
 	NotifyRaw          json.RawMessage `json:"notify,omitempty"`
