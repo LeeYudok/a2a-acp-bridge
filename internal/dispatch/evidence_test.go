@@ -61,13 +61,13 @@ func TestSendMessageContractModesAndReplyTo(t *testing.T) {
 		t.Fatalf("warn 결과 = missing %v warnings %v", q.ContractMissing, q.Warnings)
 	}
 
-	raw, err = d.CallTool(ctx, "a2a_send_message", map[string]any{"from_agent": "codex", "intent": "reply", "reply_to": q.MessageID,
+	raw, err = d.CallTool(ctx, "a2a_send_message", map[string]any{"from_agent": "codex", "reply_to": q.MessageID,
 		"content": "DECISION: 함\nEVIDENCE: internal/board/board.go:190 확인\nUNVERIFIED: 없음"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	r := raw.(board.Message)
-	if r.TaskID != q.TaskID || r.ToAgent != "claude" || r.Score == nil || r.Score.Total != 4 || len(r.Warnings) != 0 {
+	if r.Intent != "reply" || r.TaskID != q.TaskID || r.ToAgent != "claude" || r.Score == nil || r.Score.Total != 4 || len(r.Warnings) != 0 {
 		t.Fatalf("reply_to 답 = task %s to %s score %v warnings %v", r.TaskID, r.ToAgent, r.Score, r.Warnings)
 	}
 
@@ -138,5 +138,65 @@ func TestCommandExecutorIsNotAskedForEvidence(t *testing.T) {
 	}
 	if res := raw.(CommandDelegateResult); res.Response != "hello-cmd" {
 		t.Fatalf("Response = %q, want hello-cmd(되묻기 없이 한 번에 끝)", res.Response)
+	}
+}
+
+func TestSendReplyOperatorRequiresTrustedActor(t *testing.T) {
+	writeJobsConfig(t, `{"message_contract":"warn"}`)
+	d := newTestDispatcher(t, nil)
+	q, err := d.Board.SendMessage("claude", "codex", "질문", "chat", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := map[string]any{"from_agent": "user", "reply_to": q.MessageID, "content": "답"}
+	anonymous := WithPrivilegedActor(context.Background(), "")
+	if _, err := d.CallTool(anonymous, "a2a_send_message", args); !errors.Is(err, board.ErrReplyNotAddressed) {
+		t.Fatalf("payload operator = %v", err)
+	}
+	operator := WithPrivilegedActor(anonymous, board.OperatorAgent)
+	raw, err := d.CallTool(operator, "a2a_send_message", args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if msg := raw.(board.Message); msg.FromAgent != board.OperatorAgent || msg.ToAgent != q.FromAgent {
+		t.Fatalf("authenticated operator reply = %+v", msg)
+	}
+}
+
+func TestSendMessageCancellationAndRequestReplay(t *testing.T) {
+	writeJobsConfig(t, `{"message_contract":"warn"}`)
+	d := newTestDispatcher(t, nil)
+	q, err := d.Board.SendMessage("claude", "codex", "질문", "chat", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := board.WithMessageRequestKey(context.Background(), "test-session:42")
+	args := map[string]any{"from_agent": "codex", "reply_to": q.MessageID, "content": "답"}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := d.CallTool(canceled, "a2a_send_message", args); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled send = %v", err)
+	}
+	first, err := d.CallTool(ctx, "a2a_send_message", args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := d.CallTool(ctx, "a2a_send_message", args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := d.Board.GetTask(q.TaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.(board.Message).MessageID != second.(board.Message).MessageID || len(task.Messages) != 2 {
+		t.Fatalf("request replay added messages: %d", len(task.Messages))
+	}
+}
+
+func TestVerifiedReplyPrioritizesExecutedCommand(t *testing.T) {
+	reply := verifiedReply("EVIDENCE: 이슈 #118\nUNVERIFIED: 없음", "true")
+	if board.EvidenceLevel(reply) != board.EvidencePresent || !strings.HasPrefix(reply, "EVIDENCE: `true` 종료 코드 0") {
+		t.Fatalf("verified reply = %q", reply)
 	}
 }

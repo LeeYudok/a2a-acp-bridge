@@ -217,16 +217,17 @@ func (d *Dispatcher) runJobVerify(ctx context.Context, r *jobRun, job board.Task
 	switch {
 	case errors.Is(verr, board.ErrJobClosed) || errors.Is(verr, board.ErrNotJobOwner):
 		return agyResult(r.agentID, r.t, res, verr.Error()), true, nil
-	case verr == nil:
-		res2, err := d.closeJob(r, res, "completed", verifiedReply(res.Response, job.Verify), func(j *board.TaskJob) {
-			j.Verified, j.LastError = true, ""
-		})
-		return res2, true, err
 	case deadlineHit(ctx):
 		oc := d.suspendJob(r, job, res, "완료 조건 검증 중 실행 시간 상한에 걸림", board.JobVerifying)
 		return oc.out, true, oc.err
 	case ctx.Err() != nil:
 		res2, err := d.closeJob(r, res, "canceled", "완료 조건 검증 중 취소됨", nil)
+		return res2, true, err
+	case verr == nil:
+		res.Response = verifiedReply(res.Response, job.Verify)
+		res2, err := d.closeJob(r, res, "completed", res.Response, func(j *board.TaskJob) {
+			j.Verified, j.LastError = true, ""
+		})
 		return res2, true, err
 	case job.Attempts >= job.MaxAttempts:
 		reason := fmt.Sprintf("완료 조건 검증 실패(%d/%d회): %s\n%s", job.Attempts, job.MaxAttempts, job.Verify, out)
