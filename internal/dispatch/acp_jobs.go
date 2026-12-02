@@ -262,8 +262,11 @@ func (d *Dispatcher) closeJob(r *jobRun, res jobTurn, state, content string, mut
 	}
 	if err := d.Board.FinishOwnedJob(r.t.taskID, runnerID, r.agentID, r.t.from, content, state, res.SessionID, update); err != nil {
 		out.BoardWarning = err.Error()
-	} else if state == "completed" || state == "failed" || state == "canceled" {
-		r.releaseFinishedSession(keepSession)
+	} else {
+		if state == "completed" || state == "failed" || state == "canceled" {
+			r.releaseFinishedSession(keepSession)
+		}
+		d.notifyJob(r.sessionPolicy, r.t.taskID, r.agentID, state, r.t.cwd, content)
 	}
 	return out, nil
 }

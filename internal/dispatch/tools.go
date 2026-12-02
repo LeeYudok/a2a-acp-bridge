@@ -46,6 +46,7 @@ func withJobProps(props map[string]any) map[string]any {
 		map[string]any{"type": "string", "enum": []string{"none", "off"}},
 	}, "description": "대체 에이전트 ID 목록 또는 \"none\". 생략하면 jobs.json default_fallback 을 쓴다. 시도를 다 쓰거나 사용량 한도·세션 재연결 실패면 같은 작업 ID 로 다음 에이전트에 넘긴다"}
 	props["judge"] = enumProp([]string{"auto", "off"})
+	props["require_evidence"] = map[string]any{"type": "boolean", "description": "기본 true(jobs.json require_evidence). 최종 답에 EVIDENCE 줄이 없으면 같은 세션에 근거를 다시 요구한다(#95)"}
 	props["hold_lease"] = map[string]any{"type": "boolean", "description": "위임자가 지휘자면 작업이 도는 동안 리스를 만료 전에 갱신한다"}
 	return props
 }
@@ -155,14 +156,15 @@ func Tools() []ToolSchema {
 		},
 		{
 			Name:        "a2a_send_message",
-			Description: "공유 A2A 메시지 보드에 다른 에이전트(agy, codex, claude) 앞으로 메시지/태스크를 남깁니다.",
+			Description: "공유 A2A 메시지 보드에 다른 에이전트(agy, codex, claude) 앞으로 메시지/태스크를 남깁니다. 메시지 계약(#102): delegate 는 목표·근거 자료·범위(물을 것)·제약·답 형식, review·reply 는 EVIDENCE(파일:줄·URL·커밋·명령)·UNVERIFIED 줄이 필요합니다. 빠지면 warnings·contract_missing 에 기록되고, jobs.json message_contract=enforce 면 거절됩니다. 답은 reply_to 로 원 메시지에 잇습니다.",
 			InputSchema: objectSchema(map[string]any{
 				"from_agent": fromProp(),
 				"to_agent":   enumProp(agents.IDs()),
 				"content":    strProp("전달할 메시지 본문"),
 				"intent":     enumProp(intentEnum),
 				"task_id":    strProp("연결할 태스크 ID (선택)"),
-			}, "to_agent", "content"),
+				"reply_to":   strProp("답하는 메시지 ID(선택). 주면 원 메시지의 task_id 를 이어 쓰고, to_agent 를 비우면 원 발신자에게 보낸다"),
+			}, "content"),
 		},
 		{
 			Name:        "a2a_receive_messages",

@@ -87,6 +87,7 @@ func seedOrphan(t *testing.T, d *Dispatcher, resume, session string, pid int) st
 	spec := board.TaskJob{
 		Agent: "agy", Prompt: "원래 요청", Cwd: t.TempDir(), Resume: resume, Phase: board.JobRunning,
 		Attempts: 1, MaxAttempts: 3, Runner: "old-runner", RunnerPID: pid,
+		SkipEvidence: true, // 가짜 에이전트는 EVIDENCE 없이 답한다. 근거 되묻기는 evidence_test.go 가 본다
 	}
 	if _, err := d.Board.UpdateTaskJob(msg.TaskID, &spec, nil); err != nil {
 		t.Fatalf("작업 명세 저장 실패: %v", err)

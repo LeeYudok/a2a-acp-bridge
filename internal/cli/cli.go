@@ -18,7 +18,7 @@ import (
 
 const defaultCommandTimeout = 3 * time.Minute
 
-const usage = "서브커맨드가 필요합니다 (mcp | serve-a2a | cards | ask-agent | ask-group | group | checkpoint | restore | cleanup-worktree | ask-agy | agy-sessions | ask-codex | ask-claude | sessions | cancel | set-mode | set-model | close | send | inbox | coord | pool | role | prompt-template | watch | recover)"
+const usage = "서브커맨드가 필요합니다 (mcp | serve-a2a | cards | ask-agent | ask-group | group | checkpoint | restore | cleanup-worktree | ask-agy | agy-sessions | ask-codex | ask-claude | sessions | cancel | set-mode | set-model | close | send | msg-template | prompt-template | inbox | coord | pool | role | watch | recover)"
 
 // Run 은 os.Args[1:] 를 받아 서브커맨드를 실행한다
 func Run(args []string) error {
@@ -82,6 +82,8 @@ func dispatchSubcommand(ctx context.Context, d *dispatch.Dispatcher, cwd, sub st
 		return runSessionCtrlCmd(ctx, d, cwd, sub, rest)
 	case "send":
 		return runSendCmd(ctx, d, rest)
+	case "msg-template":
+		return runMsgTemplateCmd(rest)
 	case "inbox":
 		return runInboxCmd(ctx, d, rest)
 	case "watch":
