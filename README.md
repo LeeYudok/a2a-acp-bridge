@@ -211,6 +211,23 @@ Set `stall_timeout` in `jobs.json` to a positive duration such as `10m` (the def
 | `session_idle_ttl` | `"30m"` | Stops workers after the configured idle duration. `"0"` disables idle eviction. Active and queued ACP requests are protected. An evicted worker's session can be loaded again when the runtime supports it. |
 | `message_contract` | `"warn"` | Board message contract (#102). `delegate` needs goal, sources, ask, constraints and reply format labels. `review` and `reply` need a concrete `EVIDENCE:` block and an `UNVERIFIED:` line, must continue the asker's thread (`thread`), and need `DECISION:` when the question asked for one (`decision`). `warn` records `contract_missing` and returns `warnings`; `enforce` rejects those messages; `off` skips checks and scoring. `chat` and `sync` are never checked. |
 | `require_evidence` | `true` | See the `require_evidence` job option. |
+| `notify` | disabled | Sends job status notifications (`completed`, `failed`, `input-required`, `suspended`) via a registered backend (currently `notify_queue`). Delivery retries once on failure and logs errors without blocking job state transitions. |
+
+Example `jobs.json` notification configuration (`notify_queue` inserts into `doksamlabs.public.notify_queue` over `ssh pig` using base64-encoded values and `discord:<project>` resolved from `git-common-dir`; no webhook URLs or DB credentials are stored in `dok3orchestrator`):
+
+```json
+{
+  "notify": {
+    "enabled": true,
+    "backend": "notify_queue",
+    "states": ["completed", "failed", "input-required", "suspended"],
+    "host": "pig",
+    "source": "dok3orchestrator"
+  }
+}
+```
+
+Omit `states` to receive all four states, or restrict it (for example `["failed", "input-required"]`) to alert only when intervention is needed.
 
 | Job phase | What happens |
 |---|---|
