@@ -95,6 +95,9 @@ func loadJobsConfig() (jobsConfig, error) {
 	default:
 		return jobsConfig{}, fmt.Errorf("jobs.json prompt_contract 는 %s·%s·%s 중 하나여야 합니다: %q", contractEnforce, contractWarn, contractOff, cfg.PromptContract)
 	}
+	if err := board.SetMessageContract(cfg.MessageContract); err != nil {
+		return jobsConfig{}, fmt.Errorf("jobs.json %w", err)
+	}
 	if len(cfg.NotifyRaw) > 0 && string(cfg.NotifyRaw) != "null" {
 		var nc notify.Config
 		if err := json.Unmarshal(cfg.NotifyRaw, &nc); err != nil {

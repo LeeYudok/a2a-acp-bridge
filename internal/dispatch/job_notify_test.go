@@ -76,7 +76,7 @@ func TestJobNotifyStateFilterAndFailureIsolation(t *testing.T) {
 	fastNotifyRetry(t)
 
 	t.Run("completed filtered out when only failed and input-required enabled", func(t *testing.T) {
-		writeJobsConfig(t, `{"notify":{"enabled":true,"states":["failed","input-required"]}}`)
+		writeJobsOffContract(t, `{"notify":{"enabled":true,"states":["failed","input-required"]}}`)
 		rec := &recordingNotifier{}
 		d := newTestDispatcher(t, newMockPool(t))
 		d.Notifier = rec
@@ -92,7 +92,7 @@ func TestJobNotifyStateFilterAndFailureIsolation(t *testing.T) {
 	})
 
 	t.Run("failed verify sends failed notification", func(t *testing.T) {
-		writeJobsConfig(t, `{"notify":{"enabled":true,"states":["failed","input-required"]}}`)
+		writeJobsOffContract(t, `{"notify":{"enabled":true,"states":["failed","input-required"]}}`)
 		rec := &recordingNotifier{}
 		d := newTestDispatcher(t, newMockPool(t))
 		d.Notifier = rec
@@ -114,7 +114,7 @@ func TestJobNotifyStateFilterAndFailureIsolation(t *testing.T) {
 	})
 
 	t.Run("notify error retries once without blocking completion", func(t *testing.T) {
-		writeJobsConfig(t, `{"notify":{"enabled":true}}`)
+		writeJobsOffContract(t, `{"notify":{"enabled":true}}`)
 		rec := &recordingNotifier{fail: func(int) error { return errors.New("ssh down") }}
 		d := newTestDispatcher(t, newMockPool(t))
 		d.Notifier = rec
@@ -140,7 +140,7 @@ func TestJobNotifyStateFilterAndFailureIsolation(t *testing.T) {
 	})
 
 	t.Run("suspended and input-required transitions notify", func(t *testing.T) {
-		writeJobsConfig(t, `{"notify":{"enabled":true,"states":["suspended","input-required"]}}`)
+		writeJobsOffContract(t, `{"notify":{"enabled":true,"states":["suspended","input-required"]}}`)
 		rec := &recordingNotifier{}
 		d := newTestDispatcher(t, newMockPool(t))
 		d.Notifier = rec
@@ -187,7 +187,7 @@ func TestJobNotifyQueueViaFakeSSH(t *testing.T) {
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("FAKE_SSH_LOG", logFile)
 
-	writeJobsConfig(t, `{"notify":{"enabled":true,"backend":"notify_queue","states":["completed"]}}`)
+	writeJobsOffContract(t, `{"notify":{"enabled":true,"backend":"notify_queue","states":["completed"]}}`)
 	d := newTestDispatcher(t, newMockPool(t))
 	task := delegateAgy(t, d, map[string]any{"prompt": "hello notify_queue", "verify": "true"})
 	d.Wait()

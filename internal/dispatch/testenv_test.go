@@ -29,7 +29,7 @@ func isolatePromptContractOff() func() {
 		return func() {}
 	}
 	path := filepath.Join(dir, "jobs.json")
-	_ = os.WriteFile(path, []byte(`{"prompt_contract":"off"}`), 0o600)
+	_ = os.WriteFile(path, []byte(`{"prompt_contract":"off","require_evidence":false}`), 0o600)
 	_ = os.Setenv("A2A_JOBS_FILE", path)
 	return func() { _ = os.RemoveAll(dir) }
 }

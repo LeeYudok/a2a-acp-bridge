@@ -217,12 +217,16 @@ func writeJobsConfig(t *testing.T, body string) {
 // 계약 자체 시험은 TestPromptContract* 가 맡는다.
 func writeJobsOffContract(t *testing.T, rest string) {
 	t.Helper()
+	// 계약 동작 검사가 아닌 테스트는 EVIDENCE 계약 부속서(#98)가 검사 방해를 안 하게 근거 되묻기(#95)도 끈다
 	path := filepath.Join(t.TempDir(), "jobs.json")
-	body := `{"prompt_contract":"off"`
-	if inner := strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(rest), "{"), "}"); strings.TrimSpace(inner) != "" {
-		body += "," + strings.TrimSpace(inner)
+	pairs := []string{`"prompt_contract":"off"`}
+	if !strings.Contains(rest, "require_evidence") {
+		pairs = append(pairs, `"require_evidence":false`)
 	}
-	body += "}"
+	if inner := strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(rest), "{"), "}"); strings.TrimSpace(inner) != "" {
+		pairs = append(pairs, strings.TrimSpace(inner))
+	}
+	body := "{" + strings.Join(pairs, ",") + "}"
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
