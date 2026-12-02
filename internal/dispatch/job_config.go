@@ -26,9 +26,10 @@ type jobsConfig struct {
 	Judge string `json:"judge,omitempty"`
 	// JudgeAgents 는 완료 판정자 후보 순서다. 비어 있으면 DefaultFallback 을 쓴다.
 	JudgeAgents        []string       `json:"judge_agents,omitempty"`
-	CloseSessionOnDone *bool          `json:"close_session_on_done,omitempty"`
-	SessionIdleTTL     string         `json:"session_idle_ttl,omitempty"`
-	Notify             *notify.Config `json:"notify,omitempty"`
+	CloseSessionOnDone *bool           `json:"close_session_on_done,omitempty"`
+	SessionIdleTTL     string          `json:"session_idle_ttl,omitempty"`
+	NotifyRaw          json.RawMessage `json:"notify,omitempty"`
+	Notify             *notify.Config  `json:"-"`
 }
 
 func (c jobsConfig) idleTTL() (time.Duration, error) {
@@ -78,10 +79,16 @@ func loadJobsConfig() (jobsConfig, error) {
 	if _, err := cfg.idleTTL(); err != nil {
 		return jobsConfig{}, err
 	}
-	if cfg.Notify != nil {
-		if err := cfg.Notify.Validate(); err != nil {
+	if len(cfg.NotifyRaw) > 0 && string(cfg.NotifyRaw) != "null" {
+		var nc notify.Config
+		if err := json.Unmarshal(cfg.NotifyRaw, &nc); err != nil {
 			log.Printf("dok3orchestrator jobs.json notify config ignored (%s): %v", path, err)
 			cfg.Notify = &notify.Config{Enabled: false}
+		} else if err := nc.Validate(); err != nil {
+			log.Printf("dok3orchestrator jobs.json notify config ignored (%s): %v", path, err)
+			cfg.Notify = &notify.Config{Enabled: false}
+		} else {
+			cfg.Notify = &nc
 		}
 	}
 	return cfg, nil
