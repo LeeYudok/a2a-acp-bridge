@@ -134,6 +134,7 @@ func isAnswerIntent(intent string) bool { return intent == "review" || intent ==
 // CheckMessageContract 는 intent 에 맞는 필수 항목 가운데 빠진 것을 돌려준다.
 // delegate 는 질문 항목(goal·sources·ask·constraints·reply_format),
 // review·reply 는 답 항목(evidence·unverified)을 본다. chat·sync 는 권장만이라 검사하지 않는다.
+// 보드 맥락이 필요한 thread·decision 은 PrepareSend·기록 시점의 contractMissing 이 더한다.
 func CheckMessageContract(intent, content string) []string {
 	var missing []string
 	switch {
@@ -182,13 +183,94 @@ func annotateMessage(st *boardState, msg *Message) {
 	if MessageContract() == ContractOff {
 		return
 	}
-	msg.ContractMissing = CheckMessageContract(msg.Intent, msg.Content)
-	if !isAnswerIntent(msg.Intent) || (msg.Intent == "review" && looksLikeQuestion(msg.Content)) {
+	msg.ContractMissing = contractMissing(st.Messages, *msg)
+	if !isAnswer(*msg) {
 		return
 	}
 	msg.Evidence = EvidenceLevel(msg.Content)
 	s := scoreReply(st.Messages, *msg)
 	msg.Score = &s
+}
+
+// isAnswer 는 채점·스레드 검사를 받는 답인지 알려 준다. 질문 꼴 review(판단 요청)는 답이 아니다.
+func isAnswer(m Message) bool {
+	return isAnswerIntent(m.Intent) && !(m.Intent == "review" && looksLikeQuestion(m.Content))
+}
+
+// contractMissing 은 본문 검사(CheckMessageContract)에 보드 맥락이 필요한 답 항목을 더한다(#102·#118):
+// thread — 상대가 나에게 보낸 질문과 같은 작업(또는 reply_to)에 잇지 않았다.
+// decision — 질문이 DECISION 을 요구했는데 답에 DECISION 줄이 없다.
+func contractMissing(prev []Message, msg Message) []string {
+	missing := CheckMessageContract(msg.Intent, msg.Content)
+	if !isAnswer(msg) {
+		return missing
+	}
+	s := scoreReply(prev, msg)
+	if !s.Thread {
+		missing = append(missing, "thread")
+	}
+	if q, ok := findMessage(prev, s.Answers); ok && reDecision.MatchString(q.Content) && !s.Decision {
+		missing = append(missing, "decision")
+	}
+	return missing
+}
+
+// ErrReplyNotAddressed 는 나에게 온 메시지가 아닌 것에 reply_to 로 답을 이으려 할 때 반환한다(#118)
+var ErrReplyNotAddressed = errors.New("reply_to 는 나에게 온 메시지에만 이을 수 있음")
+
+// OperatorAgent 는 사람 운영자다. 운영자는 보드의 어느 메시지에도 답을 이을 수 있다(받는 사람은 원 발신자로 고정).
+const OperatorAgent = "user"
+
+// checkReplyDirection 은 reply_to 답의 방향을 검사하고 받는 사람을 정한다(#118).
+// 답하는 사람은 원 메시지의 수신자여야 하고(운영자 user 는 예외), 받는 사람은 원 발신자다.
+// 자기 메시지에 답을 잇는 것은 운영자도 허용하지 않는다.
+func checkReplyDirection(orig Message, from, to string) (string, error) {
+	switch {
+	case orig.FromAgent == from:
+		return "", fmt.Errorf("reply_to %s: 자기 메시지에는 답을 이을 수 없음: %w", orig.MessageID, ErrReplyNotAddressed)
+	case orig.ToAgent != from && from != OperatorAgent:
+		return "", fmt.Errorf("reply_to %s 의 수신자는 %s 인데 %s 가 답함: %w", orig.MessageID, orig.ToAgent, from, ErrReplyNotAddressed)
+	case to != "" && to != orig.FromAgent:
+		return "", fmt.Errorf("reply_to %s 의 답은 원 발신자 %s 에게만 보낼 수 있음(받는 사람 %s): %w", orig.MessageID, orig.FromAgent, to, ErrReplyNotAddressed)
+	}
+	return orig.FromAgent, nil
+}
+
+// SendPlan 은 보내기 전에 정한 받는 사람·작업과 계약 누락 항목이다
+type SendPlan struct {
+	To      string
+	TaskID  string
+	Missing []string
+}
+
+// PrepareSend 는 메시지를 기록하지 않고 받는 사람·작업을 정하고 계약 누락 항목을 계산한다.
+// enforce 모드에서 보내기 전에 거절할지 판단하는 데 쓴다. reply_to 가 있으면 방향과 task_id 일치를 검사한다.
+func (b *Board) PrepareSend(from, to, intent, content, taskID, replyTo string) (SendPlan, error) {
+	plan := SendPlan{To: to, TaskID: taskID}
+	err := b.withLock(func() error {
+		st, err := b.load()
+		if err != nil {
+			return err
+		}
+		if replyTo != "" {
+			orig, ok := findMessage(st.Messages, replyTo)
+			if !ok {
+				return fmt.Errorf("reply_to %s: %w", replyTo, ErrMessageNotFound)
+			}
+			if taskID != "" && taskID != orig.TaskID {
+				return fmt.Errorf("task_id %s 와 reply_to %s 의 task_id %s 가 다릅니다", taskID, replyTo, orig.TaskID)
+			}
+			if plan.To, err = checkReplyDirection(orig, from, to); err != nil {
+				return err
+			}
+			plan.TaskID = orig.TaskID
+		}
+		plan.Missing = contractMissing(st.Messages, Message{
+			TaskID: plan.TaskID, FromAgent: from, ToAgent: plan.To, Intent: intent, Content: content, ReplyTo: replyTo,
+		})
+		return nil
+	})
+	return plan, err
 }
 
 // scoreReply 는 답을 #102 의 4항목으로 채점한다. 질문은 reply_to 가 있으면 그 메시지,
@@ -222,7 +304,7 @@ func scoreReply(prev []Message, reply Message) ReplyScore {
 }
 
 // SendReply 는 replyTo 메시지의 task_id 를 이어 받아 답을 기록한다(#95 보강: reply 스레드).
-// replyTo 가 비면 SendMessage 와 같다. 원 메시지가 없으면 ErrMessageNotFound 다.
+// 원 메시지가 없으면 ErrMessageNotFound, 방향이 맞지 않으면 ErrReplyNotAddressed 다(#118).
 func (b *Board) SendReply(fromAgent, toAgent, content, intent, replyTo string) (Message, error) {
 	if intent == "" {
 		intent = "reply"
@@ -237,8 +319,8 @@ func (b *Board) SendReply(fromAgent, toAgent, content, intent, replyTo string) (
 		if !ok {
 			return fmt.Errorf("reply_to %s: %w", replyTo, ErrMessageNotFound)
 		}
-		if toAgent == "" {
-			toAgent = orig.FromAgent
+		if toAgent, err = checkReplyDirection(orig, fromAgent, toAgent); err != nil {
+			return err
 		}
 		state := "submitted"
 		if intent == "reply" {

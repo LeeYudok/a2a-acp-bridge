@@ -142,3 +142,61 @@ func TestContractOffRecordsNothing(t *testing.T) {
 		t.Fatal("알 수 없는 모드를 받아들였다")
 	}
 }
+
+func TestReplyContractNeedsThreadAndRequestedDecision(t *testing.T) {
+	useContract(t, ContractWarn)
+	b := New(filepath.Join(t.TempDir(), "board.json"))
+	askDecision, err := b.SendMessage("alice", "bob", "## 목표\n고른다\n## 근거 자료\n- a.go:1\n## 물을 것\nA/B\n## 제약\n없음\n## 답 형식\nDECISION: A|B\nEVIDENCE·UNVERIFIED", "delegate", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	noDecision, err := b.SendReply("bob", "", "EVIDENCE: a.go:1 확인\nUNVERIFIED: 없음", "reply", askDecision.MessageID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(noDecision.ContractMissing, []string{"decision"}) {
+		t.Fatalf("결정 요청에 DECISION 없는 답 누락 = %v", noDecision.ContractMissing)
+	}
+	// 결정 요청이 없는 질문에는 DECISION 을 요구하지 않는다(기존 의도와 호환)
+	plain, _ := b.SendMessage("alice", "bob", "## 목표\n확인\n## 근거 자료\n- a.go:1\n## 물을 것\n상태\n## 제약\n없음\n## 답 형식\nEVIDENCE·UNVERIFIED", "delegate", "")
+	ok, err := b.SendReply("bob", "", "EVIDENCE: a.go:1 확인\nUNVERIFIED: 없음", "reply", plain.MessageID)
+	if err != nil || len(ok.ContractMissing) != 0 {
+		t.Fatalf("결정 요청 없는 질문의 답 누락 = %v, %v", ok.ContractMissing, err)
+	}
+	stray, _ := b.SendMessage("bob", "alice", "EVIDENCE: a.go:1\nUNVERIFIED: 없음", "reply", "")
+	if !slices.Equal(stray.ContractMissing, []string{"thread"}) {
+		t.Fatalf("스레드 없는 답 누락 = %v", stray.ContractMissing)
+	}
+	plan, err := b.PrepareSend("bob", "", "reply", "EVIDENCE: a.go:1\nUNVERIFIED: 없음", "", askDecision.MessageID)
+	if err != nil || plan.To != "alice" || plan.TaskID != askDecision.TaskID || !slices.Equal(plan.Missing, []string{"decision"}) {
+		t.Fatalf("PrepareSend = %+v, %v", plan, err)
+	}
+}
+
+func TestReplyToDirection(t *testing.T) {
+	b := New(filepath.Join(t.TempDir(), "board.json"))
+	q, err := b.SendMessage("alice", "bob", "질문", "chat", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct{ name, from, to string }{
+		{"수신자가 아닌 제3자", "carol", ""},
+		{"자기 메시지", "alice", ""},
+		{"원 발신자가 아닌 곳으로", "bob", "carol"},
+		{"운영자도 받는 사람을 바꿀 수 없음", OperatorAgent, "carol"},
+	}
+	for _, c := range cases {
+		if _, err := b.SendReply(c.from, c.to, "답", "reply", q.MessageID); !errors.Is(err, ErrReplyNotAddressed) {
+			t.Errorf("%s: err = %v, want ErrReplyNotAddressed", c.name, err)
+		}
+		if _, err := b.PrepareSend(c.from, c.to, "reply", "답", "", q.MessageID); !errors.Is(err, ErrReplyNotAddressed) {
+			t.Errorf("%s(PrepareSend): err = %v", c.name, err)
+		}
+	}
+	if r, err := b.SendReply("bob", "alice", "답", "reply", q.MessageID); err != nil || r.ToAgent != "alice" {
+		t.Fatalf("수신자의 답 = %+v, %v", r, err)
+	}
+	if r, err := b.SendReply(OperatorAgent, "", "운영자 답", "reply", q.MessageID); err != nil || r.ToAgent != "alice" || r.TaskID != q.TaskID {
+		t.Fatalf("운영자 답 = %+v, %v", r, err)
+	}
+}
