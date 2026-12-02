@@ -10,7 +10,7 @@
 - **動的エグゼキューター（`agents.json`）**: `pi`（`pi -p --mode json --session-id` マルチターン・セッション再開）、`hermes`（`hermes acp --accept-hooks` ACP 常駐セッション）、汎用 `command` CLI
 - **インターフェース**: MCP stdio サーバー（`dok3orchestrator mcp`）、A2A HTTP サーバー（`serve-a2a`）、CLI（`ask-agent`、`ask-agy`、`ask-codex`、`ask-claude`、`coord`、`pool`、`cards`）
 
-MCP stdio はツールを並行して実行するため、委任中もメッセージを送信できます。`notifications/cancelled` は指定した ID の要求を取り消します。保存前に取り消したメッセージは記録されません。同じ MCP セッション内で要求 ID を再送しても、メッセージは一度だけ記録されます。
+MCP stdio はツールを並行して実行するため、委任中もメッセージを送信できます。`notifications/cancelled` は指定した ID の要求を取り消します。サーバーは、メッセージやロールの変更を確定する直前に取り消しを確認します。確定済みの変更は有効です。同じ MCP セッション内で要求 ID を再送しても、メッセージは一度だけ記録されます。
 - **外部依存ゼロ**: Go 1.22+ 標準ライブラリのみでビルド可能（Node.js / Python / 外部 Go パッケージ不要）。単一バイナリをコピーするだけで閉域網 Linux や SSH 先でも即座に動作します。
 
 ```sh

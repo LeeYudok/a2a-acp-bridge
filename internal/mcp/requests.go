@@ -9,6 +9,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/LeeYudok/dok3orchestrator/internal/board"
@@ -173,8 +175,71 @@ func requestID(id any) string {
 	case string:
 		return "s:" + value
 	case json.Number:
-		return "n:" + value.String()
+		return integerRequestID(value.String())
 	default:
 		return ""
 	}
+}
+
+// integerRequestID compares decoded JSON numbers exactly without expanding their exponent.
+func integerRequestID(raw string) string {
+	mantissa, exponent, _ := strings.Cut(strings.ReplaceAll(raw, "E", "e"), "e")
+	sign := ""
+	if strings.HasPrefix(mantissa, "-") {
+		sign, mantissa = "-", mantissa[1:]
+	}
+	whole, fraction, _ := strings.Cut(mantissa, ".")
+	digits := strings.TrimLeft(whole+fraction, "0")
+	if digits == "" {
+		return "n:0"
+	}
+	coefficient := strings.TrimRight(digits, "0")
+	shift := int64(len(digits) - len(coefficient) - len(fraction))
+	power, ok := integerPower(exponent, shift)
+	if !ok {
+		return ""
+	}
+	return "n:" + sign + coefficient + "e" + power
+}
+
+func integerPower(exponent string, shift int64) (string, bool) {
+	negative := strings.HasPrefix(exponent, "-")
+	digits := strings.TrimLeft(exponent, "+-0")
+	if digits == "" {
+		return strconv.FormatInt(shift, 10), shift >= 0
+	}
+	if len(digits) <= 18 {
+		// JSON decoding has already validated the number. Eighteen digits leave
+		// enough headroom to add the shift from an MCP line of at most 4 MiB.
+		value, _ := strconv.ParseInt(digits, 10, 64)
+		if negative {
+			value = -value
+		}
+		value += shift
+		return strconv.FormatInt(value, 10), value >= 0
+	}
+	if negative {
+		return "", false
+	}
+	return shiftLargeExponent(digits, shift), true
+}
+
+// shiftLargeExponent adjusts the exponent's decimal digits without materializing
+// the integer value or using arithmetic proportional to the exponent itself.
+func shiftLargeExponent(digits string, shift int64) string {
+	adjusted := []byte("0" + digits)
+	for i := len(adjusted) - 1; i >= 0 && shift != 0; i-- {
+		sum := int64(adjusted[i]-'0') + shift%10
+		shift /= 10
+		switch {
+		case sum < 0:
+			sum += 10
+			shift--
+		case sum >= 10:
+			sum -= 10
+			shift++
+		}
+		adjusted[i] = byte('0' + sum)
+	}
+	return strings.TrimLeft(string(adjusted), "0")
 }
