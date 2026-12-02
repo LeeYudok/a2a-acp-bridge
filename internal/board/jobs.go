@@ -54,8 +54,9 @@ type TaskJob struct {
 	Runner          string         `json:"runner,omitempty"`
 	RunnerPID       int            `json:"runner_pid,omitempty"`
 	LastError       string         `json:"last_error,omitempty"`
-	Judge           string         `json:"judge,omitempty"`        // 완료 판정: auto(기본) 또는 off(#83)
-	JudgeAgents     []string       `json:"judge_agents,omitempty"` // 판정자 후보 순서
+	Judge           string         `json:"judge,omitempty"`         // 완료 판정: auto(기본) 또는 off(#83)
+	SkipEvidence    bool           `json:"skip_evidence,omitempty"` // true 면 최종 답에 EVIDENCE 가 없어도 되묻지 않는다(#95 require_evidence=false)
+	JudgeAgents     []string       `json:"judge_agents,omitempty"`  // 판정자 후보 순서
 	VerdictEvidence string         `json:"verdict_evidence,omitempty"`
 	Settlement      *JobSettlement `json:"settlement,omitempty"`
 	Verdict         string         `json:"verdict,omitempty"`      // 마지막 판정 결과 "<판정자>: DONE|CONTINUE: …"

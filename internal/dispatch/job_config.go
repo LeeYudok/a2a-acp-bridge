@@ -30,6 +30,15 @@ type jobsConfig struct {
 	SessionIdleTTL     string          `json:"session_idle_ttl,omitempty"`
 	NotifyRaw          json.RawMessage `json:"notify,omitempty"`
 	Notify             *notify.Config  `json:"-"`
+	// MessageContract 는 보드 메시지 계약 모드다: warn(기본)·enforce·off(#102)
+	MessageContract string `json:"message_contract,omitempty"`
+	// RequireEvidence 는 위임 작업의 최종 답에 EVIDENCE 가 없을 때 같은 세션에 되물을지다. 기본 true(#95)
+	RequireEvidence *bool `json:"require_evidence,omitempty"`
+}
+
+// requireEvidence 는 require_evidence 설정값이다. 비어 있으면 true 다.
+func (c jobsConfig) requireEvidence() bool {
+	return c.RequireEvidence == nil || *c.RequireEvidence
 }
 
 func (c jobsConfig) idleTTL() (time.Duration, error) {
@@ -78,6 +87,9 @@ func loadJobsConfig() (jobsConfig, error) {
 	}
 	if _, err := cfg.idleTTL(); err != nil {
 		return jobsConfig{}, err
+	}
+	if err := board.SetMessageContract(cfg.MessageContract); err != nil {
+		return jobsConfig{}, fmt.Errorf("jobs.json %w", err)
 	}
 	if len(cfg.NotifyRaw) > 0 && string(cfg.NotifyRaw) != "null" {
 		var nc notify.Config

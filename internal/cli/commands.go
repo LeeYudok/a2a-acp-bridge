@@ -149,19 +149,25 @@ func runSendCmd(ctx context.Context, d *dispatch.Dispatcher, rest []string) erro
 	to := fs.String("to", "codex", "수신 에이전트 (agy|codex|claude)")
 	intent := fs.String("intent", "delegate", "메시지 의도 (delegate|review|reply|chat|sync)")
 	taskID := fs.String("task-id", "", "태스크 ID")
+	replyTo := fs.String("reply-to", "", "답하는 메시지 ID. 주면 그 메시지의 task_id 를 이어 쓴다(#95)")
 	if err := fs.Parse(rest); err != nil {
 		return err
 	}
 	if fs.NArg() < 1 {
 		return fmt.Errorf("send: 메시지 본문이 필요합니다")
 	}
+	toAgent := *to
+	if *replyTo != "" {
+		toAgent = explicitFlag(fs, "to", *to) // -to 를 안 줬으면 원 발신자에게 보낸다
+	}
 	cmdCtx, cancel := context.WithTimeout(ctx, defaultCommandTimeout)
 	defer cancel()
 	res, err := d.CallTool(cmdCtx, "a2a_send_message", map[string]any{
 		"from_agent": *from,
-		"to_agent":   *to,
+		"to_agent":   toAgent,
 		"intent":     *intent,
 		"task_id":    *taskID,
+		"reply_to":   *replyTo,
 		"content":    fs.Arg(0),
 	})
 	return printResult(res, err)
@@ -171,8 +177,13 @@ func runInboxCmd(ctx context.Context, d *dispatch.Dispatcher, rest []string) err
 	fs := flag.NewFlagSet("inbox", flag.ContinueOnError)
 	all := fs.Bool("all", false, "읽은 메시지 포함 조회")
 	peek := fs.Bool("peek", false, "읽음 표시 없이 조회(mark_read=false)")
+	oldest := fs.Bool("oldest", false, "20건을 넘으면 가장 최근 대신 가장 오래된 것부터 조회(order=oldest)")
 	if err := fs.Parse(rest); err != nil {
 		return err
+	}
+	order := "newest"
+	if *oldest {
+		order = "oldest"
 	}
 	if fs.NArg() < 1 {
 		return fmt.Errorf("inbox: 에이전트 ID(agy|codex|claude|user 등)가 필요합니다")
@@ -183,6 +194,7 @@ func runInboxCmd(ctx context.Context, d *dispatch.Dispatcher, rest []string) err
 		"agent_id":    fs.Arg(0),
 		"unread_only": !*all,
 		"mark_read":   !*peek,
+		"order":       order,
 	})
 	return printResult(res, err)
 }
