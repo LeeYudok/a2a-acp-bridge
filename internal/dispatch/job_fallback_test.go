@@ -204,9 +204,26 @@ func writeJobsConfig(t *testing.T, body string) {
 	t.Setenv("A2A_JOBS_FILE", path)
 }
 
+// writeJobsOffContract 는 계약 검사를 off 로 둔 jobs.json 을 적는다(#98). 계약 외 조건을 시험하는
+// 기존 위임 시험이 enforce 기본값에 걸리지 않게 하는 공통 편의다. rest 는 jobs.json 의 나머지 칸이다.
+// 계약 자체 시험은 TestPromptContract* 가 맡는다.
+func writeJobsOffContract(t *testing.T, rest string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "jobs.json")
+	body := `{"prompt_contract":"off"`
+	if inner := strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(rest), "{"), "}"); strings.TrimSpace(inner) != "" {
+		body += "," + strings.TrimSpace(inner)
+	}
+	body += "}"
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("A2A_JOBS_FILE", path)
+}
+
 func TestDefaultFallbackChainAppliesWhenNotGiven(t *testing.T) {
 	writeCards(t, finisherCard)
-	writeJobsConfig(t, `{"default_fallback":["agy","nobody","finisher"],"max_attempts":1}`)
+	writeJobsOffContract(t, `{"default_fallback":["agy","nobody","finisher"],"max_attempts":1}`)
 	d := newTestDispatcher(t, newMockPool(t))
 	task := delegateAgy(t, d, map[string]any{"prompt": "끝내기 " + acptest.EmptyPrompt})
 	if task.State != "completed" || task.Job.Agent != "finisher" || task.Job.MaxAttempts != 1 {
@@ -219,7 +236,7 @@ func TestDefaultFallbackChainAppliesWhenNotGiven(t *testing.T) {
 
 func TestExplicitFallbackOffDisablesDefaultChain(t *testing.T) {
 	writeCards(t, finisherCard)
-	writeJobsConfig(t, `{"default_fallback":["finisher"]}`)
+	writeJobsOffContract(t, `{"default_fallback":["finisher"]}`)
 	d := newTestDispatcher(t, newMockPool(t))
 	task := delegateAgy(t, d, map[string]any{"prompt": "끄기 " + acptest.EmptyPrompt, "max_attempts": float64(1), "fallback": "none"})
 	if task.State != "input-required" || task.Job.Agent != "agy" || len(task.Job.Fallback) != 0 {
@@ -228,7 +245,7 @@ func TestExplicitFallbackOffDisablesDefaultChain(t *testing.T) {
 }
 
 func TestBrokenJobsConfigIsAnError(t *testing.T) {
-	writeJobsConfig(t, `{"default_fallback":`)
+	writeJobsOffContract(t, `{"default_fallback":`)
 	d := newTestDispatcher(t, newMockPool(t))
 	if _, err := d.CallTool(context.Background(), "acp_delegate_to_agy", map[string]any{"prompt": "x"}); err == nil || !strings.Contains(err.Error(), "jobs.json") {
 		t.Fatalf("깨진 jobs.json 을 받아들임: %v", err)

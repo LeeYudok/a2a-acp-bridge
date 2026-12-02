@@ -19,6 +19,10 @@ func (d *Dispatcher) delegateACP(ctx context.Context, agentID string, pool *acp.
 		from: d.caller(args), cwd: cwd, sid: sid, prompt: strArg(args, "prompt", ""),
 		sessionName: strArg(args, "session_name", ""), mode: strArg(args, "mode", ""), model: strArg(args, "model", ""),
 	}
+	// ACP 위임도 sandbox·permission 인자를 받는다(#98). 리뷰 계약 분류가 이를 읽는다.
+	if s := strArg(args, "sandbox", ""); s != "" {
+		return d.startJob(ctx, args, agentID, acpBackend{pool: pool}, t, jobExtra{sandbox: s})
+	}
 	return d.startJob(ctx, args, agentID, acpBackend{pool: pool}, t, jobExtra{})
 }
 
@@ -47,6 +51,13 @@ func (d *Dispatcher) startJob(ctx context.Context, args map[string]any, agentID 
 		return AgyDelegateResult{}, err
 	}
 	spec.Sandbox, spec.PermissionMode = extra.sandbox, extra.permissionMode
+	spec.Mode = t.mode                // 읽기 전용 분류(readOnlyJob)가 ACP mode=plan 도 본다(#98)
+	spec.ReadOnly = readOnlyJob(spec) // 계약 검사에서 리뷰 위임(읽기 전용)을 분류하는 데 쓴다(#98)
+	// 위임 프롬프트 계약 접수 게이트(#98). enforce 면 빠진 항목을 알리고 거절한다.
+	contract, err := contractCheck(cfg.PromptContract, t.prompt, delegationKind(spec.ReadOnly), strArg(args, "verify", ""))
+	if err != nil {
+		return AgyDelegateResult{}, err
+	}
 	if err := d.checkJobOptions(ctx, agentID, t.from, spec); err != nil {
 		return AgyDelegateResult{}, err
 	}
@@ -65,17 +76,20 @@ func (d *Dispatcher) startJob(ctx context.Context, args map[string]any, agentID 
 	if _, isACP := backend.(acpBackend); !isACP {
 		spec.Mode = "" // job.mode 는 ACP 모드만 담는다. 샌드박스·권한은 각자 칸에 있다
 	}
-	spec.ReadOnly = readOnlyJob(spec)
+	r := jobRun{agentID: agentID, backend: backend, t: t, prompt: t.prompt, sessionPolicy: &cfg, contract: contract}
 	if _, err := d.Board.UpdateTaskJob(t.taskID, &spec, func(task *board.Task) error {
 		if t.sid != "" {
 			task.SessionRef = t.sid // 결정적 Pi 세션처럼 시작 전에 정한 세션도 복구가 볼 수 있게 남긴다
+		}
+		// 프롬프트 계약 검사 결과를 위임 기록에 남긴다(#98). 경고가 있을 때만 기록한다.
+		if contract.Warning != "" {
+			task.Artifacts = append(task.Artifacts, board.Artifact{Name: contractArtifactName, Path: contract.Warning})
 		}
 		return nil
 	}); err != nil {
 		_, _ = d.Board.UpsertTask(t.from, agentID, t.prompt, "failed", t.taskID, t.sid)
 		return AgyDelegateResult{}, err
 	}
-	r := jobRun{agentID: agentID, backend: backend, t: t, prompt: t.prompt, sessionPolicy: &cfg}
 	if !boolArg(args, "async", false) {
 		return d.runJob(ctx, r)
 	}

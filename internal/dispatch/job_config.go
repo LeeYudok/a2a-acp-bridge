@@ -26,6 +26,8 @@ type jobsConfig struct {
 	JudgeAgents        []string `json:"judge_agents,omitempty"`
 	CloseSessionOnDone *bool    `json:"close_session_on_done,omitempty"`
 	SessionIdleTTL     string   `json:"session_idle_ttl,omitempty"`
+	// PromptContract 는 위임 프롬프트 계약 검사 등급이다(#98): enforce(기본)·warn·off.
+	PromptContract string `json:"prompt_contract,omitempty"`
 }
 
 func (c jobsConfig) idleTTL() (time.Duration, error) {
@@ -74,6 +76,11 @@ func loadJobsConfig() (jobsConfig, error) {
 	}
 	if _, err := cfg.idleTTL(); err != nil {
 		return jobsConfig{}, err
+	}
+	switch cfg.PromptContract {
+	case "", contractEnforce, contractWarn, contractOff:
+	default:
+		return jobsConfig{}, fmt.Errorf("jobs.json prompt_contract 는 %s·%s·%s 중 하나여야 합니다: %q", contractEnforce, contractWarn, contractOff, cfg.PromptContract)
 	}
 	return cfg, nil
 }

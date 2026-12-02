@@ -57,8 +57,13 @@ func TestCleanupVerifiesPublicationAndKeepsCheckpoint(t *testing.T) {
 	if _, err := d.callCleanupWorktree(ctx, args); err == nil || !strings.Contains(err.Error(), "changes not present") {
 		t.Fatalf("cleanup accepted unmerged files: %v", err)
 	}
-	for name, body := range map[string]string{"shared.txt": "published content", "new.txt": "new content"} {
-		if err := os.WriteFile(filepath.Join(repo, name), []byte(body), 0600); err != nil {
+	checkoutShared, err0 := os.ReadFile(filepath.Join(checkout, "shared.txt"))
+	if err0 != nil {
+		t.Fatal(err0)
+	}
+	// 작업자가 shared.txt 에 프롬프트+계약 부속서를 남기므로(#98) 워크트리 내용을 그대로 퍼블리시한다.
+	for name, body := range map[string][]byte{"shared.txt": checkoutShared, "new.txt": []byte("new content")} {
+		if err := os.WriteFile(filepath.Join(repo, name), body, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
