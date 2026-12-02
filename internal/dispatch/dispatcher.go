@@ -49,6 +49,9 @@ type Dispatcher struct {
 	Notifier     notify.Notifier
 	asyncWG      sync.WaitGroup
 	notifyWG     sync.WaitGroup
+	notifyMu     sync.Mutex
+	notifyCtx    context.Context
+	notifyCancel context.CancelFunc
 	extraPoolsMu sync.Mutex
 	extraPools   map[string]*acp.SessionPool
 	watchMu      sync.Mutex
@@ -78,6 +81,7 @@ func (d *Dispatcher) Wait() {
 func (d *Dispatcher) Close() {
 	d.stopWatch() // 감시가 새 작업을 띄우지 않게 먼저 멈춘다
 	d.Wait()
+	d.cancelNotify()
 	if d.Pool != nil {
 		d.Pool.CloseAll()
 	}

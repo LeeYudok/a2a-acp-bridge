@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"os/exec"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -14,8 +15,9 @@ const (
 	defaultQueueSource = "dok3orchestrator"
 	defaultQueueDB     = "doksamlabs"
 	defaultQueueEnv    = "~/workspace/.env"
-	defaultAlmEnv      = "/data/opt/podman/alm-server/app/.env"
 )
+
+var validChannelPattern = regexp.MustCompile(`^[a-z0-9_-]{1,32}$`)
 
 func init() {
 	Register(DefaultBackend, NewQueueNotifier)
@@ -28,7 +30,6 @@ type QueueNotifier struct {
 	Source  string
 	DB      string
 	EnvFile string
-	AlmEnv  string
 	SSHBin  string
 }
 
@@ -42,7 +43,6 @@ func NewQueueNotifier(cfg Config) (Notifier, error) {
 		Source:  orDefault(cfg.Source, defaultQueueSource),
 		DB:      orDefault(cfg.DB, defaultQueueDB),
 		EnvFile: defaultQueueEnv,
-		AlmEnv:  defaultAlmEnv,
 		SSHBin:  "ssh",
 	}, nil
 }
@@ -78,10 +78,9 @@ func (q *QueueNotifier) BuildRemoteScript(ev Event) string {
 	srcB64 := base64.StdEncoding.EncodeToString([]byte(orDefault(q.Source, defaultQueueSource)))
 	db := orDefault(q.DB, defaultQueueDB)
 
-	chanName := SanitizeChannelName(ev.Project)
 	chExpr := "ch='discord'"
-	if chanName != "" {
-		chExpr = fmt.Sprintf("ch='discord:%s'", chanName)
+	if validChannelPattern.MatchString(ev.Project) {
+		chExpr = fmt.Sprintf("ch='discord:%s'", ev.Project)
 	}
 
 	envExpr := envLoadExpr(orDefault(q.EnvFile, defaultQueueEnv))
@@ -116,11 +115,6 @@ func SanitizeChannelName(project string) string {
 		return ""
 	}
 	return b.String()
-}
-
-// EnvKeyForChannel 은 정규화된 채널명에 대응하는 alm-server 웹훅 환경변수 이름을 돌려준다.
-func EnvKeyForChannel(chanName string) string {
-	return "DISCORD_WEBHOOK_URL_" + strings.ToUpper(strings.ReplaceAll(chanName, "-", "_"))
 }
 
 func envLoadExpr(envFile string) string {

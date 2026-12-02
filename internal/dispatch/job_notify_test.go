@@ -57,6 +57,7 @@ func TestJobsConfigNotifyValidation(t *testing.T) {
 		{"valid disabled", `{"notify":{"enabled":false}}`, false},
 		{"invalid state", `{"notify":{"enabled":true,"states":["canceled"]}}`, false},
 		{"unknown backend", `{"notify":{"enabled":true,"backend":"discord"}}`, false},
+		{"invalid notify type", `{"notify":{"enabled":"true"}}`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			writeJobsConfig(t, tc.raw)
