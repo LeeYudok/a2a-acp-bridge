@@ -22,6 +22,7 @@
 | `internal/board` | 공유 보드(태스크·메시지·명명 세션)와 `coord.json` 지휘권 리스, 파일별 flock + 임시 파일 원자 저장 |
 | `internal/agents` | Agent Card, 내장·동적(`agents.json`) 에이전트 레지스트리, MCP clientInfo 추정 |
 | `internal/monitor` | 공유 보드와 지휘권 리스에서 본문·제목·`cwd`·세션 ID를 뺀 읽기 전용 모니터링 스냅샷을 만든다 |
+| `internal/notify` | 작업 상태 알림(`Notifier` 인터페이스·백엔드 레지스트리·`notify_queue` ssh→pig PG 백엔드) |
 | `internal/mcp`, `internal/a2a` | MCP stdio 동시 요청·취소 처리, A2A HTTP 서버 |
 | `internal/datadir` | 데이터 폴더(`~/.local/share/dok3orchestrator`) 위치, 옛 `dok3-orchestrator` 폴더 이동(심링크 없음) |
 | `internal/jsonrpc`, `internal/gate` | 공용 JSON-RPC 요청 타입, 개인 게이트 감지 |
@@ -132,6 +133,17 @@ scripts/check-agents-yaml.sh   # AGENTS.yaml 검증(python3 + PyYAML)
 
 - PR 머지나 직접 푸시로 변경 사항이 원격 `main`에 반영되면 `cleanup-worktree <task-id> <published-commit-sha>`를 실행한다. 검증을 통과한 작업 checkout을 제거하고 보드 이력과 체크포인트를 보존한다. 미반영·스테이징·무시 파일이 남으면 정리를 멈춘다.
 - `cleanup-worktree --merged`는 끝난 작업의 checkout 중 HEAD가 기준 커밋과 다르고 새로 가져온 `origin/main`에 포함된 깨끗한 checkout을 정리한다. 결과에 건너뛴 이유를 기록한다.
+
+### 보드 메시지 근거·계약 (#95·#102)
+
+사용자 지시(2026-12-02): "서로 질문하고 소통할 때는 무조건 근거 제시, 타당해야 한다", "서로 주고받는 프롬프트 내용에 따라서 퀄리티가 달라지니까 꼭 반드시 해야 한다".
+
+- 질문(`delegate`, 판단 요청 `review`)에는 `목표`·`근거 자료`·`물을 것`(범위·선택지)·`제약`·`답 형식` 이름표를 줄 맨 앞에 둔다. 빈 틀은 `dok3orchestrator msg-template question` 이다.
+- 답(`review`·`reply`)에는 `EVIDENCE:`(파일:줄, 실행한 명령과 결과, 커밋 SHA, URL 중 하나 이상)와 `UNVERIFIED:`(확인 못 한 것과 이유) 줄을 쓴다. 결정을 요청받았으면 `DECISION:` 을 쓴다. 보드·이슈 ID만 인용하면 `evidence: weak` 다.
+- 답은 `reply_to`(CLI `send -reply-to <message_id>`)로 원 메시지에 잇는다. task_id 가 이어지고 받는 사람을 비우면 원 발신자에게 간다.
+- 보드는 메시지마다 `contract_missing`·`evidence`·`score`(같은 작업·결정·근거·미확인 4항목)를 기록하고 `watch` 이벤트에 싣는다. 모드는 `jobs.json` `message_contract`(`warn` 기본·`enforce`·`off`).
+- 위임 작업의 최종 답에 `EVIDENCE:` 가 없으면 같은 세션에 근거를 다시 요구한다(`require_evidence`, 기본 true). 다른 에이전트의 LGTM·DONE 도 근거가 없으면 그대로 믿고 머지하지 않는다.
+- 끝난 작업에 메시지를 남겨도 상태는 바뀌지 않는다(#116). 상태는 `a2a_task_status` 와 작업 실행기만 바꾼다.
 
 ### 작업 관리: 끝까지 실행·대체 에이전트·재시작 복구
 

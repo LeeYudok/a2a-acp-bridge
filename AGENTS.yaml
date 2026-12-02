@@ -44,6 +44,7 @@ nodes:
 - {id: board, type: go-package, label: 'Shared file board (tasks, messages, sessions, jobs), coord.json lease, pool limits', path: internal/board}
 - {id: agents, type: go-package, label: 'Agent cards, built-in and agents.json registry', path: internal/agents}
 - {id: monitor, type: go-package, label: 'Read-only monitor snapshot without bodies, titles, cwd or session IDs', path: internal/monitor}
+- {id: notify, type: go-package, label: 'Job status notification interface, backend registry and notify_queue (ssh->pig PG) backend', path: internal/notify}
 - {id: datadir, type: go-package, label: 'Data folder location and legacy dok3-orchestrator folder move (no symlink)', path: internal/datadir}
 - {id: jsonrpc, type: go-package, label: 'Shared JSON-RPC request types', path: internal/jsonrpc}
 - {id: gate, type: go-package, label: 'Personal gate detection', path: internal/gate}
@@ -53,6 +54,7 @@ nodes:
 - {id: claude-cli, type: external-cli, label: 'claude -p --output-format json'}
 - {id: pi-cli, type: external-cli, label: 'pi -p --mode json'}
 - {id: git, type: external-cli, label: 'git for task worktrees, checkpoints and cleanup'}
+- {id: ssh, type: external-cli, label: 'ssh for notify_queue delivery to remote PostgreSQL'}
 
 edges:
 # Internal edges follow the real imports (go list, 2026-12-01). env lists the keys read on that path.
@@ -83,8 +85,11 @@ edges:
 - {from: dispatch, to: pi, rel: imports}
 - {from: dispatch, to: board, rel: imports}
 - {from: dispatch, to: agents, rel: imports}
+- {from: dispatch, to: notify, rel: imports}
 - {from: dispatch, to: git, rel: runs}
 - {from: dispatch, to: data, rel: reads, env: [A2A_JOBS_FILE]}
+- {from: notify, to: git, rel: runs}
+- {from: notify, to: ssh, rel: runs}
 - {from: monitor, to: board, rel: imports}
 - {from: monitor, to: agents, rel: imports}
 - {from: agents, to: board, rel: imports}

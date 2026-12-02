@@ -4,12 +4,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"slices"
 	"time"
 
 	"github.com/LeeYudok/dok3orchestrator/internal/board"
 	"github.com/LeeYudok/dok3orchestrator/internal/datadir"
+	"github.com/LeeYudok/dok3orchestrator/internal/notify"
 )
 
 // jobsConfig 는 모든 위임에 적용하는 작업 기본값이다(#81·#83). 데이터 폴더의 jobs.json,
@@ -23,9 +25,20 @@ type jobsConfig struct {
 	// Judge 는 완료 판정 기본값이다: "auto"(기본) 또는 "off".
 	Judge string `json:"judge,omitempty"`
 	// JudgeAgents 는 완료 판정자 후보 순서다. 비어 있으면 DefaultFallback 을 쓴다.
-	JudgeAgents        []string `json:"judge_agents,omitempty"`
-	CloseSessionOnDone *bool    `json:"close_session_on_done,omitempty"`
-	SessionIdleTTL     string   `json:"session_idle_ttl,omitempty"`
+	JudgeAgents        []string        `json:"judge_agents,omitempty"`
+	CloseSessionOnDone *bool           `json:"close_session_on_done,omitempty"`
+	SessionIdleTTL     string          `json:"session_idle_ttl,omitempty"`
+	NotifyRaw          json.RawMessage `json:"notify,omitempty"`
+	Notify             *notify.Config  `json:"-"`
+	// MessageContract 는 보드 메시지 계약 모드다: warn(기본)·enforce·off(#102)
+	MessageContract string `json:"message_contract,omitempty"`
+	// RequireEvidence 는 위임 작업의 최종 답에 EVIDENCE 가 없을 때 같은 세션에 되물을지다. 기본 true(#95)
+	RequireEvidence *bool `json:"require_evidence,omitempty"`
+}
+
+// requireEvidence 는 require_evidence 설정값이다. 비어 있으면 true 다.
+func (c jobsConfig) requireEvidence() bool {
+	return c.RequireEvidence == nil || *c.RequireEvidence
 }
 
 func (c jobsConfig) idleTTL() (time.Duration, error) {
@@ -74,6 +87,21 @@ func loadJobsConfig() (jobsConfig, error) {
 	}
 	if _, err := cfg.idleTTL(); err != nil {
 		return jobsConfig{}, err
+	}
+	if err := board.SetMessageContract(cfg.MessageContract); err != nil {
+		return jobsConfig{}, fmt.Errorf("jobs.json %w", err)
+	}
+	if len(cfg.NotifyRaw) > 0 && string(cfg.NotifyRaw) != "null" {
+		var nc notify.Config
+		if err := json.Unmarshal(cfg.NotifyRaw, &nc); err != nil {
+			log.Printf("dok3orchestrator jobs.json notify config ignored (%s): %v", path, err)
+			cfg.Notify = &notify.Config{Enabled: false}
+		} else if err := nc.Validate(); err != nil {
+			log.Printf("dok3orchestrator jobs.json notify config ignored (%s): %v", path, err)
+			cfg.Notify = &notify.Config{Enabled: false}
+		} else {
+			cfg.Notify = &nc
+		}
 	}
 	return cfg, nil
 }

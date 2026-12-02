@@ -35,6 +35,16 @@ type Message struct {
 	Content   string  `json:"content"`
 	ReadAt    float64 `json:"read_at,omitempty"`
 	CreatedAt float64 `json:"created_at"`
+	// ReplyTo 는 이 답이 응답하는 메시지 ID 다(#95)
+	ReplyTo string `json:"reply_to,omitempty"`
+	// Evidence 는 review·reply 의 근거 수준(present·weak·missing)이다(#95)
+	Evidence string `json:"evidence,omitempty"`
+	// ContractMissing 은 intent 별 필수 항목 가운데 빠진 것이다(#102)
+	ContractMissing []string `json:"contract_missing,omitempty"`
+	// Score 는 답의 4항목 채점 결과다(#102)
+	Score *ReplyScore `json:"score,omitempty"`
+	// Warnings 는 보낼 때 받은 계약 경고다. 보드에는 저장하지 않고 응답에만 싣는다
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // Task 는 공유 A2A 작업 단위다
@@ -220,7 +230,15 @@ func (b *Board) recordMessage(ctx context.Context, fromAgent, toAgent, content, 
 }
 
 func addMessage(st *boardState, from, to, content, intent, taskID, state, session string) (Message, error) {
+	return addMessageReply(st, from, to, content, intent, taskID, state, session, "")
+}
+
+func addMessageReply(st *boardState, from, to, content, intent, taskID, state, session, replyTo string) (Message, error) {
 	now := nowSeconds()
+	// 끝난 작업에 남기는 메시지는 상태를 되돌리지 않는다. 상태는 a2a_task_status·작업 실행기만 바꾼다(#116)
+	if i := findTask(st.Tasks, taskID); i >= 0 && terminalState(st.Tasks[i].State) && !terminalState(state) {
+		state = ""
+	}
 	task, err := upsertTaskInState(st, from, to, content, state, taskID, session, now)
 	if err != nil {
 		return Message{}, err
@@ -231,8 +249,9 @@ func addMessage(st *boardState, from, to, content, intent, taskID, state, sessio
 	}
 	msg := Message{
 		MessageID: id, TaskID: task.TaskID, FromAgent: from, ToAgent: to,
-		Intent: intent, Content: content, CreatedAt: now,
+		Intent: intent, Content: content, CreatedAt: now, ReplyTo: replyTo,
 	}
+	annotateMessage(st, &msg)
 	st.Messages = append(st.Messages, msg)
 	return msg, nil
 }
