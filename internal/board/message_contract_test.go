@@ -1,7 +1,9 @@
 package board
 
 import (
+	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -57,6 +59,45 @@ func TestCheckMessageContract(t *testing.T) {
 		if got := CheckMessageContract(intent, "안녕"); got != nil {
 			t.Fatalf("%s 는 권장만이라 검사하지 않는다: %v", intent, got)
 		}
+	}
+}
+
+// TestIssue102ExperimentReproduces 는 #102 실측 1(같은 상대·같은 상황, 빈약한 질문 A vs 계약 질문 B)의
+// 실제 보드 메시지를 순서대로 다시 보내 자동 채점이 사람 채점(A 1/4, B 4/4)과 같은지 본다.
+func TestIssue102ExperimentReproduces(t *testing.T) {
+	useContract(t, ContractWarn)
+	raw, err := os.ReadFile(filepath.Join("testdata", "issue102_ab.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var msgs []Message
+	if err := json.Unmarshal(raw, &msgs); err != nil {
+		t.Fatal(err)
+	}
+	st := boardState{}
+	got := map[string]Message{}
+	for _, m := range msgs {
+		sent, err := addMessage(&st, m.FromAgent, m.ToAgent, m.Content, m.Intent, m.TaskID, "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got[m.MessageID] = sent
+	}
+	a, b := got["msg-d28d4937c4"], got["msg-ff4e5814fb"]
+	if a.Score == nil || b.Score == nil {
+		t.Fatalf("답 채점이 없다: A=%v B=%v", a.Score, b.Score)
+	}
+	if a.Score.Total != 1 || a.Score.Thread || a.Score.Decision || a.Score.Evidence || !a.Score.Unverified {
+		t.Errorf("A 채점 = %s, want 1/4 (unverified 만)", a.Score)
+	}
+	if b.Score.Total != 4 || b.Score.Answers != got["msg-011ad121f8"].MessageID {
+		t.Errorf("B 채점 = %s (질문 %s), want 4/4 (질문 %s)", b.Score, b.Score.Answers, got["msg-011ad121f8"].MessageID)
+	}
+	if a.Evidence != EvidenceWeak || b.Evidence != EvidencePresent {
+		t.Errorf("근거 수준 A=%s B=%s, want weak/present", a.Evidence, b.Evidence)
+	}
+	if q := got["msg-011ad121f8"]; q.Score != nil || len(q.ContractMissing) != 0 {
+		t.Errorf("B 질문(review 꼴 질문)은 채점·누락 표시가 없어야 한다: %v %v", q.Score, q.ContractMissing)
 	}
 }
 
