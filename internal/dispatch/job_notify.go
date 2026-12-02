@@ -81,7 +81,7 @@ func (d *Dispatcher) sendJobNotify(policy *jobsConfig, ev notify.Event) {
 	d.notifyWG.Add(1)
 	go func() {
 		defer d.notifyWG.Done()
-		ctx := context.Background()
+		ctx := d.notifyContext()
 		if ev.Project == "" {
 			ev.Project = notify.ResolveProject(ctx, ev.Cwd)
 		}
@@ -101,6 +101,24 @@ func (d *Dispatcher) resolveNotifyConfig(policy *jobsConfig) *notify.Config {
 		return nil
 	}
 	return cfg.Notify
+}
+
+func (d *Dispatcher) notifyContext() context.Context {
+	d.notifyMu.Lock()
+	defer d.notifyMu.Unlock()
+	if d.notifyCtx == nil {
+		d.notifyCtx, d.notifyCancel = context.WithCancel(context.Background())
+	}
+	return d.notifyCtx
+}
+
+func (d *Dispatcher) cancelNotify() {
+	d.notifyMu.Lock()
+	cancel := d.notifyCancel
+	d.notifyMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 }
 
 func taskDuration(task board.Task) time.Duration {

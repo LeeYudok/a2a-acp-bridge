@@ -64,7 +64,6 @@ sys.exit(rc)
 		Source:  "dok3orchestrator",
 		DB:      "doksamlabs",
 		EnvFile: pgEnv,
-		AlmEnv:  almEnv,
 		SSHBin:  fakeSSH,
 	}
 
@@ -107,25 +106,31 @@ sys.exit(rc)
 		assertPsqlSet(t, psqlRec.Args, "ch", "discord:dok3orchestrator")
 	})
 
-	t.Run("unknown project falls back to discord and blocks project injection", func(t *testing.T) {
-		ev := Event{
-			TaskID:  "task-94",
-			Agent:   "agy",
-			State:   StateFailed,
-			Project: "bad'proj$(touch " + pwned + ");rm -rf /",
-			Summary: "실패 테스트",
+	t.Run("invalid project name falls back to discord and blocks project injection", func(t *testing.T) {
+		for _, proj := range []string{
+			"bad'proj$(touch " + pwned + ");rm -rf /",
+			"Dok3",
+			"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", // 33 chars
+		} {
+			ev := Event{
+				TaskID:  "task-94",
+				Agent:   "agy",
+				State:   StateFailed,
+				Project: proj,
+				Summary: "실패 테스트",
+			}
+			if err := q.Notify(context.Background(), ev); err != nil {
+				t.Fatalf("Notify(%q) 실패: %v", proj, err)
+			}
+			if _, err := os.Stat(pwned); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("프로젝트명 인젝션이 실행됨: %s 존재", pwned)
+			}
+			var psqlRec struct {
+				Args []string `json:"args"`
+			}
+			readJSON(t, psqlLogFile, &psqlRec)
+			assertPsqlSet(t, psqlRec.Args, "ch", "discord")
 		}
-		if err := q.Notify(context.Background(), ev); err != nil {
-			t.Fatalf("Notify 실패: %v", err)
-		}
-		if _, err := os.Stat(pwned); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("프로젝트명 인젝션이 실행됨: %s 존재", pwned)
-		}
-		var psqlRec struct {
-			Args []string `json:"args"`
-		}
-		readJSON(t, psqlLogFile, &psqlRec)
-		assertPsqlSet(t, psqlRec.Args, "ch", "discord:"+SanitizeChannelName(ev.Project))
 	})
 }
 
