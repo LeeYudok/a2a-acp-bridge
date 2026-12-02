@@ -46,6 +46,7 @@ func (d *Dispatcher) startJob(ctx context.Context, args map[string]any, agentID 
 	if spec.Judge, spec.JudgeAgents, err = judgeSpec(args, cfg); err != nil {
 		return AgyDelegateResult{}, err
 	}
+	spec.SkipEvidence = !boolArg(args, "require_evidence", cfg.requireEvidence())
 	spec.Sandbox, spec.PermissionMode = extra.sandbox, extra.permissionMode
 	if err := d.checkJobOptions(ctx, agentID, t.from, spec); err != nil {
 		return AgyDelegateResult{}, err

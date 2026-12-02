@@ -110,6 +110,9 @@ func handle(sc *bufio.Scanner, out io.Writer, req request) {
 		if !strings.Contains(params, EmptyPrompt) {
 			fmt.Fprintln(out, `{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"모의 ACP 응답"}}}}`)
 		}
+		if strings.Contains(params, EvidenceOnAsk) && strings.Contains(params, "근거가 없다") {
+			fmt.Fprintln(out, `{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"\nEVIDENCE: `+"`go test ./...`"+` 통과\nUNVERIFIED: 없음"}}}}`)
+		}
 		if strings.Contains(params, "DOK3_DONE") && !strings.Contains(params, EmptyPrompt) && !partialOnce(params) {
 			fmt.Fprintln(out, `{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"\nDOK3_DONE"}}}}`)
 		}
@@ -173,6 +176,9 @@ const EmptyPrompt = "__ACPTEST_EMPTY__"
 
 // PartialOnce 가 프롬프트에 있으면 이 프로세스의 첫 턴은 완료 표시 없이 끝난다(끝까지 실행 시험용)
 const PartialOnce = "__ACPTEST_PARTIAL_ONCE__"
+
+// EvidenceOnAsk 가 프롬프트에 있으면 근거를 다시 요구받은 턴(#95)에만 EVIDENCE·UNVERIFIED 줄을 붙인다
+const EvidenceOnAsk = "__ACPTEST_EVIDENCE_ON_ASK__"
 
 // CrashOnce 가 프롬프트에 있고 작업 폴더에 .acptest-crashed 가 없으면, 파일을 만들고 프로세스를 죽인다
 const CrashOnce = "__ACPTEST_CRASH_ONCE__"

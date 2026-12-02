@@ -41,6 +41,10 @@ func judgeSpec(args map[string]any, cfg jobsConfig) (string, []string, error) {
 // judgeOrComplete 는 에이전트가 끝났다고 한 쓰기 작업을 다른 에이전트에게 판정받는다(#83).
 // 판정이 CONTINUE 면 남은 일을 붙여 같은 세션에서 잇고, DONE 이거나 판정할 수 없으면 완료로 닫는다.
 func (d *Dispatcher) judgeOrComplete(ctx context.Context, r *jobRun, job board.TaskJob, res jobTurn) turnOutcome {
+	if job.UntilDone && !job.SkipEvidence && board.EvidenceLevel(res.Response) == board.EvidenceMissing {
+		reason := fmt.Sprintf("최종 답에 EVIDENCE 가 없어 근거를 요구했지만 시도 %d/%d 회를 모두 씀", job.Attempts, job.MaxAttempts)
+		return d.continueOrStop(r, job, res, evidenceRetryPrompt(r.t.prompt), reason)
+	}
 	note, evidence := "", ""
 	if job.Judge != judgeOff && !job.ReadOnly && len(job.JudgeAgents) > 0 {
 		judge, verdict, detail, err := d.judge(ctx, r, job, res)
@@ -148,6 +152,11 @@ func verdictEvidence(lines []string) string {
 		}
 	}
 	return clip(strings.Join(evidence, "\n"))
+}
+
+// evidenceRetryPrompt 는 근거 없이 끝낸 작업자에게 같은 세션에서 근거를 요구한다(#95 할 일 2)
+func evidenceRetryPrompt(original string) string {
+	return original + "\n\n방금 최종 답에 근거가 없다. 한 일을 다시 하지 말고, 같은 답에 `EVIDENCE:` 줄(직접 확인한 파일:줄, 실행한 명령과 결과, 커밋 SHA, URL 중 하나 이상)과 `UNVERIFIED:` 줄(확인 못 한 것과 이유, 없으면 없음)을 붙여 다시 보고하라."
 }
 
 func judgePrompt(original, reply, git string) string {
