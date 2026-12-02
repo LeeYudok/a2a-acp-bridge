@@ -214,10 +214,7 @@ func (b *Board) recordMessage(ctx context.Context, fromAgent, toAgent, content, 
 			msg.MessageID = messageID
 			st.Messages[len(st.Messages)-1] = msg
 		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		return b.save(st)
+		return b.saveContext(ctx, st)
 	})
 	return msg, err
 }

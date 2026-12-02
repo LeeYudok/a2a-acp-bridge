@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -107,18 +108,18 @@ func TestMCPCancelledMessageIsNotWrittenOrReplayed(t *testing.T) {
 	d := &dispatch.Dispatcher{Board: board.New(filepath.Join(t.TempDir(), "board.json"))}
 	started := make(chan struct{})
 	input, responses, finish := startTestStream(t, func(ctx context.Context, req jsonrpc.Request) map[string]any {
-		if req.ID == json.Number("2") {
+		if req.ID == json.Number("-0") {
 			close(started)
 			<-ctx.Done()
 		}
 		return Handle(ctx, d, req)
 	})
-	writeRequest(t, input, testSend)
+	writeRequest(t, input, strings.Replace(testSend, `"id":2`, `"id":-0`, 1))
 	waitForRequest(t, started)
-	writeRequest(t, input, `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":2}}`)
-	writeRequest(t, input, testSend)
-	writeRequest(t, input, `{"jsonrpc":"2.0","id":"2","method":"ping"}`)
-	responses.requireID(t, "2")
+	writeRequest(t, input, `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":0}}`)
+	writeRequest(t, input, strings.Replace(testSend, `"id":2`, `"id":0`, 1))
+	writeRequest(t, input, `{"jsonrpc":"2.0","id":"0","method":"ping"}`)
+	responses.requireID(t, "0")
 	finish()
 	if len(responses) != 0 {
 		t.Fatal("cancelled request produced a response")
@@ -126,6 +127,35 @@ func TestMCPCancelledMessageIsNotWrittenOrReplayed(t *testing.T) {
 	messages, err := d.Board.ReceiveInbox("codex", false, false, 20, false)
 	if err != nil || messages.Total != 0 {
 		t.Fatalf("inbox = %+v, err = %v; want zero messages", messages, err)
+	}
+}
+
+func TestRequestIDCanonicalInteger(t *testing.T) {
+	for _, tc := range []struct {
+		value any
+		want  string
+	}{
+		{json.Number("-0"), requestID(json.Number("0"))},
+		{json.Number("-0.0e6"), requestID(json.Number("0"))},
+		{json.Number("1.00e1"), requestID(json.Number("10"))},
+		{json.Number("120E-1"), requestID(json.Number("12"))},
+		{json.Number("-2.5e1"), requestID(json.Number("-25"))},
+		{json.Number("10000000000000000000000000000000000000"), requestID(json.Number("1e37"))},
+		{json.Number("9007199254740993"), "n:9007199254740993e0"},
+		{json.Number("9007199254740992"), "n:9007199254740992e0"},
+		{json.Number("1.1"), ""},
+		{json.Number("12e-1"), ""},
+		{json.Number("1e9223372036854775807"), "n:1e9223372036854775807"},
+		{json.Number("10e9223372036854775807"), requestID(json.Number("1e9223372036854775808"))},
+		{json.Number("10e9999999999999999999"), requestID(json.Number("1e10000000000000000000"))},
+		{json.Number("0.1e10000000000000000000"), requestID(json.Number("1e9999999999999999999"))},
+		{json.Number("1e-9223372036854775808"), ""},
+		{"0", "s:0"},
+		{true, ""},
+	} {
+		if got := requestID(tc.value); got != tc.want {
+			t.Errorf("requestID(%v) = %q, want %q", tc.value, got, tc.want)
+		}
 	}
 }
 
