@@ -140,9 +140,11 @@ The issue's initial rollout values are shown below. Add these fields to the corr
 
 | Agent | Availability | Resume at | Status reason | Coordinator capable |
 | --- | --- | --- | --- | --- |
-| Codex, codex-glm, codex-deepseek | `available` | | | `true` |
-| Claude | `limited` | `2026-11-23T02:00:00+09:00` | Claude API quota | |
-| AGY | `limited` | | Antigravity quota | |
+| `codex`, `codex-deepseek`, `pi` | `available` | | | `codex`: `true` |
+| `claude` | `limited` | `2026-11-23T02:00:00+09:00` | Claude API quota | |
+| `agy` | `limited` | | Antigravity quota | |
+
+`a2a_discover_agents` (`free_slots`) and `dok3orchestrator watch` (`watch/started`, `pool/slots`) report remaining slots strictly for actually registered cards (`agents.json` plus built-ins), so unregistered families in `pool.json` are excluded.
 
 ### Agent roles
 
@@ -171,7 +173,7 @@ dok3orchestrator checkpoint <task-id>
 dok3orchestrator restore <task-id> <checkpoint-commit>
 ```
 
-A group pins one commit for 2–16 workers. It records each admission or execution result and its task ID, so other workers' results remain available when one fails or pool capacity is exhausted. The monitor includes each grouped task's `group_id`. MCP offers `a2a_delegate_group`, `a2a_group_status`, `a2a_task_checkpoint`, and `a2a_restore_checkpoint`.
+A group pins one commit for 2–16 workers. **Independent tasks and reviews default to group delegation (#97).** `quorum` defaults to `jobs.json` `review_quorum` (default `2`), and `GroupResult` reports `quorum`, `succeeded`, `failed`, `pending`, `quorum_met`, `diverged`, `escalation`, `warning`, and registered-card `free_slots`. When a single read-only review delegation has peer candidates (`review_agents` or `default_fallback`) and `review_quorum >= 2`, it automatically expands into a parallel review group on the same commit and records all worker tasks under one `group_id`. Conflicting stances or judge verdicts escalate to the delegator with each reviewer's `EVIDENCE:` lines (#95). Single delegations whose prompt contains multiple independent items (2+ checklists, 2+ distinct issue numbers, or 3+ list items) trigger `parallel_split` (`warn` by default, `enforce` to reject, `off` to skip). It records each admission or execution result and its task ID, so other workers' results remain available when one fails or pool capacity is exhausted. The monitor includes each grouped task's `group_id`. MCP offers `a2a_delegate_group`, `a2a_group_status`, `a2a_task_checkpoint`, and `a2a_restore_checkpoint`.
 
 Checkpoint a completed, failed or canceled worktree after its writers have stopped. The checkpoint is a local Git commit reachable from `refs/dok3/checkpoints/`. It captures tracked and non-ignored untracked files at their current working-tree contents, including deletions. Restore creates a fresh worktree and task record using that commit. The source task must stay on the board. Once cleanup records the shared Git directory, restore can locate the checkpoint after worktree removal. Git submodule contents, ignored untracked files, process state, and CLI conversation history are outside the file checkpoint.
 
@@ -218,6 +220,9 @@ Set `stall_timeout` in `jobs.json` to a positive duration such as `10m` (the def
 | `session_idle_ttl` | `"30m"` | Stops workers after the configured idle duration. `"0"` disables idle eviction. Active and queued ACP requests are protected. An evicted worker's session can be loaded again when the runtime supports it. |
 | `message_contract` | `"warn"` | Board message contract (#102). `delegate` needs goal, sources, ask, constraints and reply format labels. `review` and `reply` need a concrete `EVIDENCE:` block and an `UNVERIFIED:` line, must continue the asker's thread (`thread`), and need `DECISION:` when the question asked for one (`decision`). `warn` records `contract_missing` and returns `warnings`; `enforce` rejects those messages; `off` skips checks and scoring. `chat` and `sync` are never checked. |
 | `require_evidence` | `true` | See the `require_evidence` job option. |
+| `review_quorum` | `2` | Minimum distinct workers for automatic review groups, `a2a_delegate_group` default quorum, and parallel `judge` verification (#97). Set to `1` to allow single-reviewer mode. Conflicting verdicts/stances escalate to the delegator with `EVIDENCE:` lines. |
+| `review_agents` | `default_fallback` | Candidate reviewer order for automatic review groups (#97). Falls back to `default_fallback` when omitted. |
+| `parallel_split` | `"warn"` | Single-delegation guard for prompts containing multiple independent items (2+ checklists, 2+ distinct issues, or 3+ list items) (#97). `warn` attaches a warning and artifact recommending `a2a_delegate_group` with current free slots; `enforce` rejects the single delegation; `off` skips checks. |
 | `notify` | disabled | Sends job status notifications (`completed`, `failed`, `input-required`, `suspended`) via a registered backend (currently `notify_queue`). Delivery retries once on failure and logs errors without blocking job state transitions. Shutdown waits up to 5 seconds for pending notifications and cancels any remaining deliveries. |
 
 Example `jobs.json` notification configuration (`notify_queue` inserts into `doksamlabs.public.notify_queue` over `ssh pig` using base64-encoded values and routes to `discord:<project>` resolved from `git-common-dir` when `<project>` is a valid 1–32 character lowercase slug (`[a-z0-9_-]{1,32}`), falling back to `discord` otherwise; no webhook URLs or DB credentials are stored in `dok3orchestrator`):

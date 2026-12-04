@@ -10,6 +10,7 @@ import (
 	"github.com/LeeYudok/dok3orchestrator/internal/acp"
 	"github.com/LeeYudok/dok3orchestrator/internal/agents"
 	"github.com/LeeYudok/dok3orchestrator/internal/board"
+	"github.com/LeeYudok/dok3orchestrator/internal/claude"
 )
 
 // delegateACP 는 ACP 에이전트 위임을 시작한다(#60)
@@ -47,6 +48,21 @@ func (d *Dispatcher) startJob(ctx context.Context, args map[string]any, agentID 
 	if spec.Fallback, _, err = d.fallbackFor(agentID, args, cfg); err != nil {
 		return AgyDelegateResult{}, err
 	}
+	if t.sid == "" && d.Board.CooldownUntil(agentID) > 0 {
+		for i, cand := range spec.Fallback {
+			if d.Board.CooldownUntil(cand) > 0 {
+				continue
+			}
+			if candBackend, _, berr := d.backendFor(cand, spec); berr == nil {
+				orig := agentID
+				agentID = cand
+				backend = candBackend
+				spec.Fallback = append(slices.Clone(spec.Fallback[:i]), spec.Fallback[i+1:]...)
+				spec.Handoffs = append(spec.Handoffs, fmt.Sprintf("%s→%s: %s 사용량 한도(쿨다운) 중 자동 우회", orig, cand, orig))
+				break
+			}
+		}
+	}
 	if spec.Judge, spec.JudgeAgents, err = judgeSpec(args, cfg); err != nil {
 		return AgyDelegateResult{}, err
 	}
@@ -59,14 +75,43 @@ func (d *Dispatcher) startJob(ctx context.Context, args map[string]any, agentID 
 	if err != nil {
 		return AgyDelegateResult{}, err
 	}
+	// 단일 위임에 독립 항목이 여러 개 들어왔는지 검사한다(#97). 그룹 내부 위임은 제외한다.
+	_, inGroup := ctx.Value(groupContextKey{}).(groupMember)
+	var splitRep ParallelSplitReport
+	if !inGroup {
+		if splitRep, err = parallelSplitCheck(cfg.parallelSplitMode(), t.prompt, d.slotSummary()); err != nil {
+			return AgyDelegateResult{}, err
+		}
+	}
 	if err := d.checkJobOptions(ctx, agentID, t.from, spec); err != nil {
 		return AgyDelegateResult{}, err
+	}
+	var reviewWarn string
+	if !inGroup {
+		autoRes, handled, warn, gerr := d.maybeAutoReviewGroup(ctx, args, agentID, spec, t, cfg, contract, splitRep)
+		if gerr != nil || handled {
+			return autoRes, gerr
+		}
+		reviewWarn = warn
+	}
+	var claudeSession string
+	if _, ok := backend.(claudeBackend); ok && t.sid == "" {
+		claudeSession, err = claude.NewSessionID()
+		if err != nil {
+			return AgyDelegateResult{}, err
+		}
 	}
 	msg, err := d.startDelegation(ctx, args, &t.cwd, t.from, agentID, t.prompt, t.sid)
 	if err != nil {
 		return AgyDelegateResult{}, err
 	}
 	t.taskID = msg.TaskID
+	if claudeSession != "" {
+		t.sid, t.newSession = claudeSession, true
+		if t.sessionName != "" {
+			_, _ = d.Board.UpsertSession(t.sessionName, agentID, t.sid, t.cwd, t.mode, t.model)
+		}
+	}
 	if extra.piSession && t.sid == "" {
 		t.sid = deterministicPiSessionID(agentID, t.sessionName, t.cwd, t.taskID)
 		if t.sessionName != "" {
@@ -77,14 +122,18 @@ func (d *Dispatcher) startJob(ctx context.Context, args map[string]any, agentID 
 	if _, isACP := backend.(acpBackend); !isACP {
 		spec.Mode = "" // job.mode 는 ACP 모드만 담는다. 샌드박스·권한은 각자 칸에 있다
 	}
-	r := jobRun{agentID: agentID, backend: backend, t: t, prompt: t.prompt, sessionPolicy: &cfg, contract: contract}
+	extraWarning := joinWarnings(splitRep.Warning, reviewWarn)
+	r := jobRun{agentID: agentID, backend: backend, t: t, prompt: t.prompt, sessionPolicy: &cfg, contract: contract, extraWarning: extraWarning}
 	if _, err := d.Board.UpdateTaskJob(t.taskID, &spec, func(task *board.Task) error {
 		if t.sid != "" {
 			task.SessionRef = t.sid // 결정적 Pi 세션처럼 시작 전에 정한 세션도 복구가 볼 수 있게 남긴다
 		}
-		// 프롬프트 계약 검사 결과를 위임 기록에 남긴다(#98). 경고가 있을 때만 기록한다.
+		// 프롬프트 계약·병렬 분해 검사 결과를 위임 기록에 남긴다(#97·#98). 경고가 있을 때만 기록한다.
 		if contract.Warning != "" {
 			task.Artifacts = append(task.Artifacts, board.Artifact{Name: contractArtifactName, Path: contract.Warning})
+		}
+		if splitRep.Warning != "" {
+			task.Artifacts = append(task.Artifacts, board.Artifact{Name: parallelSplitArtifactName, Path: splitRep.Warning})
 		}
 		return nil
 	}); err != nil {
@@ -98,6 +147,7 @@ func (d *Dispatcher) startJob(ctx context.Context, args map[string]any, agentID 
 	return AgyDelegateResult{
 		Agent: agentID, Protocol: backend.protocol(), SessionID: t.sid, SessionName: t.sessionName,
 		TaskID: t.taskID, StopReason: "queued", ToolCalls: []string{}, Async: true,
+		BoardWarning: joinWarnings(contract.Warning, extraWarning),
 	}, nil
 }
 

@@ -51,6 +51,10 @@ var methodTools = map[string]string{
 	"a2a_agent_role":        "a2a_agent_role",
 	"a2a/coord":             "a2a_coordinator_lease",
 	"a2a_coordinator_lease": "a2a_coordinator_lease",
+	// 대화형 세션 레지스트리와 Long-Poll 대기(#91)
+	"a2a/session":  "a2a_register_session",
+	"a2a/sessions": "a2a_list_sessions",
+	"a2a/wait":     "a2a_wait_message",
 }
 
 // NewMux 는 Go 1.22+ ServeMux 로 A2A HTTP 라우터를 만든다
@@ -116,10 +120,7 @@ func handlePost(d *dispatch.Dispatcher, w http.ResponseWriter, r *http.Request) 
 	}
 	if err != nil {
 		status := http.StatusBadRequest
-		if errors.Is(err, board.ErrPoolSetForbidden) || errors.Is(err, board.ErrRoleForbidden) ||
-			errors.Is(err, board.ErrCoordForbidden) || errors.Is(err, board.ErrForceForbidden) ||
-			errors.Is(err, board.ErrSuccessionDenied) || errors.Is(err, board.ErrRevokedLeaderCannotReclaim) ||
-			errors.Is(err, board.ErrNotCoordinator) {
+		if errors.Is(err, board.ErrPoolSetForbidden) || errors.Is(err, board.ErrRoleForbidden) || errors.Is(err, board.ErrCoordForbidden) || errors.Is(err, board.ErrForceForbidden) {
 			status = http.StatusForbidden
 		}
 		writeJSON(w, status, map[string]any{"jsonrpc": "2.0", "id": req.ID, "error": err.Error()})
