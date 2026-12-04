@@ -37,6 +37,9 @@ type Options struct {
 	SessionID string
 	Sandbox   string
 	Model     string
+	// Env 는 자식 프로세스 환경에 덧붙일 값이다(같은 이름은 덮어쓴다). 리뷰 작업의
+	// 임시 폴더(TMPDIR·GOCACHE)를 열어 주는 데 쓴다(#96).
+	Env []string
 }
 
 // Result 는 Pi 실행 한 번의 결과다.
@@ -92,6 +95,9 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	turnwatch.IsolateCommand(cmd)
 	if opts.Cwd != "" {
 		cmd.Dir = opts.Cwd
+	}
+	if len(opts.Env) > 0 {
+		cmd.Env = append(os.Environ(), opts.Env...)
 	}
 	cmd.WaitDelay = waitDelay
 	stdout := turnwatch.ObserveJSONL(ctx, func(line []byte) { observeEvent(ctx, line) })
