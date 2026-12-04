@@ -31,11 +31,12 @@ func runCoordAction(ctx context.Context, d *dispatch.Dispatcher, action string, 
 	ttl := fs.Duration("ttl", board.DefaultLeaseTTL, "리스 유효 시간 (예: 60m, 15m)")
 	reason := fs.String("reason", "", "선점·승계·이양 사유")
 	agentsList := fs.String("agents", "", "활성 에이전트 목록 (쉼표 구분, 예: agy,codex,claude,hermes)")
+	orderList := fs.String("order", "", "승계 우선순위 목록 (set_succession 전용, 쉼표 구분)")
 	force := fs.Bool("force", false, "만료 전 강제 페일오버 허용")
 	if err := fs.Parse(rest); err != nil {
 		return err
 	}
-	if *ttl <= 0 && action != "handoff" {
+	if *ttl <= 0 && action != "handoff" && action != "accept" && action != "set_deputy" && action != "set_succession" {
 		return fmt.Errorf("coord %s: ttl 은 0보다 커야 합니다: %s", action, *ttl)
 	}
 
@@ -50,6 +51,9 @@ func runCoordAction(ctx context.Context, d *dispatch.Dispatcher, action string, 
 	}
 	if *agentsList != "" {
 		args["active_agents"] = *agentsList
+	}
+	if *orderList != "" {
+		args["succession_order"] = *orderList
 	}
 	cmdCtx, cancel := context.WithTimeout(ctx, defaultCommandTimeout)
 	defer cancel()
