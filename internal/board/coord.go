@@ -28,16 +28,33 @@ var (
 	ErrInvalidAgentID = errors.New("에이전트 ID는 ^[a-z0-9][a-z0-9-]{0,23}$ 형식이어야 함")
 )
 
+// PendingHandoff 는 현재 지휘자가 제안하고 수신자 수락을 기다리는 2단계 인계 요청이다(#107)
+type PendingHandoff struct {
+	FromAgent  string  `json:"from_agent"`
+	ToAgent    string  `json:"to_agent"`
+	Term       uint64  `json:"term"`
+	Reason     string  `json:"reason,omitempty"`
+	TTLSeconds int64   `json:"ttl_seconds,omitempty"`
+	ProposedAt float64 `json:"proposed_at"`
+	ExpiresAt  float64 `json:"expires_at"`
+}
+
 // CoordinatorLease 는 Split-Brain 없는 단일 오케스트레이터 지휘권 리스다
 type CoordinatorLease struct {
-	Leader         string   `json:"leader"`
-	Term           uint64   `json:"term"`
-	LeaseUntil     float64  `json:"lease_until"`
-	UpdatedAt      float64  `json:"updated_at"`
-	PreviousLeader string   `json:"previous_leader,omitempty"`
-	Reason         string   `json:"reason,omitempty"`
-	ActiveAgents   []string `json:"active_agents,omitempty"`
-	HandedOffTo    string   `json:"handed_off_to,omitempty"`
+	Leader           string          `json:"leader"`
+	Term             uint64          `json:"term"`
+	LeaseUntil       float64         `json:"lease_until"`
+	UpdatedAt        float64         `json:"updated_at"`
+	PreviousLeader   string          `json:"previous_leader,omitempty"`
+	Reason           string          `json:"reason,omitempty"`
+	ActiveAgents     []string        `json:"active_agents,omitempty"`
+	HandedOffTo      string          `json:"handed_off_to,omitempty"`
+	AssignedBy       string          `json:"assigned_by,omitempty"`
+	Deputy           string          `json:"deputy,omitempty"`
+	DeputyAssignedBy string          `json:"deputy_assigned_by,omitempty"`
+	DeputyUpdatedAt  float64         `json:"deputy_updated_at,omitempty"`
+	SuccessionOrder  []string        `json:"succession_order,omitempty"`
+	PendingHandoff   *PendingHandoff `json:"pending_handoff,omitempty"`
 }
 
 // GetCoordinator 는 coord.json에 기록된 오케스트레이터 지휘 리스를 반환한다(없으면 nil).
@@ -196,7 +213,7 @@ func (b *Board) HandoffCoordinator(fromAgent, toAgent string, expectedTerm uint6
 
 // CoordinatorStatus 는 리스 상태를 vacant, active, expired, handed_off 가운데 하나로 돌려준다.
 func CoordinatorStatus(lease *CoordinatorLease, now time.Time) string {
-	if lease == nil {
+	if lease == nil || lease.Leader == "" {
 		return "vacant"
 	}
 	if lease.HandedOffTo != "" {

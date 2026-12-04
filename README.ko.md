@@ -8,7 +8,13 @@
 
 - **내장 실행기**: `agy`(ACP 상주 세션 풀), `codex`(`codex exec --json`), `claude`(`claude -p --output-format json`)
 - **동적 실행기 (`agents.json`)**: `pi`(`pi -p --mode json --session-id` 멀티턴·세션 재개), `hermes`(`hermes acp --accept-hooks` ACP 상주 세션), 일반 `command` CLI
-- **인터페이스**: MCP 서버(`dok3orchestrator mcp`), A2A HTTP 서버(`serve-a2a`), CLI(`ask-agent`, `ask-agy`, `ask-codex`, `ask-claude`, `coord`, `pool`, `cards`)
+- **인터페이스**: MCP 서버(`dok3orchestrator mcp`), A2A HTTP 서버(`serve-a2a`), CLI(`ask-agent`, `ask-agy`, `ask-codex`, `ask-claude`, `coord`, `pool`, `cards`, `credentials`, `audit`)
+
+### 에이전트별 인증·권한 검사 및 감사 기록
+
+`A2A_AGENT_CREDENTIALS_FILE`을 지정하면 루프백 `serve-a2a`, MCP stdio, CLI에 에이전트별 엄격 인증을 켠다. `dok3orchestrator credentials issue|rotate|revoke|list`로 개별 에이전트·세션 자격증명을 발급·교체·폐기할 수 있으며, `0600` JSON 파일에는 SHA-256 해시만 저장한다(`admin` 역할은 `agent_id: "user"` 전용).
+
+엄격 모드에서는 서버가 인증 주체로 발신자를 고정하고 자기 수신함·참여 작업·위임·취소·체크포인트만 허용한다. 지휘권은 사용자 직접 지정(`assign`), 2단계 인계(`handoff`→`accept`), 부지휘자 지정(`set_deputy`), #105 부재 승계(`succeed`)로만 바뀌며 임의 승격은 거절한다. 저장소 디렉터리(`0700`)와 보드·리스·감사 파일(`0600`)은 소유자 전용으로 격리하고, `audit.jsonl`에 등록·폐기·권한 거절·지휘권 변경을 기록한다(자격증명·메시지 본문 제외). 일반 에이전트의 직접 CLI 실행은 거절되며 `A2A_AGENT_TOKEN`으로 MCP 또는 루프백 HTTP를 통해 접근한다.
 
 MCP stdio는 위임이 진행 중에도 메시지를 보낼 수 있게 도구를 동시에 실행한다. `notifications/cancelled`는 해당 ID의 요청을 취소한다. 서버는 메시지나 역할 변경을 확정하기 직전에 취소 여부를 확인한다. 확정된 변경은 그대로 적용된다. 같은 MCP 세션에서 요청 ID를 다시 보내도 메시지는 한 번만 기록된다.
 - **의존성**: Go 1.22+ 표준 라이브러리만 사용(Node.js/Python/외부 패키지 없음). 단일 바이너리만 복사하면 폐쇄망·SSH에서도 즉시 동작.

@@ -93,6 +93,7 @@ type boardState struct {
 type Board struct {
 	mu      sync.Mutex
 	coordMu sync.Mutex
+	auditMu sync.Mutex
 	path    string
 }
 
@@ -105,7 +106,7 @@ func DefaultPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", fmt.Errorf("보드 디렉터리 생성 실패: %w", err)
 	}
 	return filepath.Join(dir, "a2a_board.json"), nil

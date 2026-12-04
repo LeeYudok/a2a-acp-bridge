@@ -8,7 +8,13 @@
 
 - **組み込みエグゼキューター**: `agy`（ACP 常駐セッションプール）、`codex`（`codex exec --json`）、`claude`（`claude -p --output-format json`）
 - **動的エグゼキューター（`agents.json`）**: `pi`（`pi -p --mode json --session-id` マルチターン・セッション再開）、`hermes`（`hermes acp --accept-hooks` ACP 常駐セッション）、汎用 `command` CLI
-- **インターフェース**: MCP stdio サーバー（`dok3orchestrator mcp`）、A2A HTTP サーバー（`serve-a2a`）、CLI（`ask-agent`、`ask-agy`、`ask-codex`、`ask-claude`、`coord`、`pool`、`cards`）
+- **インターフェース**: MCP stdio サーバー（`dok3orchestrator mcp`）、A2A HTTP サーバー（`serve-a2a`）、CLI（`ask-agent`、`ask-agy`、`ask-codex`、`ask-claude`、`coord`、`pool`、`cards`、`credentials`、`audit`）
+
+### エージェントごとの認証・権限確認と監査ログ
+
+`A2A_AGENT_CREDENTIALS_FILE` を指定すると、ループバック上の `serve-a2a`、MCP stdio、CLI で厳格な認証が有効になります。`dok3orchestrator credentials issue|rotate|revoke|list` でエージェント・セッションごとの資格情報を発行・ローテーション・失効でき、`0600` JSON ファイルには SHA-256 ダイジェストのみを保存します（`admin` は `agent_id: "user"` 専用）。
+
+厳格モードでは送信者を認証主体に固定し、自身の受信箱や参加タスクの閲覧・委任・キャンセル・チェックポイントのみを許可します。指揮権はユーザー直接指定（`assign`）、2段階引き継ぎ（`handoff`→`accept`）、副指揮者指定（`set_deputy`）、不在時承継（`succeed`）に限定され、任意の昇格を拒否します。ストレージ（`0700`/`0600`）は所有者専用に隔離し、登録・失効・権限拒否・指揮権変更を `audit.jsonl`（資格情報・本文は除外）に記録します。一般エージェントの直接 CLI 実行は拒否されます。
 
 MCP stdio はツールを並行して実行するため、委任中もメッセージを送信できます。`notifications/cancelled` は指定した ID の要求を取り消します。サーバーは、メッセージやロールの変更を確定する直前に取り消しを確認します。確定済みの変更は有効です。同じ MCP セッション内で要求 ID を再送しても、メッセージは一度だけ記録されます。
 - **外部依存ゼロ**: Go 1.22+ 標準ライブラリのみでビルド可能（Node.js / Python / 外部 Go パッケージ不要）。単一バイナリをコピーするだけで閉域網 Linux や SSH 先でも即座に動作します。

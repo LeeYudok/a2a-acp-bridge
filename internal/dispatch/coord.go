@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,7 +22,7 @@ const (
 // ErrAgentIDRequired 는 익명 호출자가 리스를 변경하려 할 때 반환한다.
 var ErrAgentIDRequired = errors.New("coord 변경에는 식별된 에이전트 ID가 필요함")
 
-func (d *Dispatcher) callCoordinatorLease(args map[string]any) (any, error) {
+func (d *Dispatcher) callCoordinatorLease(ctx context.Context, args map[string]any) (any, error) {
 	action := strArg(args, "action", "status")
 	agentID := strArg(args, "agent_id", "")
 	if agentID == "" {
@@ -42,6 +43,43 @@ func (d *Dispatcher) callCoordinatorLease(args map[string]any) (any, error) {
 			"coordinator": lease,
 			"status":      board.CoordinatorStatus(lease, time.Now()),
 		}, nil
+	case "assign":
+		return d.Board.AssignCoordinator(d.PrivilegedActor(ctx), strArg(args, "to_agent", ""), ttl, strArg(args, "reason", ""))
+	case "set_deputy":
+		actor := d.PrivilegedActor(ctx)
+		if actor == "" {
+			actor = agentID
+		}
+		var expectedTerm uint64
+		if actor != agents.User {
+			expectedTerm, err = parseExpectedTerm(args)
+			if err != nil {
+				return nil, err
+			}
+		}
+		return d.Board.SetDeputy(actor, strArg(args, "to_agent", ""), expectedTerm)
+	case "set_succession":
+		return d.Board.SetSuccessionOrder(d.PrivilegedActor(ctx), strSliceArg(args, "succession_order"))
+	case "accept":
+		if err := requireAgentID(action, agentID); err != nil {
+			return nil, err
+		}
+		expectedTerm, err := parseExpectedTerm(args)
+		if err != nil {
+			return nil, err
+		}
+		return d.Board.AcceptHandoff(agentID, expectedTerm)
+	case "succeed":
+		if err := requireAgentID(action, agentID); err != nil {
+			return nil, err
+		}
+		expectedTerm, err := parseExpectedTerm(args)
+		if err != nil {
+			return nil, err
+		}
+		return d.Board.SucceedCoordinator(agentID, expectedTerm, ttl, strArg(args, "reason", ""), func(id string) bool {
+			return isEligibleCoordinator(ctx, id, true)
+		})
 	case "claim":
 		if err := requireAgentID(action, agentID); err != nil {
 			return nil, err
@@ -83,7 +121,7 @@ func (d *Dispatcher) callCoordinatorLease(args map[string]any) (any, error) {
 			ttl,
 		)
 	default:
-		return nil, fmt.Errorf("a2a_coordinator_lease: 알 수 없는 action %q (status|claim|renew|handoff)", action)
+		return nil, fmt.Errorf("a2a_coordinator_lease: 알 수 없는 action %q (status|claim|renew|handoff|accept|assign|set_deputy|set_succession|succeed)", action)
 	}
 }
 
