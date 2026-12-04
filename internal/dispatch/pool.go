@@ -30,7 +30,11 @@ func (d *Dispatcher) CallPool(args map[string]any, actor string) (board.PoolStat
 	case "status":
 		return d.Board.PoolStatus(families)
 	case "set":
-		return d.setPool(args, actor, families)
+		status, err := d.setPool(args, actor, families)
+		if err == nil {
+			d.triggerSchedule()
+		}
+		return status, err
 	default:
 		return board.PoolStatus{}, fmt.Errorf("a2a_pool: 잘못된 action %q (status|set)", action)
 	}
