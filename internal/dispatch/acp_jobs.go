@@ -181,6 +181,7 @@ func (d *Dispatcher) runJobTurn(ctx context.Context, r *jobRun, job board.TaskJo
 			return nil
 		})
 	})
+	t.newSession = false
 	if err != nil {
 		return res, d.turnError(ctx, r, job, err)
 	}
