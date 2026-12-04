@@ -1,8 +1,10 @@
 package cli
 
 import (
+	"strings"
 	"testing"
 
+	"github.com/LeeYudok/dok3orchestrator/internal/agents"
 	"github.com/LeeYudok/dok3orchestrator/internal/board"
 )
 
@@ -82,5 +84,29 @@ func TestDiffBoardEmitsCoordinatorState(t *testing.T) {
 	}
 	if evs := diffBoard(prev, cur, "user", false); len(evs) != 0 {
 		t.Fatalf("관련 없는 agent 에게 coordinator 변화가 노출됨: %+v", evs)
+	}
+}
+
+func TestDiffPoolSlotsEmitsEventOnChange(t *testing.T) {
+	intPtr := func(n int) *int { return &n }
+	prev := agents.SlotSummary{
+		MaxTotal: intPtr(4), Running: 0, FreeSlots: intPtr(4),
+		Families: []agents.FamilySlots{
+			{Family: "codex", Agents: []string{"codex", "codex-deepseek"}, Running: 0, Max: intPtr(2), FreeSlots: intPtr(2)},
+		},
+	}
+	if ev, ok := diffPoolSlots(prev, prev); ok {
+		t.Fatalf("변화 없는데 슬롯 이벤트 발생: %+v", ev)
+	}
+	cur := agents.SlotSummary{
+		MaxTotal: intPtr(4), Running: 1, FreeSlots: intPtr(3),
+		Families: []agents.FamilySlots{
+			{Family: "codex", Agents: []string{"codex", "codex-deepseek"}, Running: 1, Max: intPtr(2), FreeSlots: intPtr(1)},
+		},
+	}
+	ev, ok := diffPoolSlots(prev, cur)
+	if !ok || ev.Type != "pool" || ev.Op != "slots" || ev.FreeSlots == nil ||
+		*ev.FreeSlots.FreeSlots != 3 || !strings.Contains(ev.Content, "codex=1") {
+		t.Fatalf("슬롯 변동 이벤트 불일치: ok=%v ev=%+v", ok, ev)
 	}
 }
