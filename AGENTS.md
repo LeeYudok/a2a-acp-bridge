@@ -23,7 +23,7 @@
 | `internal/agents` | Agent Card, 내장·동적(`agents.json`) 에이전트 레지스트리, MCP clientInfo 추정 |
 | `internal/monitor` | 공유 보드와 지휘권 리스에서 본문·제목·`cwd`·세션 ID를 뺀 읽기 전용 모니터링 스냅샷을 만든다 |
 | `internal/notify` | 작업 상태 알림(`Notifier` 인터페이스·백엔드 레지스트리·`notify_queue` ssh→pig PG 백엔드) |
-| `internal/mcp`, `internal/a2a` | MCP stdio 서버, A2A HTTP 서버 |
+| `internal/mcp`, `internal/a2a` | MCP stdio 동시 요청·취소 처리, A2A HTTP 서버 |
 | `internal/datadir` | 데이터 폴더(`~/.local/share/dok3orchestrator`) 위치, 옛 `dok3-orchestrator` 폴더 이동(심링크 없음) |
 | `internal/jsonrpc`, `internal/gate` | 공용 JSON-RPC 요청 타입, 개인 게이트 감지 |
 

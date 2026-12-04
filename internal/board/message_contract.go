@@ -221,38 +221,6 @@ func scoreReply(prev []Message, reply Message) ReplyScore {
 	return s
 }
 
-// SendReply 는 replyTo 메시지의 task_id 를 이어 받아 답을 기록한다(#95 보강: reply 스레드).
-// replyTo 가 비면 SendMessage 와 같다. 원 메시지가 없으면 ErrMessageNotFound 다.
-func (b *Board) SendReply(fromAgent, toAgent, content, intent, replyTo string) (Message, error) {
-	if intent == "" {
-		intent = "reply"
-	}
-	var msg Message
-	err := b.withLock(func() error {
-		st, err := b.load()
-		if err != nil {
-			return err
-		}
-		orig, ok := findMessage(st.Messages, replyTo)
-		if !ok {
-			return fmt.Errorf("reply_to %s: %w", replyTo, ErrMessageNotFound)
-		}
-		if toAgent == "" {
-			toAgent = orig.FromAgent
-		}
-		state := "submitted"
-		if intent == "reply" {
-			state = "working"
-		}
-		msg, err = addMessageReply(&st, fromAgent, toAgent, content, intent, orig.TaskID, state, "", replyTo)
-		if err != nil {
-			return err
-		}
-		return b.save(st)
-	})
-	return msg, err
-}
-
 // LookupMessage 는 message_id 로 메시지를 찾는다
 func (b *Board) LookupMessage(id string) (Message, error) {
 	var out Message

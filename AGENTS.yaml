@@ -32,7 +32,7 @@ environments:
 nodes:
 - {id: cmd, type: go-binary, label: 'Entry point only', path: cmd/dok3orchestrator, module: go.mod}
 - {id: cli, type: go-package, label: 'Subcommands and flags, watch, coord, recover', path: internal/cli}
-- {id: mcp, type: go-package, label: 'MCP stdio server', path: internal/mcp}
+- {id: mcp, type: go-package, label: 'MCP stdio server with concurrent tools and request cancellation', path: internal/mcp}
 - {id: a2a, type: go-package, label: 'A2A HTTP server (serve-a2a), Bearer token auth, monitor snapshot', path: internal/a2a}
 - {id: dispatch, type: go-package, label: 'Tool schemas and routing, job loop (until_done, verify, retry, suspend, fallback, recovery)', path: internal/dispatch}
 - {id: acp, type: go-package, label: 'ACP protocol, resident worker pool, session/list', path: internal/acp}
@@ -66,6 +66,7 @@ edges:
 - {from: cli, to: board, rel: imports}
 - {from: mcp, to: dispatch, rel: imports}
 - {from: mcp, to: agents, rel: imports}
+- {from: mcp, to: board, rel: imports}
 - {from: mcp, to: jsonrpc, rel: imports}
 - {from: a2a, to: dispatch, rel: imports, env: [A2A_SERVER_TOKEN, A2A_SERVER_TOKEN_FILE, A2A_PRIVILEGED_WRITE_TOKEN, A2A_POOL_WRITE_TOKEN]}
 - {from: a2a, to: monitor, rel: imports}

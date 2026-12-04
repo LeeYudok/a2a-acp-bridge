@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -9,7 +10,7 @@ import (
 
 // callSendMessage 는 보드 메시지를 보낸다(#95·#102).
 // reply_to 가 있으면 원 메시지의 task_id 를 이어 쓰고, 계약 모드가 enforce 면 필수 항목이 빠진 메시지를 거절한다.
-func (d *Dispatcher) callSendMessage(args map[string]any) (any, error) {
+func (d *Dispatcher) callSendMessage(ctx context.Context, args map[string]any) (any, error) {
 	var warnings []string
 	// message_contract 를 현재 jobs.json 기준으로 맞춘다. 설정 오류가 메시지 전송을 막지는 않는다.
 	if _, err := loadJobsConfig(); err != nil {
@@ -54,9 +55,9 @@ func (d *Dispatcher) callSendMessage(args map[string]any) (any, error) {
 		err error
 	)
 	if replyTo != "" {
-		msg, err = d.Board.SendReply(from, to, content, intent, replyTo)
+		msg, err = d.Board.SendReplyContext(ctx, from, to, content, intent, replyTo)
 	} else {
-		msg, err = d.Board.SendMessage(from, to, content, intent, taskID)
+		msg, err = d.Board.SendMessageContext(ctx, from, to, content, intent, taskID)
 	}
 	if err != nil {
 		return nil, err
