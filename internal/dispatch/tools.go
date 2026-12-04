@@ -60,6 +60,7 @@ func Tools() []ToolSchema {
 	return append([]ToolSchema{
 		poolTool(),
 		roleTool(),
+		queueTool(),
 		{
 			Name:        "a2a_discover_agents",
 			Description: "A2A Agent Card 목록(agy, codex, claude 및 동적 등록 에이전트), 명명 세션, 최근 태스크, 현재 오케스트레이터 지휘 리스, agents.json 경고를 조회합니다.",
@@ -220,10 +221,15 @@ func Tools() []ToolSchema {
 		},
 		{
 			Name:        "a2a_task_status",
-			Description: "공유 A2A 태스크 상세 조회 또는 상태(submitted/working/completed/failed) 갱신을 수행합니다.",
+			Description: "공유 A2A 태스크 상세 조회, 상태 갱신(canceled 지정 시 실행 중 작업 즉시 취소), 또는 필터 조회(mine=true·creator·assignee·state로 내가 맡긴 작업 요약 및 목록 조회)를 수행합니다.",
 			InputSchema: objectSchema(map[string]any{
-				"task_id": map[string]any{"type": "string"},
-				"state":   enumProp(stateEnum),
+				"task_id":    map[string]any{"type": "string", "description": "조회하거나 상태를 바꿀 태스크 ID (생략 시 목록 조회)"},
+				"state":      enumProp(append(append([]string{}, stateEnum...), "active", "suspended")),
+				"mine":       map[string]any{"type": "boolean", "description": "true면 호출자(from_agent 또는 A2A_AGENT_ID)가 맡긴 작업만 요약(working/suspended/completed/input_required/failed/canceled)과 함께 조회(#100)"},
+				"creator":    strProp("특정 위임자(creator)가 맡긴 작업만 필터링"),
+				"assignee":   strProp("특정 담당자(assignee)의 작업만 필터링"),
+				"from_agent": fromProp(),
+				"limit":      map[string]any{"type": "integer", "description": "목록 최대 건수 (1~200, 기본 20)"},
 			}),
 		},
 	}, append(workflowTools(), assignmentTools()...)...)

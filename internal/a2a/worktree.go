@@ -20,6 +20,19 @@ func hideWorktreePaths(result any) any {
 			value.Tasks[i] = taskWithoutWorktreePath(task)
 		}
 		return value
+	case dispatch.QueueActionResult:
+		value.Task = taskWithoutWorktreePath(value.Task)
+		return value
+	case dispatch.QueueStatusResult:
+		for i, task := range value.Tasks {
+			value.Tasks[i] = taskWithoutWorktreePath(task)
+		}
+		return value
+	case dispatch.GroupResult:
+		for i, task := range value.Tasks {
+			value.Tasks[i] = taskWithoutWorktreePath(task)
+		}
+		return value
 	default:
 		return result
 	}
@@ -33,6 +46,11 @@ func taskWithoutWorktreePath(task board.Task) board.Task {
 		job := *task.Job
 		job.Cwd = ""
 		task.Job = &job
+	}
+	if task.Queue != nil {
+		q := *task.Queue
+		q.Cwd = ""
+		task.Queue = &q
 	}
 	return task
 }
