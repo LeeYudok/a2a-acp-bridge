@@ -24,6 +24,7 @@ type RecoverReport struct {
 // 같은 세션에 다시 붙어 같은 작업 ID 로 잇고(검증 단계에서 멈췄으면 검증부터), 이어갈 수 없으면
 // input-required 로 두고 사유를 남긴다(#60). 재연결은 백그라운드에서 하므로 서버 기동을 막지 않는다.
 func (d *Dispatcher) RecoverJobs() (RecoverReport, error) {
+	d.checkCoordinatorExpiry(time.Now())
 	rep := RecoverReport{Resumed: []string{}, Interrupted: []string{}}
 	claimed, err := d.Board.ClaimOrphanJobs(runnerID, os.Getpid(), orphanJob)
 	if err != nil {

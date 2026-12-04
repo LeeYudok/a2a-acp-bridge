@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -44,6 +45,14 @@ func TestServeHandlesInitializeAndToolsList(t *testing.T) {
 }
 
 func TestCoordinatorMutationRequiresHostIdentity(t *testing.T) {
+	agentsFile := filepath.Join(t.TempDir(), "agents.json")
+	if err := os.WriteFile(agentsFile, []byte(`[
+		{"id":"claude","coordinator_capable":true,"executor":{"type":"claude","command":["claude"]}}
+	]`), 0o600); err != nil {
+		t.Fatalf("agents.json 쓰기 실패: %v", err)
+	}
+	t.Setenv("A2A_AGENTS_FILE", agentsFile)
+	t.Setenv("A2A_JOBS_FILE", filepath.Join(t.TempDir(), "jobs.json"))
 	d := &dispatch.Dispatcher{Board: board.New(filepath.Join(t.TempDir(), "board.json")), Caller: "claude"}
 	params := map[string]any{
 		"name":      "a2a_coordinator_lease",

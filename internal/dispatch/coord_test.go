@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -13,7 +14,23 @@ import (
 	"github.com/LeeYudok/dok3orchestrator/internal/board"
 )
 
+func writeCoordTestAgents(t *testing.T, payload string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "agents.json")
+	if err := os.WriteFile(path, []byte(payload), 0o600); err != nil {
+		t.Fatalf("agents.json 쓰기 실패: %v", err)
+	}
+	t.Setenv("A2A_AGENTS_FILE", path)
+}
+
 func TestCoordinatorLeaseMCPDispatch(t *testing.T) {
+	writeCoordTestAgents(t, `[
+		{"id":"agy","coordinator_capable":true,"executor":{"type":"acp","command":["agy","acp"]}},
+		{"id":"codex","coordinator_capable":true,"executor":{"type":"codex","command":["codex"]}},
+		{"id":"claude","coordinator_capable":false,"executor":{"type":"claude","command":["claude"]}},
+		{"id":"hermes","coordinator_capable":true,"executor":{"type":"acp","command":["hermes","acp"]}},
+		{"id":"opencode","coordinator_capable":true,"executor":{"type":"command","command":["opencode"]}}
+	]`)
 	b := board.New(filepath.Join(t.TempDir(), "board.json"))
 	d := &Dispatcher{Board: b, Caller: "agy", DefaultCwd: t.TempDir()}
 	ctx := context.Background()
@@ -178,6 +195,9 @@ func TestCoordinatorLeaseMCPDispatch(t *testing.T) {
 }
 
 func TestCoordinatorAnonymousCallerCannotMutateLease(t *testing.T) {
+	writeCoordTestAgents(t, `[
+		{"id":"codex","coordinator_capable":true,"executor":{"type":"codex","command":["codex"]}}
+	]`)
 	b := board.New(filepath.Join(t.TempDir(), "board.json"))
 	d := &Dispatcher{Board: b, DefaultCwd: t.TempDir()}
 	ctx := context.Background()

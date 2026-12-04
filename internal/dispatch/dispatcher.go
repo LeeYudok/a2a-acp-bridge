@@ -125,6 +125,7 @@ func (d *Dispatcher) CallTool(ctx context.Context, name string, args map[string]
 		if err != nil {
 			return nil, err
 		}
+		disc.CoordinatorStatus = board.CoordinatorStatus(disc.Coordinator, time.Now())
 		disc.Pool, err = d.Board.PoolStatus(agents.Families(disc.Agents))
 		return disc, err
 	case "a2a_delegate_group":

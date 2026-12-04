@@ -75,6 +75,16 @@ func TestCLIFlagsTimeoutAndCwd(t *testing.T) {
 }
 
 func TestInboxPeekAndCoordCLI(t *testing.T) {
+	agentsFile := filepath.Join(t.TempDir(), "agents.json")
+	if err := os.WriteFile(agentsFile, []byte(`[
+		{"id":"agy","coordinator_capable":true,"executor":{"type":"acp","command":["agy","acp"]}},
+		{"id":"hermes","coordinator_capable":true,"executor":{"type":"acp","command":["hermes","acp"]}}
+	]`), 0o600); err != nil {
+		t.Fatalf("agents.json 쓰기 실패: %v", err)
+	}
+	t.Setenv("A2A_AGENTS_FILE", agentsFile)
+	t.Setenv("A2A_JOBS_FILE", filepath.Join(t.TempDir(), "jobs.json"))
+
 	b := board.New(filepath.Join(t.TempDir(), "board.json"))
 	d := &dispatch.Dispatcher{Board: b, Caller: "agy", DefaultCwd: t.TempDir()}
 	ctx := context.Background()

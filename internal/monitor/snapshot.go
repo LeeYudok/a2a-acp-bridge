@@ -66,23 +66,24 @@ type Session struct {
 
 // Coordinator is the monitor view of the orchestration lease.
 type Coordinator struct {
-	Status       string   `json:"status"`
-	Leader       string   `json:"leader,omitempty"`
-	Term         uint64   `json:"term,omitempty"`
-	LeaseUntil   string   `json:"lease_until,omitempty"`
-	UpdatedAt    string   `json:"updated_at,omitempty"`
-	ActiveAgents []string `json:"active_agents"`
+	Status          string   `json:"status"`
+	Leader          string   `json:"leader,omitempty"`
+	Term            uint64   `json:"term,omitempty"`
+	LeaseUntil      string   `json:"lease_until,omitempty"`
+	UpdatedAt       string   `json:"updated_at,omitempty"`
+	ActiveAgents    []string `json:"active_agents"`
+	CapableOverride bool     `json:"coordinator_capable_override,omitempty"`
 }
 
 // Snapshot is a read-only monitoring response. Empty collections are encoded as [].
 type Snapshot struct {
+	Coordinator       *Coordinator     `json:"coordinator,omitempty"`
 	Pool              board.PoolStatus `json:"pool"`
 	GeneratedAt       string           `json:"generated_at"`
 	StaleAfterSeconds int              `json:"stale_after_seconds"`
 	Agents            []Agent          `json:"agents"`
 	Tasks             []Task           `json:"tasks"`
 	Sessions          []Session        `json:"sessions"`
-	Coordinator       *Coordinator     `json:"coordinator,omitempty"`
 }
 
 // Capture reads the shared board without changing it and builds a monitoring snapshot.
@@ -170,12 +171,18 @@ func Build(raw board.Snapshot, cards []agents.Card, now time.Time, staleAfter ti
 		lease.ActiveAgents = append([]string(nil), raw.Coordinator.ActiveAgents...)
 		coordinator = &lease
 		out.Coordinator = &Coordinator{
-			Status:       board.CoordinatorStatus(&lease, now),
-			Leader:       lease.Leader,
-			Term:         lease.Term,
-			LeaseUntil:   formatSeconds(lease.LeaseUntil),
-			UpdatedAt:    formatSeconds(lease.UpdatedAt),
-			ActiveAgents: append([]string{}, lease.ActiveAgents...),
+			Status:          board.CoordinatorStatus(&lease, now),
+			Leader:          lease.Leader,
+			Term:            lease.Term,
+			LeaseUntil:      formatSeconds(lease.LeaseUntil),
+			UpdatedAt:       formatSeconds(lease.UpdatedAt),
+			ActiveAgents:    append([]string{}, lease.ActiveAgents...),
+			CapableOverride: lease.CapableOverride,
+		}
+	} else {
+		out.Coordinator = &Coordinator{
+			Status:       "vacant",
+			ActiveAgents: []string{},
 		}
 	}
 

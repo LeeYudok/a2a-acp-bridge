@@ -45,10 +45,14 @@ Any AI agent (Codex, Claude Code, AGY, Hermes, etc.) can orchestrate other agent
 {}
 ```
 - Check `agents[]` for `executable: true` and `executor.type` (`acp` | `codex` | `claude` | `pi` | `command`).
-- Check `coordinator_lease` to see if a coordinator already holds the lease.
+- Check `coordinator` / `coordinator_status` at the top of the response (or run `dok3orchestrator coord status`) to see the current coordinator. `coord.json` is the single source of truth for the active coordinator.
 
 ### Step 2: Claim coordinator lease (`a2a_coordinator_lease`)
-Claim the single coordinator lease so multiple agents do not overwrite each other's work (`expected_term: 0` when `vacant`).
+Claim the single coordinator lease so multiple agents do not overwrite each other's work (`expected_term: 0` when `vacant`). `coord.json` is the sole source of truth and `dok3orchestrator coord status` is the canonical check command (#103):
+- Every delegation prompt automatically appends the current coordinator (`leader`, `term`, lease deadline) and reporting target (`from_agent`).
+- `claim`, `handoff`, and lease expiration automatically broadcast a `sync` notice to every registered agent's inbox and emit a `coordinator` event to the `#93` notify hook.
+- Omitting `active_agents` auto-fills all executable cards; providing a partial list warns about missing executable agents.
+- Cards with `coordinator_capable: false` are rejected for `claim` and direct `handoff` unless `force: true` and `reason` are explicitly provided (recorded in `coord.json` as `coordinator_capable_override`).
 ```json
 {"action": "claim", "agent_id": "codex", "expected_term": 0}
 ```
@@ -280,9 +284,9 @@ When a writable job uses all its attempts and has a session, it enters `settling
 
 | Tool | Purpose | Required | Optional |
 | :--- | :--- | :--- | :--- |
-| `a2a_discover_agents` | List agent cards (`executable`, `executor`), named sessions, recent tasks, and warnings | — | — |
+| `a2a_discover_agents` | List current coordinator (`coordinator`/`coordinator_status` at the top), agent cards (`executable`, `executor`), named sessions, recent tasks, and warnings | — | — |
 | `a2a_pool` | Inspect or set per-family concurrency bounds (`status` \| `set`) | `action` | `family`, `min`, `max`, `max_total` |
-| `a2a_coordinator_lease` | Manage coordinator lease (`status` \| `claim` \| `renew` \| `handoff`) | `action` | `agent_id`, `expected_term`, `ttl_seconds`, `force`, `reason`, `to_agent`, `active_agents` |
+| `a2a_coordinator_lease` | Manage coordinator lease (`status` \| `claim` \| `renew` \| `handoff`); `coord.json` is the single source of truth (`dok3orchestrator coord status`). Broadcasts `sync` notices + `coordinator` notify events on `claim`/`handoff`/expiry, auto-fills/warns `active_agents`, and enforces `coordinator_capable` unless `force`+`reason` (#103) | `action` | `agent_id`, `expected_term`, `ttl_seconds`, `force`, `reason`, `to_agent`, `active_agents` |
 | `a2a_delegate_to_agent` | Delegate to any registered agent (`pi`, `hermes`, `codex`, `claude`, `agy`, etc.) | `agent_id`, `prompt` | `session_name`, `session_id`, `thread_id`, `sandbox`, `permission_mode`, `mode`, `model`, `async`, `cwd`, `from_agent` |
 | `acp_delegate_to_agy` | Delegate directly to AGY (`agy acp`) | `prompt` | `session_name`, `session_id`, `mode`, `model`, `async`, `cwd`, `from_agent` |
 | `a2a_delegate_to_codex` | Delegate directly to Codex (`codex exec`) | `prompt` | `agent`, `session_name`, `thread_id`, `sandbox`, `async`, `cwd`, `from_agent` |

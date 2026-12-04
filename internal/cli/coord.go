@@ -31,7 +31,7 @@ func runCoordAction(ctx context.Context, d *dispatch.Dispatcher, action string, 
 	ttl := fs.Duration("ttl", board.DefaultLeaseTTL, "리스 유효 시간 (예: 60m, 15m)")
 	reason := fs.String("reason", "", "선점·승계·이양 사유")
 	agentsList := fs.String("agents", "", "활성 에이전트 목록 (쉼표 구분, 예: agy,codex,claude,hermes)")
-	force := fs.Bool("force", false, "만료 전 강제 페일오버 허용")
+	force := fs.Bool("force", false, "만료 전 강제 페일오버 또는 coordinator_capable=false 강제 허용 (reason 필수)")
 	if err := fs.Parse(rest); err != nil {
 		return err
 	}

@@ -30,14 +30,39 @@ var (
 
 // CoordinatorLease 는 Split-Brain 없는 단일 오케스트레이터 지휘권 리스다
 type CoordinatorLease struct {
-	Leader         string   `json:"leader"`
-	Term           uint64   `json:"term"`
-	LeaseUntil     float64  `json:"lease_until"`
-	UpdatedAt      float64  `json:"updated_at"`
-	PreviousLeader string   `json:"previous_leader,omitempty"`
-	Reason         string   `json:"reason,omitempty"`
-	ActiveAgents   []string `json:"active_agents,omitempty"`
-	HandedOffTo    string   `json:"handed_off_to,omitempty"`
+	Leader          string   `json:"leader"`
+	Term            uint64   `json:"term"`
+	LeaseUntil      float64  `json:"lease_until"`
+	UpdatedAt       float64  `json:"updated_at"`
+	PreviousLeader  string   `json:"previous_leader,omitempty"`
+	Reason          string   `json:"reason,omitempty"`
+	ActiveAgents    []string `json:"active_agents,omitempty"`
+	HandedOffTo     string   `json:"handed_off_to,omitempty"`
+	CapableOverride bool     `json:"coordinator_capable_override,omitempty"`
+	// Warnings 는 선점·이양 시 발생한 경고다. coord.json 에는 저장하지 않고 응답에만 싣는다(#103).
+	Warnings []string `json:"warnings,omitempty"`
+}
+
+// CoordinatorClaimOptions 는 ClaimCoordinatorWithOptions 의 입력이다.
+type CoordinatorClaimOptions struct {
+	AgentID         string
+	ExpectedTerm    uint64
+	TTL             time.Duration
+	Reason          string
+	ActiveAgents    []string
+	Force           bool
+	CapableOverride bool
+}
+
+// CoordinatorHandoffOptions 는 HandoffCoordinatorWithOptions 의 입력이다.
+type CoordinatorHandoffOptions struct {
+	FromAgent       string
+	ToAgent         string
+	ExpectedTerm    uint64
+	Reason          string
+	TTL             time.Duration
+	ActiveAgents    []string
+	CapableOverride bool
 }
 
 // GetCoordinator 는 coord.json에 기록된 오케스트레이터 지휘 리스를 반환한다(없으면 nil).
@@ -60,9 +85,22 @@ func (b *Board) GetCoordinator() (*CoordinatorLease, error) {
 // ClaimCoordinator 는 expectedTerm CAS 를 확인한 뒤 agentID 에게 새 지휘권 리스(term+1)를 부여한다.
 // 활성 리스가 남아 있으면 만료·이양 상태거나 force=true(사유 필수)인 경우에만 승계를 허용한다.
 func (b *Board) ClaimCoordinator(agentID string, expectedTerm uint64, ttl time.Duration, reason string, activeAgents []string, force bool) (CoordinatorLease, error) {
-	if !isValidSlug(agentID) {
-		return CoordinatorLease{}, fmt.Errorf("%q: %w", agentID, ErrInvalidAgentID)
+	return b.ClaimCoordinatorWithOptions(CoordinatorClaimOptions{
+		AgentID:      agentID,
+		ExpectedTerm: expectedTerm,
+		TTL:          ttl,
+		Reason:       reason,
+		ActiveAgents: activeAgents,
+		Force:        force,
+	})
+}
+
+// ClaimCoordinatorWithOptions 는 확장 옵션(CapableOverride 등)을 포함해 새 지휘권 리스를 부여한다(#103).
+func (b *Board) ClaimCoordinatorWithOptions(opts CoordinatorClaimOptions) (CoordinatorLease, error) {
+	if !isValidSlug(opts.AgentID) {
+		return CoordinatorLease{}, fmt.Errorf("%q: %w", opts.AgentID, ErrInvalidAgentID)
 	}
+	ttl := opts.TTL
 	if ttl <= 0 {
 		ttl = DefaultLeaseTTL
 	}
@@ -81,20 +119,21 @@ func (b *Board) ClaimCoordinator(agentID string, expectedTerm uint64, ttl time.D
 		if cur != nil {
 			curTerm = cur.Term
 			prevLeader = cur.Leader
-			if err := canTakeover(cur, agentID, expectedTerm, now, reason, force); err != nil {
+			if err := canTakeover(cur, opts.AgentID, opts.ExpectedTerm, now, opts.Reason, opts.Force); err != nil {
 				return err
 			}
-		} else if expectedTerm != 0 {
-			return fmt.Errorf("현재=0, 요청=%d: %w", expectedTerm, ErrTermMismatch)
+		} else if opts.ExpectedTerm != 0 {
+			return fmt.Errorf("현재=0, 요청=%d: %w", opts.ExpectedTerm, ErrTermMismatch)
 		}
 		next := CoordinatorLease{
-			Leader:         agentID,
-			Term:           curTerm + 1,
-			LeaseUntil:     now + ttl.Seconds(),
-			UpdatedAt:      now,
-			PreviousLeader: prevLeader,
-			Reason:         strings.TrimSpace(reason),
-			ActiveAgents:   cleanAgents(activeAgents, agentID),
+			Leader:          opts.AgentID,
+			Term:            curTerm + 1,
+			LeaseUntil:      now + ttl.Seconds(),
+			UpdatedAt:       now,
+			PreviousLeader:  prevLeader,
+			Reason:          strings.TrimSpace(opts.Reason),
+			ActiveAgents:    cleanAgents(opts.ActiveAgents, opts.AgentID),
+			CapableOverride: opts.CapableOverride,
 		}
 		if err := b.saveCoordFile(&next); err != nil {
 			return err
@@ -140,12 +179,24 @@ func (b *Board) RenewCoordinator(agentID string, expectedTerm uint64, ttl time.D
 // HandoffCoordinator 는 현 지휘자가 유효한 리스를 정상 이양한다.
 // toAgent 가 지정되면 즉시 해당 에이전트로 term+1 리스를 넘기고, 비어 있으면 개방 이양("*")으로 만료시킨다.
 func (b *Board) HandoffCoordinator(fromAgent, toAgent string, expectedTerm uint64, reason string, ttl time.Duration) (CoordinatorLease, error) {
-	if !isValidSlug(fromAgent) {
-		return CoordinatorLease{}, fmt.Errorf("%q: %w", fromAgent, ErrInvalidAgentID)
+	return b.HandoffCoordinatorWithOptions(CoordinatorHandoffOptions{
+		FromAgent:    fromAgent,
+		ToAgent:      toAgent,
+		ExpectedTerm: expectedTerm,
+		Reason:       reason,
+		TTL:          ttl,
+	})
+}
+
+// HandoffCoordinatorWithOptions 는 확장 옵션(ActiveAgents·CapableOverride)을 포함해 리스를 이양한다(#103).
+func (b *Board) HandoffCoordinatorWithOptions(opts CoordinatorHandoffOptions) (CoordinatorLease, error) {
+	if !isValidSlug(opts.FromAgent) {
+		return CoordinatorLease{}, fmt.Errorf("%q: %w", opts.FromAgent, ErrInvalidAgentID)
 	}
-	if toAgent != "" && !isValidSlug(toAgent) {
-		return CoordinatorLease{}, fmt.Errorf("%q: %w", toAgent, ErrInvalidAgentID)
+	if opts.ToAgent != "" && !isValidSlug(opts.ToAgent) {
+		return CoordinatorLease{}, fmt.Errorf("%q: %w", opts.ToAgent, ErrInvalidAgentID)
 	}
+	ttl := opts.TTL
 	if ttl <= 0 {
 		ttl = DefaultLeaseTTL
 	}
@@ -159,28 +210,33 @@ func (b *Board) HandoffCoordinator(fromAgent, toAgent string, expectedTerm uint6
 			return err
 		}
 		now := nowSeconds()
-		if err := validateLeaderCAS(cur, fromAgent, expectedTerm, now); err != nil {
+		if err := validateLeaderCAS(cur, opts.FromAgent, opts.ExpectedTerm, now); err != nil {
 			return err
 		}
 		var next CoordinatorLease
-		if toAgent != "" {
+		if opts.ToAgent != "" {
+			agentsList := cur.ActiveAgents
+			if len(opts.ActiveAgents) > 0 {
+				agentsList = opts.ActiveAgents
+			}
 			next = CoordinatorLease{
-				Leader:         toAgent,
-				Term:           cur.Term + 1,
-				LeaseUntil:     now + ttl.Seconds(),
-				UpdatedAt:      now,
-				PreviousLeader: fromAgent,
-				Reason:         strings.TrimSpace(reason),
-				ActiveAgents:   cleanAgents(cur.ActiveAgents, toAgent),
+				Leader:          opts.ToAgent,
+				Term:            cur.Term + 1,
+				LeaseUntil:      now + ttl.Seconds(),
+				UpdatedAt:       now,
+				PreviousLeader:  opts.FromAgent,
+				Reason:          strings.TrimSpace(opts.Reason),
+				ActiveAgents:    cleanAgents(agentsList, opts.ToAgent),
+				CapableOverride: opts.CapableOverride,
 			}
 		} else {
 			next = CoordinatorLease{
-				Leader:         fromAgent,
+				Leader:         opts.FromAgent,
 				Term:           cur.Term,
 				LeaseUntil:     0,
 				UpdatedAt:      now,
 				PreviousLeader: cur.PreviousLeader,
-				Reason:         strings.TrimSpace(reason),
+				Reason:         strings.TrimSpace(opts.Reason),
 				ActiveAgents:   slices.Clone(cur.ActiveAgents),
 				HandedOffTo:    "*",
 			}
@@ -206,68 +262,4 @@ func CoordinatorStatus(lease *CoordinatorLease, now time.Time) string {
 		return "expired"
 	}
 	return "active"
-}
-
-func validateLeaderCAS(cur *CoordinatorLease, agentID string, expectedTerm uint64, now float64) error {
-	if cur == nil || cur.Leader != agentID {
-		return fmt.Errorf("요청=%s: %w", agentID, ErrNotCoordinator)
-	}
-	if cur.Term != expectedTerm {
-		return fmt.Errorf("현재=%d, 요청=%d: %w", cur.Term, expectedTerm, ErrTermMismatch)
-	}
-	if cur.HandedOffTo != "" {
-		return fmt.Errorf("leader=%s, term=%d: %w", cur.Leader, cur.Term, ErrLeaseHandedOff)
-	}
-	if now >= cur.LeaseUntil {
-		return fmt.Errorf("leader=%s, term=%d: %w", cur.Leader, cur.Term, ErrLeaseExpired)
-	}
-	return nil
-}
-
-func canTakeover(cur *CoordinatorLease, agentID string, expectedTerm uint64, now float64, reason string, force bool) error {
-	if cur.Term != expectedTerm {
-		return fmt.Errorf("현재=%d, 요청=%d: %w", cur.Term, expectedTerm, ErrTermMismatch)
-	}
-	if cur.Leader == agentID || cur.HandedOffTo == "*" || cur.HandedOffTo == agentID || now >= cur.LeaseUntil {
-		return nil
-	}
-	if !force {
-		return fmt.Errorf("leader=%s, term=%d: %w", cur.Leader, cur.Term, ErrLeaseActive)
-	}
-	if strings.TrimSpace(reason) == "" {
-		return fmt.Errorf("leader=%s, term=%d: %w", cur.Leader, cur.Term, ErrReasonRequired)
-	}
-	return nil
-}
-
-func cleanAgents(agents []string, include string) []string {
-	seen := map[string]bool{}
-	out := []string{}
-	for _, a := range agents {
-		if isValidSlug(a) && !seen[a] {
-			seen[a] = true
-			out = append(out, a)
-		}
-	}
-	if isValidSlug(include) && !seen[include] {
-		out = append(out, include)
-	}
-	return out
-}
-
-func isValidSlug(id string) bool {
-	if len(id) == 0 || len(id) > 24 {
-		return false
-	}
-	for i := 0; i < len(id); i++ {
-		c := id[i]
-		alnum := (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
-		if i == 0 && !alnum {
-			return false
-		}
-		if !alnum && c != '-' {
-			return false
-		}
-	}
-	return true
 }

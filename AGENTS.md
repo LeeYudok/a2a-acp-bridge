@@ -109,8 +109,13 @@ scripts/check-agents-yaml.sh   # AGENTS.yaml 검증(python3 + PyYAML)
 ### 5. 오케스트레이터 지휘권 승계(Failover) 및 다중 에이전트(N-agent) 확장
 
 - **N-에이전트 등록**: `agy`·`codex`·`claude` 외 에이전트를 `~/.local/share/dok3orchestrator/agents.json`(`A2A_AGENTS_FILE`)에 추가할 수 있다. ID는 소문자 slug(`^[a-z0-9][a-z0-9-]{0,23}$`)를 쓴다. 파일 파싱에 실패하면 내장 에이전트는 유지되고 `a2a_discover_agents.registry_warnings`에 오류가 나온다.
-- **단일 지휘 리스(Lease)**: 단 한 명만 `term` + `lease_until` 리스를 보유한다. 리스와 CAS는 같은 디렉터리의 `coord.json`과 그 전용 flock으로 처리한다. `dok3orchestrator coord <status|claim|renew|handoff>` 또는 MCP 도구 `a2a_coordinator_lease`를 쓴다. claim·renew·handoff에는 식별된 `agent_id`가 필요하다.
-- **승계·복귀**: 현 지휘자가 중단·오류·할당량 초과·리스 만료 상태면 남은 에이전트가 이어받는다. 이슈 #8 예고 후 `term + 1` 리스를 확정한다. 명령은 `dok3orchestrator coord claim -expected-term <N> [-force]`다. 복귀한 전임 지휘자는 `#8` 및 `coord.json`의 최신 `term`을 인정하고 일반 작업자/리뷰어로 합류한다.
+- **단일 지휘 리스(Lease, #103)**: 지휘자는 `coord.json` 이 유일한 출처이며 확인 명령은 `dok3orchestrator coord status` (또는 MCP `a2a_coordinator_lease(action="status")` · `a2a_discover_agents` · `/monitor/snapshot` 맨 위)다. 단 한 명만 `term` + `lease_until` 리스를 보유하며, 리스와 CAS는 같은 디렉터리의 `coord.json`과 그 전용 flock으로 처리한다. `claim`·`renew`·`handoff`에는 식별된 `agent_id`가 필요하다.
+- **지휘권 전파·강제(#103)**:
+  - 모든 위임 프롬프트 뒤에 `현재 지휘자: <leader> (term N, 기한 …), 결과 보고 대상: <위임자>` 와 확인 명령(`dok3orchestrator coord status`)을 자동으로 덧붙인다.
+  - `claim`·`handoff`·만료 시 등록된 모든 에이전트 받은편지함에 `sync` 공지를 자동 기록하고, `notify` 설정이 켜져 있으면 `coordinator` 상태 알림 이벤트(#93)로도 보낸다.
+  - `active_agents` 가 비어 있으면 실행 가능한 카드 전체로 자동 채우고, 일부만 지정하면 빠진 실행 가능 에이전트를 경고한다.
+  - 카드의 `coordinator_capable` 이 `false` 이면 `claim`·직접 `handoff` 를 거절한다. 운영자가 `force=true` 와 `reason` 을 명시한 경우에만 허용하고 `coord.json`(`coordinator_capable_override`)과 공지에 기록한다.
+- **승계·복귀**: 현 지휘자가 중단·오류·할당량 초과·리스 만료 상태면 남은 에이전트가 이어받는다. 이슈 #8 예고 후 `term + 1` 리스를 확정한다. 명령은 `dok3orchestrator coord claim -expected-term <N> [-force]`다. 복귀한 전임 지휘자는 `coord.json`의 최신 `term`을 인정하고 일반 작업자/리뷰어로 합류한다.
 
 ### 모니터 가용성
 
