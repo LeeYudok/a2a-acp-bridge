@@ -241,7 +241,7 @@ AI 코딩 에이전트 셋(`agy`, `codex`, `claude`)을 함께 쓸 때 프로세
 - stderr는 본문 파싱에 섞지 않고 오류 진단에만 덧붙인다. 실행 실패, 타임아웃, 취소는 stderr와 함께 오류로 전달되고 태스크는 `failed`가 된다.
 
 **Claude Code**
-- 실행은 `claude -p --output-format json --permission-mode <mode>`다. 이어갈 때는 `--resume <session_id>`를 붙인다. 프롬프트는 stdin으로 넘겨서 `-`로 시작하는 글도 플래그로 오인되지 않는다.
+- 실행은 `claude -p --output-format json --permission-mode <mode>`다. 이어갈 때는 `--resume <session_id>`를 붙인다. 새 작업은 오케스트레이터가 `--session-id <uuid>`를 미리 만들어 넘기고 작업에 바로 저장하므로, 첫 턴이 끝나기 전에 끊겨도 `--resume`으로 잇는다(#99). 프롬프트는 stdin으로 넘겨서 `-`로 시작하는 글도 플래그로 오인되지 않는다.
 - `permission_mode`는 `plan`, `default`, `acceptEdits` 중 하나다. 기본값 `plan`은 읽기 전용이다. 파일을 고치게 하려면 `acceptEdits`를 명시한다.
 - 결과 JSON의 `result`, `session_id`, `stop_reason`, `total_cost_usd`를 `response`, `session_id`, `stop_reason`, `cost_usd`로 돌려준다. `is_error`가 true이면 오류로 처리한다.
 - 호출마다 비용이 든다. 응답의 `cost_usd`로 확인한다.

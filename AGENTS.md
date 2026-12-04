@@ -163,7 +163,7 @@ scripts/check-agents-yaml.sh   # AGENTS.yaml 검증(python3 + PyYAML)
 - 쓰기 작업이 시도를 다 쓰고 세션이 남아 있으면 `settling`에서 별도 예산(최대 2턴, 턴당 90초)으로 진행 기록을 쓴다. `resume=session`은 중단된 마무리를 다시 이어가며, 이미 저장한 기록을 사용한다. 판정에 실측 근거(`EVIDENCE:`)가 빠진 `DONE`은 `CONTINUE`로 처리한다(#86).
 - 작업은 끝나기 전에 멈추지 않는다(#67): `until_done`(기본 true)은 에이전트가 마지막 줄에 `DOK3_DONE` 을 쓸 때까지 같은 세션에서 계속하게 하고, 런타임 오류는 시도가 남았으면 백오프 후 재시도하며, 실행 시간 상한은 취소가 아니라 보류(`suspended`, 상태 `working`)다. `resume` 기본값은 `session` 이다.
 - 상주 실행(#76): `scripts/launchd-serve-a2a.sh install` 이 launchd 사용자 에이전트(`com.doksam.dok3orchestrator.serve-a2a`, RunAtLoad·KeepAlive)로 `serve-a2a` 를 127.0.0.1:8765 에 띄운다. 토큰은 `~/.local/share/dok3orchestrator/serve-a2a.token`(600), 로그는 `~/Library/Logs/dok3orchestrator/serve-a2a.log`, 상태 확인은 토큰 없는 `GET /healthz`. 바이너리를 바꾸면 `launchctl kickstart -k gui/$(id -u)/com.doksam.dok3orchestrator.serve-a2a` 로 다시 띄운다.
-- `serve-a2a` 는 시작할 때와 그 뒤 `-recover-interval`(기본 30초)마다, MCP 서버는 `A2A_RECOVER_JOBS=1` 일 때 주인 잃은 작업을 넘겨받는다. `resume=session` 이고 세션에 다시 붙으면 같은 작업 ID 로 잇고, 아니면 `input-required`·`interrupted` 로 두고 사유를 `job.last_error` 에 남긴다. 수동 복구는 `dok3orchestrator recover` 다.
+- `serve-a2a` 는 시작할 때와 그 뒤 `-recover-interval`(기본 30초)마다, MCP 서버는 `A2A_RECOVER_JOBS=1` 일 때 주인 잃은 작업을 넘겨받는다. `resume=session` 이고 세션에 다시 붙으면 같은 작업 ID 로 잇고, 아니면 `input-required`·`interrupted` 로 두고 사유를 `job.last_error` 에 남긴다. Claude 위임은 첫 턴 전에 `--session-id` 를 미리 만들어 작업에 저장하므로 첫 턴 중에 끊겨도 `--resume` 으로 잇는다(#99). 세션 ID 없이 끊겼어도 작업 checkout 에 커밋하지 않은 변경이 있으면 이어받기용 요약(`.dok3-resume-<task-id>.md`)을 남기고 시도 횟수 안에서 같은 checkout 의 새 세션으로 다시 시작하며, 남은 것도 없으면 `input-required` 로 둔다. 수동 복구는 `dok3orchestrator recover` 다.
 
 ### 6. 계열별 위임 풀
 
