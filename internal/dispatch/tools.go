@@ -47,6 +47,7 @@ func withJobProps(props map[string]any) map[string]any {
 	}, "description": "대체 에이전트 ID 목록 또는 \"none\". 생략하면 jobs.json default_fallback 을 쓴다. 시도를 다 쓰거나 사용량 한도·세션 재연결 실패면 같은 작업 ID 로 다음 에이전트에 넘긴다"}
 	props["judge"] = enumProp([]string{"auto", "off"})
 	props["require_evidence"] = map[string]any{"type": "boolean", "description": "기본 true(jobs.json require_evidence). 최종 답에 EVIDENCE 줄이 없으면 같은 세션에 근거를 다시 요구한다(#95)"}
+	props["review_quorum"] = map[string]any{"type": "integer", "minimum": 1, "maximum": 16, "description": "리뷰(읽기 전용) 위임의 최소 병렬 작업자 수(기본 jobs.json review_quorum 또는 2, 1이면 단일 리뷰 허용)(#97)"}
 	props["hold_lease"] = map[string]any{"type": "boolean", "description": "위임자가 지휘자면 작업이 도는 동안 리스를 만료 전에 갱신한다"}
 	return props
 }
@@ -62,7 +63,7 @@ func Tools() []ToolSchema {
 		roleTool(),
 		{
 			Name:        "a2a_discover_agents",
-			Description: "A2A Agent Card 목록(agy, codex, claude 및 동적 등록 에이전트), 명명 세션, 최근 태스크, 현재 오케스트레이터 지휘 리스, agents.json 경고를 조회합니다.",
+			Description: "A2A Agent Card 목록(agy, codex, claude 및 동적 등록 에이전트), 실제 등록된 카드 계열별 여유 슬롯(free_slots), 명명 세션, 최근 태스크, 현재 오케스트레이터 지휘 리스, agents.json 경고를 조회합니다.",
 			InputSchema: objectSchema(map[string]any{}),
 		},
 		{
@@ -81,7 +82,7 @@ func Tools() []ToolSchema {
 		},
 		{
 			Name:        "a2a_delegate_to_agent",
-			Description: "등록된 Agent Card의 executor 설정으로 에이전트에 작업을 위임합니다. ACP 상주 세션, Codex, Claude, Pi(멀티턴/세션 재개) 및 일반 CLI를 같은 경로로 실행합니다. 프롬프트 계약(#98): prompt에 `## 목표`·근거 자료·범위·금지 구역·검증·보고 형식(EVIDENCE/UNVERIFIED)을 넣고, 리뷰면 대상 커밋 SHA·관점을 넣습니다. 빠지면 기본 enforce 로 거절되고 빠진 항목을 알려 줍니다. 빈 틀은 CLI prompt-template 을 쓰세요.",
+			Description: "등록된 Agent Card의 executor 설정으로 에이전트에 작업을 위임합니다. ACP 상주 세션, Codex, Claude, Pi(멀티턴/세션 재개) 및 일반 CLI를 같은 경로로 실행합니다. 프롬프트 계약(#98): prompt에 `## 목표`·근거 자료·범위·금지 구역·검증·보고 형식(EVIDENCE/UNVERIFIED)을 넣고, 리뷰면 대상 커밋 SHA·관점을 넣습니다. 병렬 위임 반강제(#97): 독립 항목이 여러 개인 단일 위임은 경고/차단(parallel_split)되고, 리뷰 위임은 후보가 있으면 review_quorum(기본 2)명으로 자동 그룹 실행됩니다.",
 			InputSchema: objectSchema(withJobProps(map[string]any{
 				"worktree_base":   strProp("Git revision for a new task checkout (e.g. HEAD)"),
 				"agent_id":        enumProp(agents.IDs()),

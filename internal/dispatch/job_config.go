@@ -36,11 +36,43 @@ type jobsConfig struct {
 	MessageContract string `json:"message_contract,omitempty"`
 	// RequireEvidence 는 위임 작업의 최종 답에 EVIDENCE 가 없을 때 같은 세션에 되물을지다. 기본 true(#95)
 	RequireEvidence *bool `json:"require_evidence,omitempty"`
+	// ReviewQuorum 은 리뷰 위임·완료 판정의 최소 작업자 수다(#97). 비어 있으면 2. 1 이면 단일 리뷰 허용.
+	ReviewQuorum *int `json:"review_quorum,omitempty"`
+	// ReviewAgents 는 리뷰 기본 그룹 후보 순서다(#97). 비어 있으면 DefaultFallback 을 쓴다.
+	ReviewAgents []string `json:"review_agents,omitempty"`
+	// ParallelSplit 은 한 프롬프트에 독립 항목이 여러 개일 때 단일 위임 경고/차단 모드다(#97): warn(기본)·enforce·off.
+	ParallelSplit string `json:"parallel_split,omitempty"`
 }
+
+const defaultReviewQuorum = 2
 
 // requireEvidence 는 require_evidence 설정값이다. 비어 있으면 true 다.
 func (c jobsConfig) requireEvidence() bool {
 	return c.RequireEvidence == nil || *c.RequireEvidence
+}
+
+// reviewQuorum 은 리뷰 위임·완료 판정의 최소 작업자 수다. 비어 있으면 2 다(#97).
+func (c jobsConfig) reviewQuorum() int {
+	if c.ReviewQuorum == nil {
+		return defaultReviewQuorum
+	}
+	return *c.ReviewQuorum
+}
+
+// reviewCandidates 는 리뷰 기본 그룹에 투입할 후보 에이전트 순서다(#97).
+func (c jobsConfig) reviewCandidates() []string {
+	if len(c.ReviewAgents) > 0 {
+		return c.ReviewAgents
+	}
+	return c.DefaultFallback
+}
+
+// parallelSplitMode 는 독립 작업 분해 검사 모드다. 비어 있으면 warn 이다(#97).
+func (c jobsConfig) parallelSplitMode() string {
+	if c.ParallelSplit == "" {
+		return contractWarn
+	}
+	return c.ParallelSplit
 }
 
 func (c jobsConfig) idleTTL() (time.Duration, error) {
@@ -94,6 +126,14 @@ func loadJobsConfig() (jobsConfig, error) {
 	case "", contractEnforce, contractWarn, contractOff:
 	default:
 		return jobsConfig{}, fmt.Errorf("jobs.json prompt_contract 는 %s·%s·%s 중 하나여야 합니다: %q", contractEnforce, contractWarn, contractOff, cfg.PromptContract)
+	}
+	if cfg.ReviewQuorum != nil && (*cfg.ReviewQuorum < 1 || *cfg.ReviewQuorum > 16) {
+		return jobsConfig{}, fmt.Errorf("jobs.json review_quorum 은 1~16 이어야 합니다: %d", *cfg.ReviewQuorum)
+	}
+	switch cfg.ParallelSplit {
+	case "", contractWarn, contractEnforce, contractOff:
+	default:
+		return jobsConfig{}, fmt.Errorf("jobs.json parallel_split 은 %s·%s·%s 중 하나여야 합니다: %q", contractWarn, contractEnforce, contractOff, cfg.ParallelSplit)
 	}
 	if err := board.SetMessageContract(cfg.MessageContract); err != nil {
 		return jobsConfig{}, fmt.Errorf("jobs.json %w", err)
