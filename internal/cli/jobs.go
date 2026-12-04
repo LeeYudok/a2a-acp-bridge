@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/LeeYudok/dok3orchestrator/internal/dispatch"
@@ -67,4 +69,50 @@ func watchRecover(d *dispatch.Dispatcher, every time.Duration) {
 			fmt.Fprintf(os.Stderr, "%s 작업 복구: 재개 %v, 확인 필요 %v\n", now, rep.Resumed, rep.Interrupted)
 		}
 	})
+}
+
+func hasTaskStatusFlags(args []string) bool {
+	for _, a := range args {
+		if a == "--" {
+			return false
+		}
+		trimmed := strings.TrimLeft(a, "-")
+		if trimmed == a {
+			continue
+		}
+		name, _, _ := strings.Cut(trimmed, "=")
+		switch name {
+		case "mine", "creator", "assignee", "state", "from", "limit", "task-id":
+			return true
+		}
+	}
+	return false
+}
+
+// runTaskStatusCmd 는 `dok3orchestrator status --mine` 등 태스크 상태 요약·필터 조회를 실행한다(#100).
+func runTaskStatusCmd(ctx context.Context, d *dispatch.Dispatcher, rest []string) error {
+	fs := flag.NewFlagSet("status", flag.ContinueOnError)
+	mine := fs.Bool("mine", false, "내가 맡긴 작업(살아 있음·보류·완료·확인 필요)을 한 번에 조회")
+	creator := fs.String("creator", "", "위임자(creator) 필터")
+	assignee := fs.String("assignee", "", "담당자(assignee) 필터")
+	state := fs.String("state", "", "상태 필터 (working|suspended|completed|input-required|failed|canceled|active)")
+	from := fs.String("from", "", "호출자 ID (기본: A2A_AGENT_ID 또는 user)")
+	taskID := fs.String("task-id", "", "특정 태스크 ID 상세 조회")
+	limit := fs.Int("limit", 20, "최대 출력 건수 (1~200)")
+	if err := fs.Parse(rest); err != nil {
+		return err
+	}
+	args := map[string]any{
+		"mine":       *mine,
+		"creator":    *creator,
+		"assignee":   *assignee,
+		"state":      *state,
+		"from_agent": *from,
+		"task_id":    *taskID,
+		"limit":      float64(*limit),
+	}
+	cmdCtx, cancel := context.WithTimeout(ctx, defaultCommandTimeout)
+	defer cancel()
+	res, err := d.CallTool(cmdCtx, "a2a_task_status", args)
+	return printResult(res, err)
 }

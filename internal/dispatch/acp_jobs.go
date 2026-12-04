@@ -46,12 +46,18 @@ type jobRun struct {
 
 // runJob 은 완료 조건을 만족할 때까지 턴과 검증을 반복한다. 보드 갱신은 모두 소유자 검사를 거친다.
 func (d *Dispatcher) runJob(ctx context.Context, r jobRun) (AgyDelegateResult, error) {
+	runCtx, cancel := context.WithCancel(ctx)
+	d.registerActiveJob(r.t.taskID, cancel)
+	defer func() {
+		d.unregisterActiveJob(r.t.taskID)
+		cancel()
+	}()
 	if r.sessionPolicy == nil { // recovered jobs use the current host configuration
 		cfg, _ := loadJobsConfig()
 		r.sessionPolicy = &cfg
 	}
 	r.configureSessionPool()
-	out, err := d.runJobLoop(ctx, &r)
+	out, err := d.runJobLoop(runCtx, &r)
 	// 프롬프트 계약·병렬 분해 경고(#97·#98)를 응답에 남긴다. 오류·대체 넘김 뒤 응답이라도 붙인다.
 	out.BoardWarning = joinWarnings(out.BoardWarning, joinWarnings(r.contract.Warning, r.extraWarning))
 	out.Agent, out.Protocol, out.recovered = r.agentID, r.backend.protocol(), r.recovered
@@ -269,6 +275,7 @@ func (d *Dispatcher) closeJob(r *jobRun, res jobTurn, state, content string, mut
 		if state == "completed" || state == "failed" || state == "canceled" {
 			r.releaseFinishedSession(keepSession)
 		}
+		d.notifyCoordinatorOnFinish(r.t.taskID, r.agentID, r.t.from, state, content)
 		d.notifyJob(r.sessionPolicy, r.t.taskID, r.agentID, state, r.t.cwd, content)
 	}
 	return out, nil
@@ -283,28 +290,4 @@ func (r *jobRun) releaseFinishedSession(keepSession bool) {
 		return
 	}
 	b.pool.ReleaseSession(r.t.sid, keepSession)
-}
-
-func agyResult(agentID string, t agyTurn, res jobTurn, warning string) AgyDelegateResult {
-	return AgyDelegateResult{
-		extra: res, Agent: agentID, Protocol: agyProtocol, SessionID: res.SessionID, SessionName: t.sessionName,
-		TaskID: t.taskID, BoardWarning: warning, Response: res.Response, ToolCalls: res.ToolCalls,
-		StopReason: res.StopReason, ReusedProcess: res.ReusedProcess,
-	}
-}
-
-// beginJobAttempt 는 소유자 검사 후 단계를 running 으로 두고, 턴을 돌릴 때만 시도 횟수를 올린다
-func (d *Dispatcher) beginJobAttempt(taskID string, countTurn bool) (board.TaskJob, error) {
-	t, err := d.Board.UpdateOwnedJob(taskID, runnerID, func(t *board.Task) error {
-		if countTurn {
-			t.Job.Attempts++
-		}
-		t.Job.Phase, t.Job.NotBefore, t.Job.FreshResume = board.JobRunning, 0, false
-		t.State = "working"
-		return nil
-	})
-	if err != nil {
-		return board.TaskJob{}, err
-	}
-	return *t.Job, nil
 }

@@ -115,6 +115,9 @@ var sessionActions = map[string]string{
 }
 
 func runSessionCtrlCmd(ctx context.Context, d *dispatch.Dispatcher, cwd, sub string, rest []string) error {
+	if sub == "status" && hasTaskStatusFlags(rest) {
+		return runTaskStatusCmd(ctx, d, rest)
+	}
 	fs := flag.NewFlagSet(sub, flag.ContinueOnError)
 	session := fs.String("s", "", "대상 세션 이름 또는 session_id")
 	mode := fs.String("mode", "auto", "모드 (auto|accept-edits|plan)")
