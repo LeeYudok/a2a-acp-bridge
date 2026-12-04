@@ -23,13 +23,13 @@ func (d *Dispatcher) callAgentRole(ctx context.Context, args map[string]any) (an
 	case "list":
 		return d.Board.AgentRoles()
 	case "clear":
-		return d.Board.SetAgentRole(d.PrivilegedActor(ctx), agent, "")
+		return d.Board.SetAgentRoleContext(ctx, d.PrivilegedActor(ctx), agent, "")
 	case "set":
 		role := strArg(args, "role", "")
 		if role == "" {
 			return nil, fmt.Errorf("role set requires a role")
 		}
-		return d.Board.SetAgentRole(d.PrivilegedActor(ctx), agent, role)
+		return d.Board.SetAgentRoleContext(ctx, d.PrivilegedActor(ctx), agent, role)
 	default:
 		return nil, fmt.Errorf("role action must be set, clear, or list")
 	}

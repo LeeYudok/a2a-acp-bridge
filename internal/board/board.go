@@ -3,6 +3,7 @@
 package board
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -176,6 +177,11 @@ func (b *Board) UpsertTask(creator, assignee, title, state, taskID, sessionRef s
 
 // SendMessage 는 공유 보드에 새 메시지를 기록하고 관련 태스크를 함께 갱신한다
 func (b *Board) SendMessage(fromAgent, toAgent, content, intent, taskID string) (Message, error) {
+	return b.SendMessageContext(context.Background(), fromAgent, toAgent, content, intent, taskID)
+}
+
+// SendMessageContext checks cancellation before committing the message and task change.
+func (b *Board) SendMessageContext(ctx context.Context, fromAgent, toAgent, content, intent, taskID string) (Message, error) {
 	state := "submitted"
 	if intent == "reply" {
 		state = "working"
@@ -183,26 +189,42 @@ func (b *Board) SendMessage(fromAgent, toAgent, content, intent, taskID string) 
 	if intent == "" {
 		intent = "delegate"
 	}
-	return b.recordMessage(fromAgent, toAgent, content, intent, taskID, state, "")
+	return b.recordMessage(ctx, fromAgent, toAgent, content, intent, taskID, state, "")
 }
 
 // CompleteDelegation records the reply and releases capacity in the same transaction.
 func (b *Board) CompleteDelegation(from, to, content, taskID, session string) (Message, error) {
-	return b.recordMessage(from, to, content, "reply", taskID, "completed", session)
+	return b.recordMessage(context.Background(), from, to, content, "reply", taskID, "completed", session)
 }
 
-func (b *Board) recordMessage(fromAgent, toAgent, content, intent, taskID, state, session string) (Message, error) {
+func (b *Board) recordMessage(ctx context.Context, fromAgent, toAgent, content, intent, taskID, state, session string) (Message, error) {
+	messageID := requestedMessageID(ctx)
 	var msg Message
 	err := b.withLock(func() error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		st, err := b.load()
 		if err != nil {
 			return err
+		}
+		if messageID != "" {
+			for _, previous := range st.Messages {
+				if previous.MessageID == messageID {
+					msg = previous
+					return nil
+				}
+			}
 		}
 		msg, err = addMessage(&st, fromAgent, toAgent, content, intent, taskID, state, session)
 		if err != nil {
 			return err
 		}
-		return b.save(st)
+		if messageID != "" {
+			msg.MessageID = messageID
+			st.Messages[len(st.Messages)-1] = msg
+		}
+		return b.saveContext(ctx, st)
 	})
 	return msg, err
 }

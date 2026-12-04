@@ -9,6 +9,8 @@
 - **내장 실행기**: `agy`(ACP 상주 세션 풀), `codex`(`codex exec --json`), `claude`(`claude -p --output-format json`)
 - **동적 실행기 (`agents.json`)**: `pi`(`pi -p --mode json --session-id` 멀티턴·세션 재개), `hermes`(`hermes acp --accept-hooks` ACP 상주 세션), 일반 `command` CLI
 - **인터페이스**: MCP 서버(`dok3orchestrator mcp`), A2A HTTP 서버(`serve-a2a`), CLI(`ask-agent`, `ask-agy`, `ask-codex`, `ask-claude`, `coord`, `pool`, `cards`)
+
+MCP stdio는 위임이 진행 중에도 메시지를 보낼 수 있게 도구를 동시에 실행한다. `notifications/cancelled`는 해당 ID의 요청을 취소한다. 서버는 메시지나 역할 변경을 확정하기 직전에 취소 여부를 확인한다. 확정된 변경은 그대로 적용된다. 같은 MCP 세션에서 요청 ID를 다시 보내도 메시지는 한 번만 기록된다.
 - **의존성**: Go 1.22+ 표준 라이브러리만 사용(Node.js/Python/외부 패키지 없음). 단일 바이너리만 복사하면 폐쇄망·SSH에서도 즉시 동작.
 
 ```sh

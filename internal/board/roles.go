@@ -1,6 +1,7 @@
 package board
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -47,6 +48,14 @@ func (b *Board) AgentRoles() (map[string]AgentRole, error) {
 
 // SetAgentRole updates one role. An empty role clears it.
 func (b *Board) SetAgentRole(actor, agent, role string) (map[string]AgentRole, error) {
+	return b.SetAgentRoleContext(context.Background(), actor, agent, role)
+}
+
+// SetAgentRoleContext checks cancellation before committing a role change.
+func (b *Board) SetAgentRoleContext(ctx context.Context, actor, agent, role string) (map[string]AgentRole, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if !isValidSlug(agent) || agent == "user" {
 		return nil, fmt.Errorf("%q: %w", agent, ErrInvalidAgentID)
 	}
@@ -57,7 +66,7 @@ func (b *Board) SetAgentRole(actor, agent, role string) (map[string]AgentRole, e
 		return nil, ErrRoleForbidden
 	}
 	if actor == "user" {
-		return b.writeRole(actor, agent, role)
+		return b.writeRole(ctx, actor, agent, role)
 	}
 	if err := b.ensureCoordMigrated(); err != nil {
 		return nil, err
@@ -71,7 +80,7 @@ func (b *Board) SetAgentRole(actor, agent, role string) (map[string]AgentRole, e
 		if CoordinatorStatus(lease, time.Now()) != "active" || lease.Leader != actor {
 			return ErrRoleForbidden
 		}
-		roles, err = b.writeRole(actor, agent, role)
+		roles, err = b.writeRole(ctx, actor, agent, role)
 		return err
 	})
 	return roles, err
@@ -84,12 +93,18 @@ func validRole(role string) bool {
 		}) == -1
 }
 
-func (b *Board) writeRole(actor, agent, role string) (map[string]AgentRole, error) {
+func (b *Board) writeRole(ctx context.Context, actor, agent, role string) (map[string]AgentRole, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	unlock, err := lockFile(b.rolesPath())
 	if err != nil {
 		return nil, err
 	}
 	defer unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	roles, err := b.AgentRoles()
 	if err != nil {
 		return nil, err
@@ -99,7 +114,7 @@ func (b *Board) writeRole(actor, agent, role string) (map[string]AgentRole, erro
 	} else {
 		roles[agent] = AgentRole{Role: role, UpdatedBy: actor, UpdatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
 	}
-	if err := writeAtomicJSON(b.rolesPath(), roles, "agent roles"); err != nil {
+	if err := writeAtomicJSONContext(ctx, b.rolesPath(), roles, "agent roles"); err != nil {
 		return nil, err
 	}
 	return roles, nil
