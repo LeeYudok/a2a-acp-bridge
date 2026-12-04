@@ -43,14 +43,21 @@ type Agent struct {
 // Task is the safe monitor view of a board task. Titles and message bodies are omitted because
 // delegated messages are copied into task titles by the bridge.
 type Task struct {
-	GroupID    string `json:"group_id,omitempty"`
-	BaseCommit string `json:"base_commit,omitempty"`
-	TaskID     string `json:"task_id"`
-	State      string `json:"state"`
-	Creator    string `json:"creator"`
-	Assignee   string `json:"assignee"`
-	CreatedAt  string `json:"created_at,omitempty"`
-	UpdatedAt  string `json:"updated_at,omitempty"`
+	GroupID       string   `json:"group_id,omitempty"`
+	BaseCommit    string   `json:"base_commit,omitempty"`
+	TaskID        string   `json:"task_id"`
+	State         string   `json:"state"`
+	Creator       string   `json:"creator"`
+	Assignee      string   `json:"assignee"`
+	CreatedAt     string   `json:"created_at,omitempty"`
+	UpdatedAt     string   `json:"updated_at,omitempty"`
+	Priority      int      `json:"priority,omitempty"`
+	Approved      *bool    `json:"approved,omitempty"`
+	DependsOn     []string `json:"depends_on,omitempty"`
+	BlockedReason string   `json:"blocked_reason,omitempty"`
+	BlockedDetail string   `json:"blocked_detail,omitempty"`
+	Scope         string   `json:"scope,omitempty"`
+	IssueRef      string   `json:"issue_ref,omitempty"`
 }
 
 // Session is the monitor view of a named session. Cwd and session IDs are omitted.
@@ -66,12 +73,16 @@ type Session struct {
 
 // Coordinator is the monitor view of the orchestration lease.
 type Coordinator struct {
-	Status       string   `json:"status"`
-	Leader       string   `json:"leader,omitempty"`
-	Term         uint64   `json:"term,omitempty"`
-	LeaseUntil   string   `json:"lease_until,omitempty"`
-	UpdatedAt    string   `json:"updated_at,omitempty"`
-	ActiveAgents []string `json:"active_agents"`
+	Status        string   `json:"status"`
+	Leader        string   `json:"leader,omitempty"`
+	Term          uint64   `json:"term,omitempty"`
+	LeaseUntil    string   `json:"lease_until,omitempty"`
+	UpdatedAt     string   `json:"updated_at,omitempty"`
+	LastHeartbeat string   `json:"last_heartbeat,omitempty"`
+	AssignedBy    string   `json:"assigned_by,omitempty"`
+	Revoked       string   `json:"revoked,omitempty"`
+	Deputy        string   `json:"deputy,omitempty"`
+	ActiveAgents  []string `json:"active_agents"`
 }
 
 // Snapshot is a read-only monitoring response. Empty collections are encoded as [].
@@ -83,6 +94,7 @@ type Snapshot struct {
 	Tasks             []Task           `json:"tasks"`
 	Sessions          []Session        `json:"sessions"`
 	Coordinator       *Coordinator     `json:"coordinator,omitempty"`
+	Scheduler         *Scheduler       `json:"scheduler,omitempty"`
 }
 
 // Capture reads the shared board without changing it and builds a monitoring snapshot.
@@ -130,7 +142,7 @@ func Build(raw board.Snapshot, cards []agents.Card, now time.Time, staleAfter ti
 		if task.Worktree != nil {
 			baseCommit = task.Worktree.BaseCommit
 		}
-		out.Tasks = append(out.Tasks, Task{
+		item := Task{
 			BaseCommit: baseCommit,
 			GroupID:    task.GroupID,
 			TaskID:     task.TaskID,
@@ -139,7 +151,9 @@ func Build(raw board.Snapshot, cards []agents.Card, now time.Time, staleAfter ti
 			Assignee:   task.Assignee,
 			CreatedAt:  formatSeconds(task.CreatedAt),
 			UpdatedAt:  formatSeconds(task.UpdatedAt),
-		})
+		}
+		applyQueueMetadata(&item, task.Queue)
+		out.Tasks = append(out.Tasks, item)
 	}
 
 	sessions := append([]board.NamedSession(nil), raw.Sessions...)
@@ -164,18 +178,27 @@ func Build(raw board.Snapshot, cards []agents.Card, now time.Time, staleAfter ti
 		})
 	}
 
+	out.Scheduler = buildScheduler(raw.Scheduler)
 	var coordinator *board.CoordinatorLease
 	if raw.Coordinator != nil {
 		lease := *raw.Coordinator
 		lease.ActiveAgents = append([]string(nil), raw.Coordinator.ActiveAgents...)
 		coordinator = &lease
+		deputy := ""
+		if raw.Policy != nil {
+			deputy = raw.Policy.Deputy
+		}
 		out.Coordinator = &Coordinator{
-			Status:       board.CoordinatorStatus(&lease, now),
-			Leader:       lease.Leader,
-			Term:         lease.Term,
-			LeaseUntil:   formatSeconds(lease.LeaseUntil),
-			UpdatedAt:    formatSeconds(lease.UpdatedAt),
-			ActiveAgents: append([]string{}, lease.ActiveAgents...),
+			Status:        board.CoordinatorStatus(&lease, now),
+			Leader:        lease.Leader,
+			Term:          lease.Term,
+			LeaseUntil:    formatSeconds(lease.LeaseUntil),
+			UpdatedAt:     formatSeconds(lease.UpdatedAt),
+			LastHeartbeat: formatSeconds(lease.LastHeartbeat),
+			AssignedBy:    lease.AssignedBy,
+			Revoked:       lease.Revoked,
+			Deputy:        deputy,
+			ActiveAgents:  append([]string{}, lease.ActiveAgents...),
 		}
 	}
 

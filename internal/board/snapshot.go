@@ -8,7 +8,9 @@ type Snapshot struct {
 	Messages    []Message            `json:"messages"`
 	Sessions    []NamedSession       `json:"sessions"`
 	Roles       map[string]AgentRole `json:"-"`
+	Policy      *CoordinatorPolicy   `json:"-"`
 	Coordinator *CoordinatorLease    `json:"coordinator,omitempty"`
+	Scheduler   *SchedulerState      `json:"scheduler,omitempty"`
 }
 
 // Snapshot 은 현재 보드 상태의 깊은 사본을 반환한다. 저장소를 바꾸지 않는다.
@@ -59,12 +61,13 @@ func (b *Board) snapshot(readPool func([]Task) error) (Snapshot, error) {
 	if err != nil {
 		return out, err
 	}
-	lease, exists, err := b.loadCoordFile()
+	cst, exists, err := b.loadCoordState()
 	if err != nil {
 		return out, err
 	}
 	if exists {
-		out.Coordinator = lease
+		out.Coordinator = cst.Coordinator
+		out.Policy = cst.Policy
 	} else {
 		out.Coordinator = legacy
 	}

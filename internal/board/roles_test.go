@@ -12,7 +12,7 @@ import (
 
 func TestAgentRolePermissionsAndValidation(t *testing.T) {
 	b := New(filepath.Join(t.TempDir(), "board.json"))
-	if _, err := b.ClaimCoordinator("claude", 0, time.Minute, "", nil, false); err != nil {
+	if _, err := b.AssignCoordinator("user", "claude", "", time.Minute, nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, actor := range []string{"", "codex"} {

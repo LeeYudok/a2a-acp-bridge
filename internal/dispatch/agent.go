@@ -11,12 +11,14 @@ import (
 
 // CommandDelegateResult 는 범용 CLI 명령 위임 결과다.
 type CommandDelegateResult struct {
-	Agent        string `json:"agent"`
-	Protocol     string `json:"protocol"`
-	TaskID       string `json:"task_id,omitempty"`
-	Response     string `json:"response"`
-	BoardWarning string `json:"board_warning,omitempty"`
-	Async        bool   `json:"async,omitempty"`
+	Agent        string              `json:"agent"`
+	Protocol     string              `json:"protocol"`
+	TaskID       string              `json:"task_id,omitempty"`
+	GroupID      string              `json:"group_id,omitempty"`
+	ReviewGroup  *ReviewGroupSummary `json:"review_group,omitempty"`
+	Response     string              `json:"response"`
+	BoardWarning string              `json:"board_warning,omitempty"`
+	Async        bool                `json:"async,omitempty"`
 }
 
 func (d *Dispatcher) callDelegateAgent(ctx context.Context, args map[string]any) (any, error) {
@@ -75,12 +77,12 @@ func (d *Dispatcher) callDelegateCommand(ctx context.Context, card agents.Card, 
 		args = maps.Clone(args)
 		args["until_done"] = false // 일회성 CLI 는 완료 표시 계약을 모를 수 있어 기본으로 끈다
 	}
-	t := agyTurn{from: d.caller(args), cwd: strArg(args, "cwd", d.DefaultCwd), prompt: strArg(args, "prompt", "")}
-	// command 실행기도 sandbox·permission 인자를 받아 읽기 전용 리뷰로 분류되게 한다(#96).
+	// command 실행기도 sandbox·mode·permission 인자를 받아 읽기 전용 리뷰로 분류되게 한다(#96).
+	t := agyTurn{from: d.caller(args), cwd: strArg(args, "cwd", d.DefaultCwd), prompt: strArg(args, "prompt", ""), mode: strArg(args, "mode", "")}
 	extra := jobExtra{sandbox: strArg(args, "sandbox", ""), permissionMode: strArg(args, "permission_mode", "")}
 	res, err := d.startJob(ctx, args, card.ID, commandBackend{card: card}, t, extra)
 	return CommandDelegateResult{
-		Agent: res.Agent, Protocol: res.Protocol, TaskID: res.TaskID, Response: res.Response,
-		BoardWarning: res.BoardWarning, Async: res.Async,
+		Agent: res.Agent, Protocol: res.Protocol, TaskID: res.TaskID, GroupID: res.GroupID, ReviewGroup: res.ReviewGroup,
+		Response: res.Response, BoardWarning: res.BoardWarning, Async: res.Async,
 	}, err
 }
