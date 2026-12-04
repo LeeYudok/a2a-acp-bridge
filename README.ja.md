@@ -129,9 +129,9 @@ dok3orchestrator ask-claude -s review "直近コミットでエラーラップ�
 | `session_idle_ttl` | `"30m"` | 指定時間アイドル状態が続いたワーカーを終了します。`"0"` で無効になります。実行中や待機中の ACP リクエストがあるワーカーは保持します。 |
 | `message_contract` | `"warn"` | ボードメッセージ契約（#102）。`delegate` は目標・根拠資料・質問・制約・回答形式、`review`・`reply` は具体的な `EVIDENCE:` と `UNVERIFIED:` が必要です。`warn` は `contract_missing` を記録し `warnings` で知らせ、`enforce` は拒否し、`off` は検査・採点をしません。`chat`・`sync` は検査しません。 |
 | `require_evidence` | `true` | `until_done` ジョブの最終回答に `EVIDENCE:` がなければ、同じセッションで根拠と `UNVERIFIED:` を再要求します（#95）。試行を使い切ると `input-required` です。 |
-| `notify` | 無効 | ジョブの状態変化（`completed`・`failed`・`input-required`・`suspended`）を登録済みバックエンド（現在は `notify_queue`）で通知します。失敗時は 1 回だけ再試行し、ログのみに記録して状態遷移を妨げません。 |
+| `notify` | 無効 | ジョブの状態変化（`completed`・`failed`・`input-required`・`suspended`）を登録済みバックエンド（現在は `notify_queue`）で通知します。失敗時は 1 回だけ再試行し、ログのみに記録して状態遷移を妨げません。終了時は進行中の通知を最大 5 秒待機し、残りの送信をキャンセルします。 |
 
-`jobs.json` の通知設定例（`notify_queue` は `ssh pig` 経由で `doksamlabs.public.notify_queue` へ base64 で insert し、`git-common-dir` 基準の `discord:<project>` へ送ります。Webhook URL や DB 資格情報は保存しません）:
+`jobs.json` の通知設定例（`notify_queue` は `ssh pig` 経由で `doksamlabs.public.notify_queue` へ base64 で insert し、`git-common-dir` 基準のプロジェクト名が有効な 1–32 文字の小文字スラッグ（`[a-z0-9_-]{1,32}`）の場合は `discord:<project>` へ、無効な場合は `discord` へフォールバックして送ります。Webhook URL や DB 資格情報は保存しません）:
 
 ```json
 {
