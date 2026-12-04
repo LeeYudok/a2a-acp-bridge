@@ -71,6 +71,10 @@ type Coordinator struct {
 	Term            uint64   `json:"term,omitempty"`
 	LeaseUntil      string   `json:"lease_until,omitempty"`
 	UpdatedAt       string   `json:"updated_at,omitempty"`
+	LastHeartbeat   string   `json:"last_heartbeat,omitempty"`
+	AssignedBy      string   `json:"assigned_by,omitempty"`
+	Revoked         string   `json:"revoked,omitempty"`
+	Deputy          string   `json:"deputy,omitempty"`
 	ActiveAgents    []string `json:"active_agents"`
 	CapableOverride bool     `json:"coordinator_capable_override,omitempty"`
 }
@@ -170,12 +174,20 @@ func Build(raw board.Snapshot, cards []agents.Card, now time.Time, staleAfter ti
 		lease := *raw.Coordinator
 		lease.ActiveAgents = append([]string(nil), raw.Coordinator.ActiveAgents...)
 		coordinator = &lease
+		deputy := ""
+		if raw.Policy != nil {
+			deputy = raw.Policy.Deputy
+		}
 		out.Coordinator = &Coordinator{
 			Status:          board.CoordinatorStatus(&lease, now),
 			Leader:          lease.Leader,
 			Term:            lease.Term,
 			LeaseUntil:      formatSeconds(lease.LeaseUntil),
 			UpdatedAt:       formatSeconds(lease.UpdatedAt),
+			LastHeartbeat:   formatSeconds(lease.LastHeartbeat),
+			AssignedBy:      lease.AssignedBy,
+			Revoked:         lease.Revoked,
+			Deputy:          deputy,
 			ActiveAgents:    append([]string{}, lease.ActiveAgents...),
 			CapableOverride: lease.CapableOverride,
 		}

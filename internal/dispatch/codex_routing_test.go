@@ -44,7 +44,7 @@ func TestCodexWrapperRoutingAndPermission(t *testing.T) {
 	if _, err := d.callDelegateCodex(context.Background(), args); err == nil || !strings.Contains(err.Error(), "active coordinator") {
 		t.Fatalf("untrusted caller error = %v", err)
 	}
-	if _, err := d.Board.ClaimCoordinator("codex", 0, time.Minute, "", nil, false); err != nil {
+	if _, err := d.Board.AssignCoordinator("user", "codex", "", time.Minute, nil); err != nil {
 		t.Fatal(err)
 	}
 	d.PoolActor = "codex"

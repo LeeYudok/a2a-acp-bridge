@@ -36,7 +36,9 @@ type ReceiveResponse struct {
 
 // TaskListResponse 는 a2a_task_status 전체 조회 응답이다
 type TaskListResponse struct {
-	Tasks []board.Task `json:"tasks"`
+	Creator string           `json:"creator,omitempty"`
+	Summary *TaskListSummary `json:"summary,omitempty"`
+	Tasks   []board.Task     `json:"tasks"`
 }
 
 // Dispatcher 는 MCP·A2A·CLI 도구 호출을 처리하고 비동기 작업을 추적한다
@@ -61,6 +63,8 @@ type Dispatcher struct {
 	extraPools   map[string]*acp.SessionPool
 	watchMu      sync.Mutex
 	watchStop    func()
+	activeMu     sync.Mutex
+	activeJobs   map[string]context.CancelFunc
 }
 
 var notifyWaitTimeout = 5 * time.Second
@@ -150,7 +154,7 @@ func (d *Dispatcher) CallTool(ctx context.Context, name string, args map[string]
 	case "a2a_pool":
 		return d.CallPool(args, d.PoolActor)
 	case "a2a_coordinator_lease":
-		return d.callCoordinatorLease(args)
+		return d.callCoordinatorLease(ctx, args)
 	case "acp_delegate_to_agy":
 		return d.callDelegateAgy(ctx, args)
 	case "a2a_delegate_to_codex":
@@ -249,20 +253,61 @@ func (d *Dispatcher) callTaskStatus(args map[string]any) (any, error) {
 	taskID := strArg(args, "task_id", "")
 	state := strArg(args, "state", "")
 	if taskID == "" {
-		tasks, err := d.Board.ListTasks(20)
-		if err != nil {
-			return nil, err
-		}
-		return TaskListResponse{Tasks: tasks}, nil
+		return d.listFilteredTasks(args, state)
 	}
 	cur, err := d.Board.GetTask(taskID)
 	if err != nil {
 		return nil, err
 	}
 	if state != "" {
-		return d.Board.UpsertTask(cur.Creator, cur.Assignee, cur.Title, state, taskID, "")
+		updated, err := d.Board.UpsertTask(cur.Creator, cur.Assignee, cur.Title, state, taskID, "")
+		if err != nil {
+			return nil, err
+		}
+		if state == "canceled" {
+			d.cancelActiveJob(taskID)
+		}
+		return updated, nil
 	}
 	return cur, nil
+}
+
+func (d *Dispatcher) listFilteredTasks(args map[string]any, stateFilter string) (TaskListResponse, error) {
+	mine := boolArg(args, "mine", false)
+	creator := strArg(args, "creator", "")
+	if mine && creator == "" {
+		creator = d.caller(args)
+	}
+	assignee := strArg(args, "assignee", "")
+	limit := 20
+	if v, ok := args["limit"]; ok && v != nil {
+		n, err := poolInt(v, "limit")
+		if err != nil {
+			return TaskListResponse{}, err
+		}
+		if n < 1 || n > 200 {
+			return TaskListResponse{}, fmt.Errorf("limit 은 1~200 이어야 합니다: %d", n)
+		}
+		limit = n
+	}
+	filtered := mine || creator != "" || assignee != "" || stateFilter != ""
+	fetchLimit := limit
+	if filtered {
+		fetchLimit = 0
+	}
+	tasks, err := d.Board.ListTasks(fetchLimit)
+	if err != nil {
+		return TaskListResponse{}, err
+	}
+	if !filtered {
+		return TaskListResponse{Tasks: tasks}, nil
+	}
+	matched := filterTasks(tasks, creator, assignee, stateFilter)
+	summary := summarizeTasks(matched)
+	if len(matched) > limit {
+		matched = matched[:limit]
+	}
+	return TaskListResponse{Creator: creator, Summary: summary, Tasks: matched}, nil
 }
 
 func strArg(m map[string]any, k, def string) string {

@@ -32,7 +32,7 @@ environments:
 nodes:
 - {id: cmd, type: go-binary, label: 'Entry point only', path: cmd/dok3orchestrator, module: go.mod}
 - {id: cli, type: go-package, label: 'Subcommands and flags, watch, coord, recover', path: internal/cli}
-- {id: mcp, type: go-package, label: 'MCP stdio server with concurrent tools and request cancellation', path: internal/mcp}
+- {id: mcp, type: go-package, label: 'MCP stdio server with concurrent tools, request cancellation and serve-a2a daemon proxy mode', path: internal/mcp}
 - {id: a2a, type: go-package, label: 'A2A HTTP server (serve-a2a), Bearer token auth, monitor snapshot', path: internal/a2a}
 - {id: dispatch, type: go-package, label: 'Tool schemas and routing, job loop (until_done, verify, retry, suspend, fallback, recovery, review_quorum, parallel_split)', path: internal/dispatch}
 - {id: acp, type: go-package, label: 'ACP protocol, resident worker pool, session/list', path: internal/acp}
@@ -123,6 +123,7 @@ commands:
     resident_restart: 'launchctl kickstart -k gui/$(id -u)/com.doksam.dok3orchestrator.serve-a2a'
     healthz: 'curl -s http://127.0.0.1:8765/healthz'
     recover: 'dok3orchestrator recover'
+    status_mine: 'dok3orchestrator status --mine'
     cleanup_merged_worktrees: 'dok3orchestrator cleanup-worktree --merged'
     ask_agy: 'dok3orchestrator ask-agy -from claude "<prompt>"'
   checks:
@@ -137,10 +138,11 @@ secret_files:
 - host: local
   path: 'process environment of serve-a2a (set by the operator)'
   keys: [A2A_PRIVILEGED_WRITE_TOKEN, A2A_POOL_WRITE_TOKEN]
-  used_by: 'a2a operator writes: A2A_PRIVILEGED_WRITE_TOKEN for roles, worktree_base delegation and worktree paths, Codex danger-full-access; A2A_POOL_WRITE_TOKEN for pool settings'
+  used_by: 'a2a operator writes: A2A_PRIVILEGED_WRITE_TOKEN for coordinator assign/succession, roles, worktree_base delegation and worktree paths, Codex danger-full-access; A2A_POOL_WRITE_TOKEN for pool settings'
 
 env_keys:
   cli: [A2A_AGENT_ID, A2A_RECOVER_JOBS]
+  mcp: [A2A_SERVER_URL, A2A_SERVER_TOKEN, A2A_SERVER_TOKEN_FILE, A2A_PRIVILEGED_WRITE_TOKEN]
   a2a: [A2A_SERVER_TOKEN, A2A_SERVER_TOKEN_FILE, A2A_PRIVILEGED_WRITE_TOKEN, A2A_POOL_WRITE_TOKEN]
   acptest: [A2A_ACPTEST_SERVE, A2A_ACPTEST_LOG, A2A_ACPTEST_LIST_ONLY]
   acp: [A2A_ACP_COMMAND]
@@ -150,7 +152,7 @@ env_keys:
   codex: [A2A_CODEX_COMMAND, A2A_CODEX_HOME]
   dispatch: [A2A_ALLOW_YOLO, A2A_CODEX_AGENT_ID, A2A_JOBS_FILE]
   pi: [A2A_PI_COMMAND]
-  note: 'Key names measured on 2026-12-01 by grepping "A2A_*" string literals (some are passed to Getenv through a variable)'
+  note: 'Key names measured on 2026-12-05 by grepping "A2A_*" string literals (some are passed to Getenv through a variable)'
 
 policies:
 - {id: agents-yaml-sync, rule: 'Update AGENTS.md and AGENTS.yaml together when components, paths, commands or env keys change; run scripts/check-agents-yaml.sh', source: AGENTS.md}

@@ -18,13 +18,28 @@ import (
 )
 
 const issue103AgentsJSON = `[
-	{"id":"agy","coordinator_capable":true,"executor":{"type":"acp","command":["agy","acp"]}},
-	{"id":"codex","coordinator_capable":true,"executor":{"type":"codex","command":["codex"]}},
-	{"id":"claude","coordinator_capable":false,"executor":{"type":"claude","command":["claude"]}},
-	{"id":"hermes","coordinator_capable":false,"executor":{"type":"acp","command":["hermes","acp"]}},
-	{"id":"pi","coordinator_capable":false,"executor":{"type":"pi","command":["pi"]}},
-	{"id":"observer","coordinator_capable":false}
+	{"id":"agy","availability":"available","coordinator_capable":true,"executor":{"type":"acp","command":["agy","acp"]}},
+	{"id":"codex","availability":"available","coordinator_capable":true,"executor":{"type":"codex","command":["codex"]}},
+	{"id":"claude","availability":"available","coordinator_capable":false,"executor":{"type":"claude","command":["claude"]}},
+	{"id":"hermes","availability":"available","coordinator_capable":false,"executor":{"type":"acp","command":["hermes","acp"]}},
+	{"id":"pi","availability":"available","coordinator_capable":false,"executor":{"type":"pi","command":["pi"]}},
+	{"id":"observer","availability":"available","coordinator_capable":false}
 ]`
+
+// seedSuccession 은 공석에서 claim 이 가능하도록 운영자 승인 승계 목록을 등록한다(#105).
+func seedSuccession(t *testing.T, d *Dispatcher, ids ...string) {
+	t.Helper()
+	list := make([]any, 0, len(ids))
+	for _, id := range ids {
+		list = append(list, id)
+	}
+	userCtx := WithPrivilegedActor(context.Background(), agents.User)
+	if _, err := d.CallTool(userCtx, "a2a_coordinator_lease", map[string]any{
+		"action": "set_succession", "succession": list,
+	}); err != nil {
+		t.Fatalf("승인 승계 목록 등록 실패: %v", err)
+	}
+}
 
 func TestDelegationPromptIncludesCoordinatorInfo(t *testing.T) {
 	writeCoordTestAgents(t, issue103AgentsJSON)
@@ -34,6 +49,7 @@ func TestDelegationPromptIncludesCoordinatorInfo(t *testing.T) {
 	acptest.LogPrompts(t, prompts)
 	d := newTestDispatcher(t, newMockPool(t))
 	d.Caller = "codex"
+	seedSuccession(t, d, "codex")
 	ctx := context.Background()
 
 	// 1. vacant 상태 위임 프롬프트
@@ -84,6 +100,7 @@ func TestCoordinatorChangeBroadcastsSyncAndNotifies(t *testing.T) {
 	rec := &recordingNotifier{}
 	d := newTestDispatcher(t, nil)
 	d.Notifier = rec
+	seedSuccession(t, d, "codex")
 	ctx := context.Background()
 
 	// claim -> 모든 등록 에이전트 수신함에 sync 공지 + #93 알림
@@ -164,6 +181,7 @@ func TestCoordinatorChangeBroadcastsSyncAndNotifies(t *testing.T) {
 func TestCoordinatorActiveAgentsDefaultAndMissingWarning(t *testing.T) {
 	writeCoordTestAgents(t, issue103AgentsJSON)
 	d := newTestDispatcher(t, nil)
+	seedSuccession(t, d, "codex")
 	ctx := context.Background()
 
 	// active_agents 비우면 실행 가능한 카드 전체로 자동 채움(observer 제외)
@@ -215,6 +233,7 @@ func TestCoordinatorActiveAgentsDefaultAndMissingWarning(t *testing.T) {
 func TestCoordinatorCapableEnforcementAndForceOverride(t *testing.T) {
 	writeCoordTestAgents(t, issue103AgentsJSON)
 	d := newTestDispatcher(t, nil)
+	seedSuccession(t, d, "codex")
 	ctx := context.Background()
 
 	// coordinator_capable=false 카드의 claim 거절
@@ -275,6 +294,7 @@ func TestCoordinatorCapableEnforcementAndForceOverride(t *testing.T) {
 func TestDiscoverShowsCoordinatorAtTopOfJSON(t *testing.T) {
 	writeCoordTestAgents(t, issue103AgentsJSON)
 	d := newTestDispatcher(t, nil)
+	seedSuccession(t, d, "codex")
 	ctx := context.Background()
 
 	// vacant 에서도 맨 위가 coordinator_status

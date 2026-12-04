@@ -373,7 +373,7 @@ MCP 서버(`dok3orchestrator mcp`)는 아래 11개 도구를 노출한다.
 | :--- | :--- | :--- | :--- |
 | `a2a_discover_agents` | 맨 위에 현재 지휘자(`coordinator`·`coordinator_status`), 사용 가능한 에이전트 카드(내장 `agy`·`codex`·`claude` + `agents.json` 동적 에이전트), 열린 명명 세션, 최근 태스크 10건, 레지스트리 경고를 확인할 때 | 없음 | 없음 |
 | `a2a_pool` | 계열별 위임 풀 상태 조회 및 동시 실행 상한·하한 변경 (`action`: `status` \| `set`) | `action` | `family`, `min`, `max`, `max_total` |
-| `a2a_coordinator_lease` | 지휘권 리스를 조회·선점·갱신·이양할 때 (`action`: `status`/`claim`/`renew`/`handoff`). 단일 출처는 `coord.json`, 확인 명령은 `dok3orchestrator coord status`. 변경·만료 시 전체 `sync` 공지·알림 발송, `active_agents` 자동 채움/경고, `coordinator_capable` 강제(#103) | `action`; 변경 시 `agent_id` | `expected_term`, `ttl_seconds`, `force`, `reason`, `to_agent`, `active_agents` |
+| `a2a_coordinator_lease` | 지휘권 리스·부지휘자·승인 승계 관리 (`action`: `status`/`assign`/`claim`/`renew`/`heartbeat`/`handoff`/`set_deputy`/`set_succession`/`check_absence`). 단일 출처는 `coord.json`, 확인 명령은 `dok3orchestrator coord status`. 변경·만료 시 전체 `sync` 공지·알림 발송, `active_agents` 자동 채움/경고, `coordinator_capable` 강제(#103·#105) | `action`; 변경 시 권한 주체 | `agent_id`, `expected_term`, `ttl_seconds`, `reason`, `to_agent`, `active_agents`, `succession`, `availability`, `resume_at`, `status_reason`, `force` |
 | `a2a_delegate_to_agent` | 등록된 Agent Card의 `executor`로 어느 에이전트(`pi`, `hermes`, `codex`, `claude`, `agy` 등)에든 위임할 때 (CLI: `ask-agent`) | `agent_id`, `prompt` | `session_name`, `session_id`, `thread_id`, `sandbox`, `permission_mode`, `mode`, `model`, `async`, `cwd`, `from_agent` |
 | `acp_delegate_to_agy` | AGY(`agy acp`)에게 코드 작성·분석·리팩터링을 맡길 때 | `prompt` | `session_name`, `session_id`, `mode`, `model`, `async`, `cwd`, `from_agent` |
 | `a2a_delegate_to_codex` | Codex(`codex exec`)에게 교차 코드 리뷰나 비대화형 작업을 맡길 때 | `prompt` | `session_name`, `thread_id`, `sandbox`, `async`, `cwd`, `from_agent` |
@@ -441,16 +441,18 @@ MCP 서버(`dok3orchestrator mcp`)는 아래 11개 도구를 노출한다.
 
 `async: true`이면 `async: true`, `task_id`와 빈 `response`를 즉시 돌려준다. 결과는 `a2a_task_status`나 호출자 수신함(`reply`)에서 읽는다. Codex 응답(`a2a_delegate_to_codex`)은 `session_id` 대신 `thread_id`를 주고, 모든 `agent_message`를 `all_messages`로 함께 준다.
 
-### 5.3 `a2a_coordinator_lease` 지휘권 리스
+### 5.3 `a2a_coordinator_lease` 지휘권 리스 (#105)
 
-여러 에이전트 중 한 명만 지휘자(오케스트레이터)를 맡도록 `coord.json`에 `term`·`lease_until` 리스를 둔다. 모든 변경은 `coord.json.lock` flock 아래에서 `expected_term`을 비교(CAS)한 뒤에만 반영된다. 새 보드 저장은 `a2a_board.json`에 리스를 기록하지 않는다.
+여러 에이전트 중 한 명만 지휘자(오케스트레이터)를 맡도록 `coord.json`에 `term`·`lease_until`·`last_heartbeat` 리스와 승계 정책(`deputy`·`approved_succession`)을 둔다. 모든 변경은 `coord.json.lock` flock 아래에서 처리하며, `claim`·`renew`·`handoff`는 `expected_term`을 비교(CAS)한다.
 
-- `status`: 현재 리스와 `vacant`, `active`, `expired`, `handed_off` 가운데 하나인 `status`를 돌려준다. 리스가 없으면 `coordinator: null`, `status: "vacant"`다.
-- `claim`: `expected_term` 이 현재 term 과 같을 때만 `term + 1` 로 선점한다. 활성 리스를 만료 전에 가져오려면 `force` 와 `reason` 이 함께 필요하다.
-- `renew`: 현재 지휘자만 `ttl_seconds`(CLI `-ttl`, 기본 60분)만큼 연장한다.
-- `handoff`: 현재 지휘자가 `to_agent` 에게 넘긴다. `to_agent` 를 비우면 누구나 claim 할 수 있는 개방 이양이 된다.
-- 변경에는 `agent_id`가 필요하다. `agent_id`가 없거나 `user`면 claim·renew·handoff를 거부한다. 식별되지 않은 여러 프로세스가 같은 `user`로 리스를 넘겨받는 문제를 막는다.
-- 실패 사유는 term 불일치, 활성 리스, 만료된 리스 갱신·이양이다. 개방 이양 재이양, 지휘자 아님, 사유 없는 force, 잘못된 ID, 익명 변경자도 거부한다.
+- `status`: 부재 검사 뒤 현재 리스, 상태(`vacant`, `active`, `expired`, `handed_off`, `revoked`), 승계 정책, `absent_after_seconds`를 돌려준다.
+- `assign`(운영자 전용): 운영자가 `A2A_PRIVILEGED_WRITE_TOKEN`(HTTP `a2a/coord`) 또는 CLI `coord assign --by user -to <agent> -reason "<사유>"`로 지휘자를 즉시 지정한다. 기존 리스는 즉시 끝나며 `assigned_by: "user"`와 원문 사유를 남긴다.
+- `handoff`: 현재 활성 지휘자만 `to_agent`에게 권한을 부여한다(`term + 1`, `assigned_by: "handoff"`). `to_agent`를 비우면 개방 이양(`*`) 상태가 된다.
+- `claim`: 공석·만료·박탈·개방 이양 상태에서 승계 규칙을 통과한 1순위 적격 후보만 `term + 1`로 승계한다. 활성 리스에 대한 `claim`, 비지휘자의 `force` 요청, 부재로 박탈된 전임 지휘자의 자동 복귀는 모두 거절한다.
+- `renew` / `heartbeat`: 현재 지휘자가 리스와 `last_heartbeat`를 연장한다(권장 60초 주기, `hold_lease` 작업 중 자동 갱신). `availability`·`resume_at`·`status_reason`을 실어 보내면 에이전트 가용성 상태도 갱신한다.
+- `set_deputy`(CLI `coord deputy`): 운영자(`user`) 또는 활성 지휘자가 지정 부지휘자를 설정·해제한다.
+- `set_succession`(CLI `coord succession --by user`): 운영자가 사전 승인 승계 우선순위 목록을 설정한다(`jobs.json` `coordinator_succession` 보조 지원).
+- **3분 부재 박탈 및 자동 승계**: 마지막 heartbeat 뒤 `jobs.json` `coordinator_absent_after`(기본 `180s`)가 지나면 `revoked: "absent"`로 박탈하고 모든 등록 에이전트와 `user`에게 공지한다. 지정 부지휘자 → 승인 우선순위 목록 순으로 등록·가용(쿨다운 제외, 24시간 지난 수동 값은 `unknown`)·`coordinator_capable=true`를 처음 충족하는 에이전트가 자동 승계하며, 적격 후보가 없으면 공석으로 기록하고 `user`에게 알린다(실행 중인 작업은 계속 진행).
 
 주의: #16 이전 바이너리가 `a2a_board.json`을 덮어써도 `coord.json` 리스는 유지된다(#20). 그 프로세스는 새 리스 저장소를 읽지 못한다. 바이너리를 바꾼 뒤 모든 브리지 프로세스를 다시 띄운다.
 
@@ -580,7 +582,7 @@ dok3orchestrator serve-a2a -addr 127.0.0.1:8765
 | `sessions`·`cancel`·`set-mode`·`set-model`·`close` | `-s`(또는 첫 위치 인자), `-mode`, `-model`, `-cwd`, `-timeout` |
 | `send` | `-from`, `-to`(기본 `codex`), `-intent`(기본 `delegate`), `-task-id` |
 | `inbox` | `-all`(읽은 메시지 포함), `-peek`(읽음 처리하지 않음), 위치 인자로 에이전트 ID 또는 `user` |
-| `coord` | 위치 인자 `status`·`claim`·`renew`·`handoff`, `-agent`(기본 `A2A_AGENT_ID`, 변경 시 필수), `-expected-term`(CAS 용 현재 term), `-ttl`(기본 60분), `-force`(만료 전 강제 승계, `-reason` 필요), `-reason`, `-to`(handoff 대상, 비우면 개방 이양), `-agents`(활성 에이전트 목록, 쉼표 구분) |
+| `coord` | 위치 인자 `status`·`assign`·`claim`·`renew`·`heartbeat`·`handoff`·`deputy`·`succession`·`check`, `-agent`, `-to`, `-by user`(운영자 지정·승인 목록), `-clear`(부지휘자 해제), `-expected-term`, `-ttl`(기본 60분), `-reason`, `-agents`, `-availability`, `-resume-at`, `-status-reason` |
 | `watch` | `-agent`(기본 `A2A_AGENT_ID` 또는 `user`), `-interval`(기본 `1s`), `-all`, `-timeout`(기본 `0`, 종료 시그널까지) |
 | `serve-a2a` | `-addr`(기본 `127.0.0.1:8765`) |
 
@@ -607,11 +609,50 @@ dok3orchestrator serve-a2a -addr 127.0.0.1:8765
 | :--- | :--- |
 | `acp/agy` | `acp_delegate_to_agy` |
 | `acp/control` | `acp_session_control` |
-| `a2a/codex` | `a2a_delegate_to_codex` |
-| `a2a/claude` | `a2a_delegate_to_claude` |
+| `a2a/codex` (또는 `a2a_delegate_to_codex`) | `a2a_delegate_to_codex` |
+| `a2a/claude` (또는 `a2a_delegate_to_claude`) | `a2a_delegate_to_claude` |
+| `a2a/agent` (또는 `a2a_delegate_to_agent`) | `a2a_delegate_to_agent` |
+| `a2a/group` (또는 `a2a_delegate_group`) | `a2a_delegate_group` |
+| `a2a/group_status` (또는 `a2a_group_status`) | `a2a_group_status` |
 | `a2a/pool` (또는 `a2a_pool`) | `a2a_pool` |
 | `tasks/send` | `a2a_send_message` |
-| `tasks/get` | `a2a_task_status` |
+| `tasks/get` (또는 `a2a_task_status`) | `a2a_task_status` |
+
+### 7.1 상시 데몬 경유 운영 모드 (권장, #100)
+
+에이전트 세션(Claude Code·Codex·AGY)이 끊기거나 종료되어도 위임된 작업자가 죽지 않고 임무를 끝까지 수행하게 하려면 `serve-a2a` 를 launchd 상시 데몬으로 띄우고 각 MCP 설정에 `A2A_SERVER_URL` 과 `A2A_SERVER_TOKEN_FILE` 을 지정한다.
+
+```sh
+# 1. 상시 데몬 설치 및 상태 확인 (macOS launchd, RunAtLoad + KeepAlive)
+scripts/launchd-serve-a2a.sh install
+scripts/launchd-serve-a2a.sh status
+
+# 2. MCP 클라이언트를 데몬 경유(얇은 클라이언트) 모드로 등록/전환
+claude mcp add dok3orchestrator \
+  -e A2A_AGENT_ID=claude \
+  -e A2A_SERVER_URL=http://127.0.0.1:8765 \
+  -e A2A_SERVER_TOKEN_FILE=$HOME/.local/share/dok3orchestrator/serve-a2a.token \
+  -- ~/.local/bin/dok3orchestrator mcp
+
+codex mcp add \
+  --env A2A_AGENT_ID=codex \
+  --env A2A_SERVER_URL=http://127.0.0.1:8765 \
+  --env A2A_SERVER_TOKEN_FILE=$HOME/.local/share/dok3orchestrator/serve-a2a.token \
+  dok3orchestrator -- ~/.local/bin/dok3orchestrator mcp
+
+agy mcp add \
+  --env A2A_AGENT_ID=agy \
+  --env A2A_SERVER_URL=http://127.0.0.1:8765 \
+  --env A2A_SERVER_TOKEN_FILE=$HOME/.local/share/dok3orchestrator/serve-a2a.token \
+  dok3orchestrator -- ~/.local/bin/dok3orchestrator mcp
+
+# 3. 재접속 후 내가 맡긴 작업 상태 한눈에 확인
+dok3orchestrator status --mine
+```
+
+- **얇은 클라이언트 & 폴백**: `A2A_SERVER_URL` 이 있으면 MCP 는 위임·상태 조회·취소·세션 제어를 `serve-a2a` HTTP 로 넘겨 작업자 프로세스를 데몬 자식으로 분리한다. 데몬에 연결할 수 없으면 경고를 남기고(`daemon_warning`) 프로세스 안 모드로 폴백한다. HTTP 경유로 `worktree_base`·`a2a_delegate_group` 을 쓰려면 데몬과 MCP 양쪽에 `A2A_PRIVILEGED_WRITE_TOKEN` 도 함께 설정한다.
+- **작업자 분리 실행(`setsid`)**: 프로세스 안 모드에서도 워커 자식 프로세스는 새 세션·프로세스 그룹(`Setsid: true`)으로 떠서 위임자 터미널 종료 신호에 영향받지 않으며, 명시적 취소(`a2a_task_status state=canceled`) 시 해당 프로세스 그룹을 즉시 종료한다.
+- **임무 생존·stale 정리·지휘자 전달**: `a2a_delegate_group` 에 `mission: true`(CLI `-mission`)를 주면 실패·종료·한도에 걸린 멤버 작업을 같은 그룹의 생존 에이전트가 같은 task ID 와 checkout 으로 이어받는다. 전원 쿨다운 시 `suspended` 로 대기(풀 `stale` 미집계)했다가 가장 빠른 해제 시각에 데몬이 자동 재개한다. 마지막 생존자 단독 완료 시 교차 판정 정족수 부족을 `UNVERIFIED` 로 남기고 알림을 보낸다. 위임자가 활성 지휘자가 아니면 원래 위임자 수신함(`reply`)과 함께 활성 지휘자 수신함(`sync`)으로도 완료 결과를 전달한다. 데몬 복구는 고아·`stale` 유령 작업을 자동 복구·재배정하거나 복구 불가 시 `input-required` 로 전이하고 알림을 보낸다.
 
 호출 예:
 ```sh
@@ -642,6 +683,8 @@ curl -s http://127.0.0.1:8765/a2a \
 | `A2A_CLAUDE_COMMAND` | `claude` | Claude Code 위임 시 실행할 바이너리 명령 재정의. 규칙은 `A2A_CODEX_COMMAND`와 같다 |
 | `A2A_AGENTS_FILE` | `~/.local/share/dok3orchestrator/agents.json` | 내장 3종 외에 참여할 동적 에이전트 정의 파일. 같은 ID 면 내장 카드를 덮어쓴다 |
 | `A2A_AGENT_ID` | (없음) | 이 프로세스를 부르는 에이전트 ID(내장·동적 에이전트 slug). 위임·`send` 에 `from_agent`·`-from` 이 없으면 이 값을 발신자로 기록하고, 이것도 없으면 `user` 로 기록한다. MCP 서버는 이 값이 비어 있을 때만 initialize 의 `clientInfo.name` 으로 발신자를 추정한다 |
+| `A2A_SERVER_URL` | (없음) | `dok3orchestrator mcp` 가 위임·상태 조회·취소·세션 제어를 `serve-a2a` HTTP 데몬으로 넘기는 얇은 클라이언트 모드 주소(예: `http://127.0.0.1:8765`). 데몬 미응답 시 경고 후 로컬 프로세스 안에서 실행한다(#100) |
+| `A2A_SERVER_TOKEN` / `A2A_SERVER_TOKEN_FILE` | (없음) | `serve-a2a` HTTP Bearer 인증 토큰 또는 토큰 파일 경로. MCP 얇은 클라이언트도 같은 값을 읽어 데몬 호출에 첨부한다 |
 
 보드 저장소(`a2a_board.json`)와 지휘권 리스(`coord.json`)는 각각 내부 뮤텍스와 OS 파일 락으로 동시 쓰기를 직렬화한다. 락 파일은 `a2a_board.json.lock`과 `coord.json.lock`이다. `flock`은 Linux, macOS, BSD 계열에서 동작한다. 그 밖의 OS에서는 내부 뮤텍스만 쓴다.
 

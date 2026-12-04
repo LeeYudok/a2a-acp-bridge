@@ -1,7 +1,6 @@
 package board
 
 import (
-	"fmt"
 	"strings"
 )
 
@@ -60,68 +59,4 @@ func uniqueRecipients(recipients []string) []string {
 		out = append(out, trimmed)
 	}
 	return out
-}
-
-func validateLeaderCAS(cur *CoordinatorLease, agentID string, expectedTerm uint64, now float64) error {
-	if cur == nil || cur.Leader != agentID {
-		return fmt.Errorf("요청=%s: %w", agentID, ErrNotCoordinator)
-	}
-	if cur.Term != expectedTerm {
-		return fmt.Errorf("현재=%d, 요청=%d: %w", cur.Term, expectedTerm, ErrTermMismatch)
-	}
-	if cur.HandedOffTo != "" {
-		return fmt.Errorf("leader=%s, term=%d: %w", cur.Leader, cur.Term, ErrLeaseHandedOff)
-	}
-	if now >= cur.LeaseUntil {
-		return fmt.Errorf("leader=%s, term=%d: %w", cur.Leader, cur.Term, ErrLeaseExpired)
-	}
-	return nil
-}
-
-func canTakeover(cur *CoordinatorLease, agentID string, expectedTerm uint64, now float64, reason string, force bool) error {
-	if cur.Term != expectedTerm {
-		return fmt.Errorf("현재=%d, 요청=%d: %w", cur.Term, expectedTerm, ErrTermMismatch)
-	}
-	if cur.Leader == agentID || cur.HandedOffTo == "*" || cur.HandedOffTo == agentID || now >= cur.LeaseUntil {
-		return nil
-	}
-	if !force {
-		return fmt.Errorf("leader=%s, term=%d: %w", cur.Leader, cur.Term, ErrLeaseActive)
-	}
-	if strings.TrimSpace(reason) == "" {
-		return fmt.Errorf("leader=%s, term=%d: %w", cur.Leader, cur.Term, ErrReasonRequired)
-	}
-	return nil
-}
-
-func cleanAgents(agents []string, include string) []string {
-	seen := map[string]bool{}
-	out := []string{}
-	for _, a := range agents {
-		if isValidSlug(a) && !seen[a] {
-			seen[a] = true
-			out = append(out, a)
-		}
-	}
-	if isValidSlug(include) && !seen[include] {
-		out = append(out, include)
-	}
-	return out
-}
-
-func isValidSlug(id string) bool {
-	if len(id) == 0 || len(id) > 24 {
-		return false
-	}
-	for i := 0; i < len(id); i++ {
-		c := id[i]
-		alnum := (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
-		if i == 0 && !alnum {
-			return false
-		}
-		if !alnum && c != '-' {
-			return false
-		}
-	}
-	return true
 }
