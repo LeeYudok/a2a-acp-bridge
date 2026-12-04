@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/LeeYudok/dok3orchestrator/internal/board"
+	"github.com/LeeYudok/dok3orchestrator/internal/notify"
 )
 
 const (
@@ -49,6 +50,7 @@ func (d *Dispatcher) judgeOrComplete(ctx context.Context, r *jobRun, job board.T
 		return d.continueOrStop(r, job, res, evidenceRetryPrompt(r.t.prompt), reason)
 	}
 	note, evidence := "", ""
+	quorumShortfall := ""
 	if job.Judge != judgeOff && !job.ReadOnly && len(job.JudgeAgents) > 0 {
 		judge, verdict, detail, err := d.judge(ctx, r, job, res)
 		if oc, stopped := d.stopBeforeTurn(ctx, r, job, res); stopped {
@@ -57,6 +59,8 @@ func (d *Dispatcher) judgeOrComplete(ctx context.Context, r *jobRun, job board.T
 		switch {
 		case err != nil:
 			note = judgeSkippedNote + ": " + err.Error()
+			quorumShortfall = err.Error()
+			res.Response = appendQuorumUnverified(res.Response, quorumShortfall)
 		case verdict == verdictContinue:
 			d.recordVerdict(r.t.taskID, judge+": CONTINUE: "+detail)
 			reason := fmt.Sprintf("판정자 %s 가 미완료로 봄(%s), 시도 %d/%d 회를 모두 씀", judge, detail, job.Attempts, job.MaxAttempts)
@@ -68,7 +72,24 @@ func (d *Dispatcher) judgeOrComplete(ctx context.Context, r *jobRun, job board.T
 	out, err := d.closeJob(r, res, "completed", res.Response, func(j *board.TaskJob) {
 		j.LastError, j.Verdict, j.VerdictEvidence = "", note, evidence
 	})
+	if err == nil && quorumShortfall != "" {
+		if cfg := d.resolveNotifyConfig(r.sessionPolicy); cfg != nil && cfg.Enabled && !cfg.AllowsState(notify.StateCompleted) {
+			d.notifyJob(r.sessionPolicy, r.t.taskID, r.agentID, notify.StateInputRequired, r.t.cwd,
+				"마지막 생존자 단독 완료(교차 리뷰 정족수 부족): "+quorumShortfall)
+		}
+	}
 	return turnOutcome{done: true, out: out, err: err}
+}
+
+func appendQuorumUnverified(reply, reason string) string {
+	line := "UNVERIFIED: 독립 판정자·교차 리뷰 정족수 부족(마지막 생존자 단독 완료 — " + reason + ")"
+	if strings.Contains(reply, line) {
+		return reply
+	}
+	if strings.TrimSpace(reply) == "" {
+		return line
+	}
+	return strings.TrimSpace(reply) + "\n\n" + line
 }
 
 func (d *Dispatcher) recordVerdict(taskID, verdict string) {

@@ -109,7 +109,7 @@ func (d *Dispatcher) startJob(ctx context.Context, args map[string]any, agentID 
 	if !boolArg(args, "async", false) {
 		return d.runJob(ctx, r)
 	}
-	d.goAsync(func(actx context.Context) { _, _ = d.runJob(actx, r) })
+	d.goAsyncJob(t.taskID, func(actx context.Context) { _, _ = d.runJob(actx, r) })
 	return AgyDelegateResult{
 		Agent: agentID, Protocol: backend.protocol(), SessionID: t.sid, SessionName: t.sessionName,
 		TaskID: t.taskID, StopReason: "queued", ToolCalls: []string{}, Async: true,
@@ -196,13 +196,17 @@ func stringList(v any) ([]string, error) {
 	return out, nil
 }
 
-// goAsync 는 요청과 분리된 컨텍스트로 백그라운드 작업을 띄우고 Close 가 기다리게 한다
-func (d *Dispatcher) goAsync(fn func(context.Context)) {
+// goAsyncJob 은 요청과 분리된 컨텍스트로 백그라운드 작업을 띄우고 즉시 취소 핸들을 등록한다(#100).
+func (d *Dispatcher) goAsyncJob(taskID string, fn func(context.Context)) {
+	ctx, cancel := d.asyncContext()
+	d.registerActiveJob(taskID, cancel)
 	d.asyncWG.Add(1)
 	go func() {
 		defer d.asyncWG.Done()
-		ctx, cancel := d.asyncContext()
-		defer cancel()
+		defer func() {
+			d.unregisterActiveJob(taskID)
+			cancel()
+		}()
 		fn(ctx)
 	}()
 }

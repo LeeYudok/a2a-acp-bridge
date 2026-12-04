@@ -127,3 +127,17 @@ func TestJobFlagsOnlyPassExplicitAttempts(t *testing.T) {
 		t.Fatalf("max_attempts = %v, 원하는 값 5", v)
 	}
 }
+
+func TestStatusMineCLI(t *testing.T) {
+	b := board.New(filepath.Join(t.TempDir(), "board.json"))
+	if _, err := b.UpsertTask("claude", "codex", "my task", "working", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	d := &dispatch.Dispatcher{Board: b, Caller: "claude", DefaultCwd: t.TempDir()}
+	if err := runSessionCtrlCmd(context.Background(), d, d.DefaultCwd, "status", []string{"-mine"}); err != nil {
+		t.Fatalf("status -mine failed: %v", err)
+	}
+	if err := runSessionCtrlCmd(context.Background(), d, d.DefaultCwd, "status", []string{"--mine", "-state", "working"}); err != nil {
+		t.Fatalf("status --mine -state working failed: %v", err)
+	}
+}

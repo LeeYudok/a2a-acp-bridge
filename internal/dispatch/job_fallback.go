@@ -20,10 +20,12 @@ func (d *Dispatcher) failOver(r *jobRun, reason, lastReply string) bool {
 	}
 	job.ReadOnly = readOnlyJob(job) // 모드를 지우기 전에 읽기 전용 여부를 고정한다
 	job.Mode, job.Model = "", ""    // ACP 모드·모델은 이전 실행기 것이라 넘기지 않는다
+	var deferred []string
 	for len(job.Fallback) > 0 {
 		next := job.Fallback[0]
 		job.Fallback = job.Fallback[1:]
 		if d.Board.CooldownUntil(next) > 0 {
+			deferred = append(deferred, next)
 			reason += fmt.Sprintf("; %s 사용량 한도 대기 중", next)
 			continue
 		}
@@ -32,10 +34,11 @@ func (d *Dispatcher) failOver(r *jobRun, reason, lastReply string) bool {
 			reason += fmt.Sprintf("; %s 실행 불가(%v)", next, berr)
 			continue
 		}
+		remaining := append(append([]string{}, job.Fallback...), deferred...)
 		prev := r.agentID
 		_, uerr := d.Board.UpdateOwnedJob(r.t.taskID, runnerID, func(t *board.Task) error {
 			t.Assignee, t.SessionRef = next, ""
-			t.Job.Agent, t.Job.Fallback = next, job.Fallback
+			t.Job.Agent, t.Job.Fallback = next, remaining
 			t.Job.Attempts, t.Job.VerifyRuns, t.Job.Phase = 0, 0, board.JobRunning
 			t.Job.Settlement = nil
 			t.Job.Mode, t.Job.Model, t.Job.SessionName, t.Job.ReadOnly = "", "", "", job.ReadOnly
@@ -87,7 +90,7 @@ func (d *Dispatcher) recoverByFallback(t board.Task, reason string) bool {
 	if !d.failOver(&r, reason, "") {
 		return false
 	}
-	d.goAsync(func(ctx context.Context) { _, _ = d.runJob(ctx, r) })
+	d.goAsyncJob(t.TaskID, func(ctx context.Context) { _, _ = d.runJob(ctx, r) })
 	return true
 }
 
@@ -97,4 +100,22 @@ func modeIf(same bool, mode string) string {
 		return mode
 	}
 	return ""
+}
+
+// earliestCandidateCooldown 은 주어진 후보 에이전트 중 가장 빨리 풀리는 쿨다운 시각(Unix 초)을 돌려준다.
+func (d *Dispatcher) earliestCandidateCooldown(primary string, fallback []string) float64 {
+	var earliest float64
+	check := func(id string) {
+		if id == "" {
+			return
+		}
+		if c := d.Board.CooldownUntil(id); c > 0 && (earliest == 0 || c < earliest) {
+			earliest = c
+		}
+	}
+	check(primary)
+	for _, id := range fallback {
+		check(id)
+	}
+	return earliest
 }

@@ -248,7 +248,48 @@ Omit `states` to receive all four states, or restrict it (for example `["failed"
 
 When a writable job uses all its attempts and has a session, it enters `settling`. Up to two extra turns in that session can write `.dok3-settlement-<task-id>-<agent-id>.md` in the working directory. Each turn has a 90-second ceiling, and the regular attempt count stays the same. The handoff or final reply includes the filename when the file was saved. Archive any untracked settlement note you want to keep before running `cleanup-worktree`; the cleanup check protects it like other untracked files. With `resume=session`, recovery continues an interrupted settlement and uses any note already saved.
 
-`job.phase` is `running`, `settling`, `verifying`, `reconnecting`, `suspended`, `interrupted` or `done`. Jobs do not stop before the work is finished: a runtime error (worker exit, RPC failure) is retried after a back-off in the same session while attempts remain, and hitting the execution time limit (CLI `-timeout`, `AsyncTimeout`) suspends the job instead of cancelling it. A suspended job stays `working`; when its process ends, recovery continues it. Only an explicit cancel ends a job as `canceled`. Async jobs run in the server process and do not depend on the request connection. `serve-a2a` recovers jobs when it starts and then every `-recover-interval` (default 30s). To keep it running at all times on macOS, install it as a launchd user agent with `scripts/launchd-serve-a2a.sh install` (RunAtLoad, KeepAlive, token file `~/.local/share/dok3orchestrator/serve-a2a.token`, log `~/Library/Logs/dok3orchestrator/serve-a2a.log`, health check `GET /healthz` without a token); `status` and `uninstall` are also available. The MCP server does so when `A2A_RECOVER_JOBS=1`. `dok3orchestrator recover` runs recovery once and waits for resumed jobs. Recovery takes over `working` jobs whose process is gone. A job with `resume=session` and a recorded session reconnects to that ACP session and continues under the same task ID with a prompt that tells the agent to check prior progress and skip finished steps. A job stopped in the `verifying` phase reruns the check before it sends another turn. Recovery reconnects in the background, so it does not delay server start. A job that cannot reconnect, has `resume=manual`, or has used all attempts becomes `input-required` with phase `interrupted` and the reason in `job.last_error`. Recovery never takes over a job whose process is still alive, and every board change checks that the current process owns the job and that the task has not ended. Cancelled turns end as `canceled`, failed checks end as `failed`, and an empty reply without a check ends as `input-required`. `job.verified` is `true` only when the `verify` command passed. `hold_lease` requires the delegating agent to match the host-configured `A2A_AGENT_ID`. Codex, Claude and Pi resume by their session or thread ID; command executors have no session, so they are retried with the original request and cannot be resumed after a restart (they hand off to `fallback` instead). A host that is powered off cannot run jobs; recovery starts when the server starts again.
+`job.phase` is `running`, `settling`, `verifying`, `reconnecting`, `suspended`, `interrupted` or `done`. Jobs do not stop before the work is finished: a runtime error (worker exit, RPC failure) is retried after a back-off in the same session while attempts remain, and hitting the execution time limit (CLI `-timeout`, `AsyncTimeout`) suspends the job instead of cancelling it. A suspended job stays `working`; when its process ends or cooldown expires, recovery continues it. Only an explicit cancel (`a2a_task_status` with `state: "canceled"`) or completion ends a job.
+
+### Resident Daemon Mode (Recommended, #100)
+
+To keep delegated workers alive even when the caller session (Claude Code, Codex, AGY) disconnects or exits, run `serve-a2a` as a resident daemon and configure MCP clients in thin-client mode (`A2A_SERVER_URL` + `A2A_SERVER_TOKEN_FILE`):
+
+```sh
+# 1. Install and start the resident launchd daemon (macOS, RunAtLoad + KeepAlive)
+scripts/launchd-serve-a2a.sh install
+scripts/launchd-serve-a2a.sh status
+
+# 2. Register MCP clients to route delegation, status, and cancel through the daemon
+claude mcp add dok3orchestrator \
+  -e A2A_AGENT_ID=claude \
+  -e A2A_SERVER_URL=http://127.0.0.1:8765 \
+  -e A2A_SERVER_TOKEN_FILE=$HOME/.local/share/dok3orchestrator/serve-a2a.token \
+  -- ~/.local/bin/dok3orchestrator mcp
+
+codex mcp add \
+  --env A2A_AGENT_ID=codex \
+  --env A2A_SERVER_URL=http://127.0.0.1:8765 \
+  --env A2A_SERVER_TOKEN_FILE=$HOME/.local/share/dok3orchestrator/serve-a2a.token \
+  dok3orchestrator -- ~/.local/bin/dok3orchestrator mcp
+
+agy mcp add \
+  --env A2A_AGENT_ID=agy \
+  --env A2A_SERVER_URL=http://127.0.0.1:8765 \
+  --env A2A_SERVER_TOKEN_FILE=$HOME/.local/share/dok3orchestrator/serve-a2a.token \
+  dok3orchestrator -- ~/.local/bin/dok3orchestrator mcp
+```
+
+- **Thin-client fallback**: When `A2A_SERVER_URL` is configured, MCP forwards delegation (`a2a_delegate_to_*`, `acp_delegate_to_agy`, `a2a_delegate_group`), status/cancel (`a2a_task_status`, `a2a_group_status`), and `acp_session_control` to `serve-a2a` so worker processes belong to the daemon. If the daemon is unreachable, MCP logs a warning, attaches `daemon_warning`, and falls back to in-process execution. (Pass `A2A_PRIVILEGED_WRITE_TOKEN` on both daemon and client when delegating with `worktree_base` or `a2a_delegate_group` over HTTP.)
+- **Detached workers (`setsid`)**: Worker subprocesses run in their own Unix session/process group (`Setsid: true`), isolating them from parent terminal signals while explicit cancellation still terminates the entire worker group.
+- **Mission survivorship, stale recovery & coordinator handoff**:
+  - `a2a_delegate_group` supports `mission: true` (CLI `-mission`) so surviving group members automatically take over failed, killed, or rate-limited tasks under the same task ID and checkout.
+  - When all candidates are in quota cooldown, the job stays `suspended` (not counted as stale in `pool status`) and `serve-a2a` auto-resumes with the first candidate whose cooldown expires.
+  - If only one agent survives and no independent judge is available, completion appends an `UNVERIFIED` quorum notice and notifies the operator.
+  - When the original delegator is no longer the active coordinator (`coord.json`), completion/interruption results are delivered both as a `reply` to the original delegator (visible via `inbox`/`watch` on reconnect) and as a `sync` handoff to the active coordinator.
+  - `serve-a2a` recovery (`-recover-interval`, default 30s) claims orphan and stale `working` jobs (including live-PID heartbeat-stale ghosts), hands them off to surviving fallbacks, or transitions unrecoverable/jobless stale tasks to `input-required` with notification so stale ghosts do not accumulate.
+- **Reconnect check**: Run `dok3orchestrator status --mine` (or MCP `a2a_task_status({"mine": true})`) to view a single summary (`working`, `suspended`, `completed`, `input_required`, `failed`, `canceled`) and task list for all tasks you delegated.
+
+Async jobs run in the server process and do not depend on the request connection. `serve-a2a` recovers jobs when it starts and then every `-recover-interval` (default 30s). To keep it running at all times on macOS, install it as a launchd user agent with `scripts/launchd-serve-a2a.sh install` (RunAtLoad, KeepAlive, token file `~/.local/share/dok3orchestrator/serve-a2a.token`, log `~/Library/Logs/dok3orchestrator/serve-a2a.log`, health check `GET /healthz` without a token); `status` and `uninstall` are also available. The MCP server does so when `A2A_RECOVER_JOBS=1`. `dok3orchestrator recover` runs recovery once and waits for resumed jobs. Recovery takes over `working` jobs whose process is gone or whose heartbeat has gone stale. A job with `resume=session` and a recorded session reconnects to that ACP session and continues under the same task ID with a prompt that tells the agent to check prior progress and skip finished steps. A job stopped in the `verifying` phase reruns the check before it sends another turn. Recovery reconnects in the background, so it does not delay server start. A job that cannot reconnect, has `resume=manual`, or has used all attempts becomes `input-required` with phase `interrupted` and the reason in `job.last_error`. Recovery never takes over a job actively running in the same process or freshly heartbeating in a live runner, and every board change checks that the current process owns the job and that the task has not ended. Cancelled turns end as `canceled`, failed checks end as `failed`, and an empty reply without a check ends as `input-required`. `job.verified` is `true` only when the `verify` command passed. `hold_lease` requires the delegating agent to match the host-configured `A2A_AGENT_ID`. Codex, Claude and Pi resume by their session or thread ID; command executors have no session, so they are retried with the original request and cannot be resumed after a restart (they hand off to `fallback` instead). A host that is powered off cannot run jobs; recovery starts when the server starts again.
 
 ## 1. Architecture & Protocols
 
@@ -291,7 +332,7 @@ When a writable job uses all its attempts and has a session, it enters `settling
 | `acp_session_control` | Control live ACP sessions (`status` \| `cancel` \| `set_mode` \| `set_model` \| `close`) | `action` | `session`, `mode`, `model`, `cwd` |
 | `a2a_send_message` | Post a message to the shared board (`delegate` \| `review` \| `reply` \| `chat` \| `sync`). `reply_to` threads an answer into the original message's task; only the original recipient may reply (the operator `user` may reply to any message), and the answer always goes back to the original sender; replies are scored on four items (same task, `DECISION`, concrete `EVIDENCE`, `UNVERIFIED`) and the result is stored as `score`. Messages to finished tasks do not reopen them | `content` | `to_agent`, `from_agent`, `intent`, `task_id`, `reply_to` |
 | `a2a_receive_messages` | Read inbox messages for an agent or `user`. Returns at most 20 messages, the newest 20 by default (`order: "oldest"` picks the oldest), sorted oldest first, with `total` and `truncated` | `agent_id` | `unread_only`, `mark_read`, `order` |
-| `a2a_task_status` | Query task status/history or update state | — | `task_id`, `state` |
+| `a2a_task_status` | Query task status/history, filter delegated tasks (`mine=true`, `creator`, `assignee`, `state`), or update/cancel state (`state: "canceled"` stops active workers immediately) | — | `task_id`, `state`, `mine`, `creator`, `assignee`, `from_agent`, `limit` |
 
 ---
 
