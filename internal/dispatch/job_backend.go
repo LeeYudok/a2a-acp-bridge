@@ -64,7 +64,7 @@ func (codexBackend) protocol() string                                { return co
 type claudeBackend struct{ mode string }
 
 func (b claudeBackend) turn(ctx context.Context, t *agyTurn, prompt string, onSession func(string)) (jobTurn, error) {
-	res, err := claude.Run(ctx, t.cwd, b.mode, prompt, t.sid)
+	res, err := claude.Run(ctx, t.cwd, b.mode, prompt, t.sid, !t.newSession)
 	if err != nil {
 		return jobTurn{}, err
 	}

@@ -34,7 +34,7 @@ nodes:
 - {id: cli, type: go-package, label: 'Subcommands and flags, watch, coord, recover', path: internal/cli}
 - {id: mcp, type: go-package, label: 'MCP stdio server with concurrent tools, request cancellation and serve-a2a daemon proxy mode', path: internal/mcp}
 - {id: a2a, type: go-package, label: 'A2A HTTP server (serve-a2a), Bearer token auth, monitor snapshot', path: internal/a2a}
-- {id: dispatch, type: go-package, label: 'Tool schemas and routing, job loop (until_done, verify, retry, suspend, fallback, recovery)', path: internal/dispatch}
+- {id: dispatch, type: go-package, label: 'Tool schemas and routing, job loop (until_done, verify, retry, suspend, fallback, recovery, review_quorum, parallel_split)', path: internal/dispatch}
 - {id: acp, type: go-package, label: 'ACP protocol, resident worker pool, session/list', path: internal/acp}
 - {id: acptest, type: go-package, label: 'Mock ACP agent for tests', path: internal/acp/acptest}
 - {id: turnwatch, type: go-package, label: "Progress watchdog and streaming JSONL observation", path: internal/turnwatch}
@@ -138,7 +138,7 @@ secret_files:
 - host: local
   path: 'process environment of serve-a2a (set by the operator)'
   keys: [A2A_PRIVILEGED_WRITE_TOKEN, A2A_POOL_WRITE_TOKEN]
-  used_by: 'a2a operator writes: A2A_PRIVILEGED_WRITE_TOKEN for roles, worktree_base delegation and worktree paths, Codex danger-full-access; A2A_POOL_WRITE_TOKEN for pool settings'
+  used_by: 'a2a operator writes: A2A_PRIVILEGED_WRITE_TOKEN for coordinator assign/succession, roles, worktree_base delegation and worktree paths, Codex danger-full-access; A2A_POOL_WRITE_TOKEN for pool settings'
 
 env_keys:
   cli: [A2A_AGENT_ID, A2A_RECOVER_JOBS]
