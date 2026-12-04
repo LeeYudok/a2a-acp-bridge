@@ -25,10 +25,10 @@ func TestFinishedJobReleasesACPSession(t *testing.T) {
 			log := filepath.Join(t.TempDir(), "methods")
 			acptest.LogMethods(t, log)
 			if tc.config != "" {
-				writeJobsConfig(t, tc.config)
+				writeJobsOffContract(t, tc.config)
 			}
 			d := newTestDispatcher(t, newMockPool(t))
-			task := delegateAgy(t, d, map[string]any{"prompt": "finish", "resume": tc.resume, "verify": "true"})
+			task := delegateAgy(t, d, map[string]any{"prompt": writePrompt, "resume": tc.resume, "verify": "true"})
 			if task.Job.Phase != board.JobDone || task.SessionRef == "" {
 				t.Fatalf("finished job lost its session reference: %+v", task)
 			}
@@ -73,14 +73,14 @@ func TestJobsConfigIdleTTL(t *testing.T) {
 			t.Fatalf("TTL for %s = %s, %v, want %s", tc.config, got, err, tc.want)
 		}
 	}
-	writeJobsConfig(t, `{"session_idle_ttl":"-1s"}`)
+	writeJobsOffContract(t, `{"session_idle_ttl":"-1s"}`)
 	if _, err := loadJobsConfig(); err == nil {
 		t.Fatal("jobs.json accepted a negative TTL")
 	}
 }
 
 func TestCompletedACPJobLeavesWorkerForConfiguredIdleTTL(t *testing.T) {
-	writeJobsConfig(t, `{"close_session_on_done":false,"session_idle_ttl":"50ms"}`)
+	writeJobsOffContract(t, `{"close_session_on_done":false,"session_idle_ttl":"50ms"}`)
 	d := newTestDispatcher(t, newMockPool(t))
 	task := delegateAgy(t, d, map[string]any{"prompt": "finish"})
 	if task.Job.Phase != board.JobDone || task.SessionRef == "" {

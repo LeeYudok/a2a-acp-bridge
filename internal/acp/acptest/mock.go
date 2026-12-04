@@ -15,9 +15,10 @@ import (
 )
 
 const (
-	envServe    = "A2A_ACPTEST_SERVE"
-	envListOnly = "A2A_ACPTEST_LIST_ONLY"
-	envLog      = "A2A_ACPTEST_LOG"
+	envServe     = "A2A_ACPTEST_SERVE"
+	envListOnly  = "A2A_ACPTEST_LIST_ONLY"
+	envLog       = "A2A_ACPTEST_LOG"
+	envLogParams = "A2A_ACPTEST_LOG_PARAMS"
 )
 
 // Main 은 TestMain 에서 호출한다. 모의 서버로 다시 실행된 경우 서버를 돌리고 종료한다.
@@ -26,7 +27,28 @@ func Main(m *testing.M) {
 		Serve(os.Stdin, os.Stdout)
 		os.Exit(0)
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	if cleanup != nil {
+		cleanup()
+	}
+	os.Exit(code)
+}
+
+// cleanup 은 MainAfter 가 등록한 뒷정리다. m.Run() 가 끝난 뒤 os.Exit 전에 돈다.
+var cleanup func()
+
+// MainAfter 는 뒷정리가 필요한 TestMain 으로 쓴다. Main 처럼 모의 서버를 돌리고, 종료 전에 cleanup 을 돌린다.
+func MainAfter(m *testing.M, after func()) {
+	if os.Getenv(envServe) == "1" {
+		Serve(os.Stdin, os.Stdout)
+		os.Exit(0)
+	}
+	cleanup = after
+	code := m.Run()
+	if cleanup != nil {
+		cleanup()
+	}
+	os.Exit(code)
 }
 
 // Command 는 현재 테스트 바이너리를 모의 ACP 서버로 다시 띄우는 명령을 반환한다
@@ -45,6 +67,11 @@ func LogMethods(t testing.TB, path string) {
 	t.Setenv(envLog, path)
 }
 
+// LogPrompts 는 모의 서버가 받은 session/prompt 파라미터(프롬프트 전문)도 path 에 남기게 한다(#98).
+func LogPrompts(t testing.TB, path string) {
+	t.Setenv(envLogParams, path)
+}
+
 type request struct {
 	ID     *int            `json:"id,omitempty"`
 	Method string          `json:"method,omitempty"`
@@ -60,6 +87,7 @@ func Serve(in io.Reader, out io.Writer) {
 			continue
 		}
 		logMethod(req.Method)
+		logParams(req)
 		handle(sc, out, req)
 	}
 }
@@ -75,6 +103,17 @@ func logMethod(method string) {
 	}
 }
 
+// logParams 는 envLogParams 가 설정됐을 때 session/prompt 파라미터 원문을 파일에 남긴다(#98).
+// 부속서(prompt 덧붙임)가 작업자에게 실제로 전달됐는지 검사하는 데 쓴다.
+func logParams(req request) {
+	if req.Method != "session/prompt" || os.Getenv(envLogParams) == "" {
+		return
+	}
+	if f, err := os.OpenFile(os.Getenv(envLogParams), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err == nil {
+		_, _ = fmt.Fprintf(f, "prompt: %s\n", string(req.Params))
+		_ = f.Close()
+	}
+}
 func handle(sc *bufio.Scanner, out io.Writer, req request) {
 	switch req.Method {
 	case "initialize":

@@ -12,7 +12,7 @@ import (
 
 // 위임 작업의 최종 답에 EVIDENCE 가 없으면 같은 세션에서 근거를 다시 요구한다(#95 할 일 2)
 func TestJobAsksForEvidenceBeforeCompleting(t *testing.T) {
-	writeJobsConfig(t, `{"require_evidence":true}`)
+	writeJobsOffContract(t, `{"require_evidence":true}`)
 	d := newTestDispatcher(t, newMockPool(t))
 	task := delegateAgy(t, d, map[string]any{"prompt": "근거 붙이기 " + acptest.EvidenceOnAsk})
 	last := task.Messages[len(task.Messages)-1]
@@ -25,7 +25,7 @@ func TestJobAsksForEvidenceBeforeCompleting(t *testing.T) {
 }
 
 func TestJobWithoutEvidenceStopsForHuman(t *testing.T) {
-	writeJobsConfig(t, `{"require_evidence":true}`)
+	writeJobsOffContract(t, `{"require_evidence":true}`)
 	d := newTestDispatcher(t, newMockPool(t))
 	task := delegateAgy(t, d, map[string]any{"prompt": "근거 없이 끝내기", "max_attempts": float64(2), "fallback": "none"})
 	if task.State != "input-required" || !strings.Contains(task.Job.LastError, "EVIDENCE") {
@@ -34,7 +34,7 @@ func TestJobWithoutEvidenceStopsForHuman(t *testing.T) {
 }
 
 func TestRequireEvidenceFalseCompletesInOneTurn(t *testing.T) {
-	writeJobsConfig(t, `{"require_evidence":true}`)
+	writeJobsOffContract(t, `{"require_evidence":true}`)
 	d := newTestDispatcher(t, newMockPool(t))
 	task := delegateAgy(t, d, map[string]any{"prompt": "근거 검사 끄기", "require_evidence": false})
 	if task.State != "completed" || task.Job.Attempts != 1 || !task.Job.SkipEvidence {
@@ -48,7 +48,7 @@ func TestRequireEvidenceFalseCompletesInOneTurn(t *testing.T) {
 func TestSendMessageContractModesAndReplyTo(t *testing.T) {
 	ctx := context.Background()
 	t.Cleanup(func() { _ = board.SetMessageContract(board.ContractWarn) })
-	writeJobsConfig(t, `{"message_contract":"warn"}`)
+	writeJobsOffContract(t, `{"message_contract":"warn"}`)
 	d := newTestDispatcher(t, nil)
 	raw, err := d.CallTool(ctx, "a2a_send_message", map[string]any{"from_agent": "claude", "to_agent": "codex", "intent": "delegate", "content": "이거 해 줘"})
 	if err != nil {
@@ -81,7 +81,7 @@ func TestSendMessageContractModesAndReplyTo(t *testing.T) {
 		t.Fatal("reply_to 와 다른 task_id 를 받아들였다")
 	}
 
-	writeJobsConfig(t, `{"message_contract":"enforce"}`)
+	writeJobsOffContract(t, `{"message_contract":"enforce"}`)
 	if _, err := d.CallTool(ctx, "a2a_send_message", map[string]any{"from_agent": "codex", "to_agent": "claude", "intent": "review", "content": "LGTM"}); !errors.Is(err, board.ErrContractMissing) {
 		t.Fatalf("enforce 에서 근거 없는 review = %v", err)
 	}
@@ -89,7 +89,7 @@ func TestSendMessageContractModesAndReplyTo(t *testing.T) {
 		t.Fatalf("enforce 에서도 chat 은 보낸다: %v", err)
 	}
 
-	writeJobsConfig(t, `{"message_contract":"bogus"}`)
+	writeJobsOffContract(t, `{"message_contract":"bogus"}`)
 	raw, err = d.CallTool(ctx, "a2a_send_message", map[string]any{"from_agent": "codex", "to_agent": "claude", "intent": "chat", "content": "설정이 틀려도 보낸다"})
 	if err != nil || len(raw.(board.Message).Warnings) != 1 {
 		t.Fatalf("틀린 jobs.json 에서 전송 = %v, %v", raw, err)

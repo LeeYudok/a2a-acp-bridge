@@ -19,7 +19,8 @@ import (
 func TestMain(m *testing.M) {
 	retryBackoff = func(int) time.Duration { return 0 } // 오류 재시도 백오프를 테스트에서 없앤다
 	isolateJobsConfig()
-	acptest.Main(m)
+	restore := isolatePromptContractOff() // 테스트 위임은 기본으로 계약 검사를 끈다(#98). 필요한 테스트만 jobs.json 을 다시 쓴다
+	acptest.MainAfter(m, restore)
 }
 
 func newTestDispatcher(t *testing.T, pool *acp.SessionPool) *Dispatcher {
@@ -82,7 +83,7 @@ func TestBoardAndMessageLifecycle(t *testing.T) {
 }
 
 func TestACPSessionPoolAndRuntimeControl(t *testing.T) {
-	writeJobsConfig(t, `{"close_session_on_done":false}`)
+	writeJobsOffContract(t, `{"close_session_on_done":false}`)
 	d := newTestDispatcher(t, newMockPool(t))
 	ctx := context.Background()
 
@@ -136,7 +137,7 @@ func TestACPSessionPoolAndRuntimeControl(t *testing.T) {
 }
 
 func TestACPDelegateAppliesModeAndModelBeforePrompt(t *testing.T) {
-	writeJobsConfig(t, `{"close_session_on_done":false}`)
+	writeJobsOffContract(t, `{"close_session_on_done":false}`)
 	logPath := filepath.Join(t.TempDir(), "acp_methods.log")
 	acptest.LogMethods(t, logPath)
 	d := newTestDispatcher(t, newMockPool(t))

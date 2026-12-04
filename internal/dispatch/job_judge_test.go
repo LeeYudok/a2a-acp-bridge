@@ -29,7 +29,7 @@ func judgeCalls(path string) int {
 }
 
 func TestJudgeContinueKeepsWorkingUntilDone(t *testing.T) {
-	writeJobsConfig(t, `{"judge_agents":["claude"]}`)
+	writeJobsOffContract(t, `{"judge_agents":["claude"]}`)
 	log := judgeLog(t)
 	claudeJudge(t, continueThenDone)
 	d := newTestDispatcher(t, newMockPool(t))
@@ -40,7 +40,7 @@ func TestJudgeContinueKeepsWorkingUntilDone(t *testing.T) {
 }
 
 func TestJudgeWithoutVerdictDoesNotBlockCompletion(t *testing.T) {
-	writeJobsConfig(t, `{"judge_agents":["claude"]}`)
+	writeJobsOffContract(t, `{"judge_agents":["claude"]}`)
 	judgeLog(t)
 	claudeJudge(t, `printf '{"type":"result","is_error":false,"result":"모르겠음","session_id":"s-judge"}'`)
 	d := newTestDispatcher(t, newMockPool(t))
@@ -51,7 +51,7 @@ func TestJudgeWithoutVerdictDoesNotBlockCompletion(t *testing.T) {
 }
 
 func TestJudgeSkippedForReadOnlyAndOff(t *testing.T) {
-	writeJobsConfig(t, `{"judge_agents":["claude"]}`)
+	writeJobsOffContract(t, `{"judge_agents":["claude"]}`)
 	log := judgeLog(t)
 	claudeJudge(t, continueThenDone)
 	d := newTestDispatcher(t, newMockPool(t))
@@ -93,7 +93,7 @@ func TestNoJudgeAgentsLeavesVerdictEmpty(t *testing.T) {
 
 func TestCommandAgentIsNeverJudge(t *testing.T) {
 	writeCards(t, finisherCard)
-	writeJobsConfig(t, `{"judge_agents":["finisher"]}`)
+	writeJobsOffContract(t, `{"judge_agents":["finisher"]}`)
 	d := newTestDispatcher(t, newMockPool(t))
 	task := delegateAgy(t, d, map[string]any{"prompt": "구현해"})
 	if task.State != "completed" || !strings.HasPrefix(task.Job.Verdict, judgeSkippedNote) {
@@ -102,7 +102,7 @@ func TestCommandAgentIsNeverJudge(t *testing.T) {
 }
 
 func TestJudgeDoneWithoutEvidenceContinues(t *testing.T) {
-	writeJobsConfig(t, `{"judge_agents":["claude"]}`)
+	writeJobsOffContract(t, `{"judge_agents":["claude"]}`)
 	log := judgeLog(t)
 	claudeJudge(t, `printf '{"type":"result","is_error":false,"result":"VERDICT: DONE","session_id":"s-judge"}'`)
 	d := newTestDispatcher(t, newMockPool(t))
