@@ -47,6 +47,21 @@ func (d *Dispatcher) startJob(ctx context.Context, args map[string]any, agentID 
 	if spec.Fallback, _, err = d.fallbackFor(agentID, args, cfg); err != nil {
 		return AgyDelegateResult{}, err
 	}
+	if t.sid == "" && d.Board.CooldownUntil(agentID) > 0 {
+		for i, cand := range spec.Fallback {
+			if d.Board.CooldownUntil(cand) > 0 {
+				continue
+			}
+			if candBackend, _, berr := d.backendFor(cand, spec); berr == nil {
+				orig := agentID
+				agentID = cand
+				backend = candBackend
+				spec.Fallback = append(slices.Clone(spec.Fallback[:i]), spec.Fallback[i+1:]...)
+				spec.Handoffs = append(spec.Handoffs, fmt.Sprintf("%s→%s: %s 사용량 한도(쿨다운) 중 자동 우회", orig, cand, orig))
+				break
+			}
+		}
+	}
 	if spec.Judge, spec.JudgeAgents, err = judgeSpec(args, cfg); err != nil {
 		return AgyDelegateResult{}, err
 	}
