@@ -91,7 +91,9 @@ func TestVerifyDeadlineKeepsVerifyingPhase(t *testing.T) {
 
 func TestDeadlineWithManualResumeNeedsReview(t *testing.T) {
 	d := newTestDispatcher(t, newMockPool(t))
-	d.AsyncTimeout = 300 * time.Millisecond
+	// 기동 중에 상한이 걸려도 기대값(interrupted)이 같아 경쟁이 드러나지 않는다. 재개 정책 manual 로
+	// 보류되는 경로를 실제로 타도록 기동 시간을 덮는 상한을 준다(PR #142 코드 리뷰 지적 3).
+	d.AsyncTimeout = 3 * time.Second
 	task := delegateAgy(t, d, map[string]any{"prompt": "오래 " + acptest.HoldPrompt, "resume": "manual", "async": true})
 	if task.State != "input-required" || task.Job.Phase != board.JobInterrupted {
 		t.Fatalf("manual 보류 = %s/%s, 원하는 값 input-required/interrupted", task.State, task.Job.Phase)
