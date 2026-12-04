@@ -209,6 +209,13 @@ func (d *Dispatcher) WatchJobs(ctx context.Context, interval time.Duration, repo
 	defer ticker.Stop()
 	for {
 		rep, err := d.RecoverJobs()
+		srep, serr := d.ScheduleTasks()
+		for _, item := range srep.Dispatched {
+			rep.Scheduled = append(rep.Scheduled, item.TaskID)
+		}
+		if err == nil && serr != nil {
+			err = serr
+		}
 		if report != nil {
 			report(rep, err)
 		}
