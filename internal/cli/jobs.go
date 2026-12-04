@@ -13,9 +13,9 @@ import (
 
 // jobFlags 는 ACP 위임의 작업 관리 옵션(#60) 플래그다
 type jobFlags struct {
-	verify, resume, fallback, judge *string
-	maxAttempts                     *int
-	holdLease, untilDone            *bool
+	verify, resume, fallback, judge, fromSession *string
+	maxAttempts                                  *int
+	holdLease, untilDone                         *bool
 }
 
 func addJobFlags(fs *flag.FlagSet) jobFlags {
@@ -26,6 +26,7 @@ func addJobFlags(fs *flag.FlagSet) jobFlags {
 		maxAttempts: fs.Int("max-attempts", 3, "턴 시도 상한 (1~10, 안 주면 jobs.json 또는 3)"),
 		fallback:    fs.String("fallback", "", "대체 에이전트 ID 목록(쉼표 구분). 시도를 다 쓰면 같은 작업 ID 로 넘긴다"),
 		judge:       fs.String("judge", "", "완료 판정 (auto|off, 기본: jobs.json 또는 auto)"),
+		fromSession: fs.String("from-session", "", "위임하는 대화형 세션 ID(기본: A2A_SESSION_ID). 완료 reply 를 이 세션 앞으로 보낸다(#89)"),
 		holdLease:   fs.Bool("hold-lease", false, "위임자가 지휘자면 작업 중 리스를 갱신한다"),
 	}
 }
@@ -46,6 +47,9 @@ func (j jobFlags) apply(fs *flag.FlagSet, args map[string]any) map[string]any {
 	}
 	if *j.fallback != "" {
 		args["fallback"] = *j.fallback
+	}
+	if *j.fromSession != "" {
+		args["from_session"] = *j.fromSession
 	}
 	return args
 }

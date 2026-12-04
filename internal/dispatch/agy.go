@@ -26,8 +26,8 @@ type AgyDelegateResult struct {
 const agyProtocol = "ACP-stdio-jsonrpc-2.0"
 
 type agyTurn struct {
-	from, cwd, prompt, sid, sessionName, mode, model, taskID string
-	newSession                                               bool
+	from, fromSession, cwd, prompt, sid, sessionName, mode, model, taskID string
+	newSession                                                            bool
 }
 
 func (d *Dispatcher) callDelegateAgy(ctx context.Context, args map[string]any) (AgyDelegateResult, error) {
