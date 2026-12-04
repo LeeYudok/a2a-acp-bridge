@@ -37,7 +37,7 @@ func strProp(desc string) map[string]any {
 
 // withJobProps 는 위임의 작업 관리 옵션(#60·#67·#68)을 스키마에 더한다
 func withJobProps(props map[string]any) map[string]any {
-	props["verify"] = strProp("완료 조건 검증 셸 명령. 작업 폴더에서 실행해 실패하면 출력을 붙여 같은 세션에서 다시 시도한다")
+	props["verify"] = strProp("완료 조건 검증 셸 명령. 작업 폴더에서 실행해 실패하면 출력을 붙여 같은 세션에서 다시 시도한다. 있으면 프롬프트 계약의 검증 항목을 대체한다(#98)")
 	props["resume"] = enumProp([]string{"manual", "session"})
 	props["max_attempts"] = map[string]any{"type": "integer", "description": "턴 시도 상한(1~10, 기본 3). 완료 표시 대기·검증 재시도·오류 재시도·재시작 후 재개를 합산한다"}
 	props["until_done"] = map[string]any{"type": "boolean", "description": "기본 true(command 실행기는 false). 에이전트가 완료 표시(DOK3_DONE)를 남길 때까지 같은 세션에서 계속하게 한다"}
@@ -81,7 +81,7 @@ func Tools() []ToolSchema {
 		},
 		{
 			Name:        "a2a_delegate_to_agent",
-			Description: "등록된 Agent Card의 executor 설정으로 에이전트에 작업을 위임합니다. ACP 상주 세션, Codex, Claude, Pi(멀티턴/세션 재개) 및 일반 CLI를 같은 경로로 실행합니다.",
+			Description: "등록된 Agent Card의 executor 설정으로 에이전트에 작업을 위임합니다. ACP 상주 세션, Codex, Claude, Pi(멀티턴/세션 재개) 및 일반 CLI를 같은 경로로 실행합니다. 프롬프트 계약(#98): prompt에 `## 목표`·근거 자료·범위·금지 구역·검증·보고 형식(EVIDENCE/UNVERIFIED)을 넣고, 리뷰면 대상 커밋 SHA·관점을 넣습니다. 빠지면 기본 enforce 로 거절되고 빠진 항목을 알려 줍니다. 빈 틀은 CLI prompt-template 을 쓰세요.",
 			InputSchema: objectSchema(withJobProps(map[string]any{
 				"worktree_base":   strProp("Git revision for a new task checkout (e.g. HEAD)"),
 				"agent_id":        enumProp(agents.IDs()),
@@ -100,7 +100,7 @@ func Tools() []ToolSchema {
 		},
 		{
 			Name:        "acp_delegate_to_agy",
-			Description: "ACP(상주 세션 풀·자동 재연결)를 통해 AGY에게 작업을 위임합니다. session_name(-s)과 async(--no-wait) 큐잉을 지원합니다.",
+			Description: "ACP(상주 세션 풀·자동 재연결)를 통해 AGY에게 작업을 위임합니다. session_name(-s)과 async(--no-wait) 큐잉을 지원합니다. 위임 프롬프트 계약(#98)은 a2a_delegate_to_agent 설명을 따릅니다.",
 			InputSchema: objectSchema(withJobProps(map[string]any{
 				"worktree_base": strProp("Git revision for a new task checkout (e.g. HEAD)"),
 				"prompt":        strProp("AGY에게 전달할 프롬프트/작업 지시"),
@@ -108,6 +108,7 @@ func Tools() []ToolSchema {
 				"session_name":  strProp("acpx 스타일의 논리 세션 이름 (예: backend, docs)"),
 				"mode":          enumProp(modeEnum),
 				"model":         strProp("세션에 적용할 모델 ID (선택)"),
+				"sandbox":       enumProp([]string{"read-only", "workspace-write", "danger-full-access"}),
 				"async":         map[string]any{"type": "boolean", "description": "true면 백그라운드 큐에 넣고 즉시 task_id 반환(--no-wait)"},
 				"cwd":           strProp("작업 디렉터리 (선택)"),
 				"from_agent":    fromProp(),
@@ -115,7 +116,7 @@ func Tools() []ToolSchema {
 		},
 		{
 			Name:        "a2a_delegate_to_codex",
-			Description: "A2A 브리지를 통해 Codex(`codex exec --json`)에게 작업/리뷰를 위임합니다. session_name과 async 큐잉을 지원합니다.",
+			Description: "A2A 브리지를 통해 Codex(`codex exec --json`)에게 작업/리뷰를 위임합니다. session_name과 async 큐잉을 지원합니다. 위임 프롬프트 계약(#98)은 a2a_delegate_to_agent 설명을 따릅니다.",
 			InputSchema: objectSchema(withJobProps(map[string]any{
 				"worktree_base": strProp("Git revision for a new task checkout (e.g. HEAD)"),
 				"prompt":        strProp("Codex에게 전달할 프롬프트/작업 지시"),
@@ -130,7 +131,7 @@ func Tools() []ToolSchema {
 		},
 		{
 			Name:        "a2a_delegate_to_claude",
-			Description: "A2A 브리지를 통해 Claude Code(`claude -p --output-format json`)에게 작업/리뷰를 위임합니다. 기본 permission_mode 는 plan(읽기 전용)입니다.",
+			Description: "A2A 브리지를 통해 Claude Code(`claude -p --output-format json`)에게 작업/리뷰를 위임합니다. 기본 permission_mode 는 plan(읽기 전용)입니다. 위임 프롬프트 계약(#98)은 a2a_delegate_to_agent 설명을 따릅니다.",
 			InputSchema: objectSchema(withJobProps(map[string]any{
 				"worktree_base":   strProp("Git revision for a new task checkout (e.g. HEAD)"),
 				"prompt":          strProp("Claude Code에게 전달할 프롬프트/작업 지시"),

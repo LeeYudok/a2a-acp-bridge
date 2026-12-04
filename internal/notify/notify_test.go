@@ -116,6 +116,20 @@ func TestDeliverRetriesOnce(t *testing.T) {
 	if got := failAttempts.Load(); got != 2 {
 		t.Fatalf("실패 시 시도 횟수 = %d, 원하는 값 2", got)
 	}
+
+	cctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	var canceledAttempts atomic.Int32
+	onCanceled := funcNotifier(func(ctx context.Context, ev Event) error {
+		canceledAttempts.Add(1)
+		return nil
+	})
+	if err := Deliver(cctx, onCanceled, Event{TaskID: "t3", State: StateFailed}, time.Millisecond, time.Second); !errors.Is(err, context.Canceled) {
+		t.Fatalf("취소된 컨텍스트 오류 = %v, 원하는 값 context.Canceled", err)
+	}
+	if got := canceledAttempts.Load(); got != 0 {
+		t.Fatalf("취소된 컨텍스트에서 백엔드 호출됨: calls=%d, want 0", got)
+	}
 }
 
 func TestResolveProjectFromWorktree(t *testing.T) {

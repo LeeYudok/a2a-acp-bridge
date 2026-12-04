@@ -2,10 +2,8 @@
 package mcp
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"strings"
 
@@ -92,30 +90,7 @@ func callTool(ctx context.Context, d *dispatch.Dispatcher, reqID any, params map
 // Serve 는 in 에서 줄 단위 JSON-RPC 요청을 읽어 out 에 응답을 쓴다. 끝나면 Dispatcher 를 닫는다.
 func Serve(ctx context.Context, d *dispatch.Dispatcher, in io.Reader, out io.Writer) error {
 	defer d.Close()
-	sc := bufio.NewScanner(in)
-	sc.Buffer(make([]byte, 64*1024), 4*1024*1024)
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if line == "" {
-			continue
-		}
-		var req jsonrpc.Request
-		dec := json.NewDecoder(strings.NewReader(line))
-		dec.UseNumber()
-		if err := dec.Decode(&req); err != nil {
-			continue
-		}
-		resp := Handle(ctx, d, req)
-		if resp == nil {
-			continue
-		}
-		b, err := json.Marshal(resp)
-		if err != nil {
-			continue
-		}
-		if _, err := out.Write(append(b, '\n')); err != nil {
-			return fmt.Errorf("MCP stdout 쓰기 실패: %w", err)
-		}
-	}
-	return sc.Err()
+	return serveRequests(ctx, in, out, func(requestCtx context.Context, req jsonrpc.Request) map[string]any {
+		return Handle(requestCtx, d, req)
+	})
 }

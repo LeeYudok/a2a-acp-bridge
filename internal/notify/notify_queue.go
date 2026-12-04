@@ -93,30 +93,6 @@ func (q *QueueNotifier) BuildRemoteScript(ev Event) string {
 	)
 }
 
-// SanitizeChannelName 은 프로젝트명을 alm-server discord 채널 규칙([a-z0-9_-])으로 정규화한다.
-func SanitizeChannelName(project string) string {
-	var b strings.Builder
-	hasAlnum := false
-	for _, r := range project {
-		switch {
-		case r >= 'A' && r <= 'Z':
-			b.WriteRune(r + ('a' - 'A'))
-			hasAlnum = true
-		case (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9'):
-			b.WriteRune(r)
-			hasAlnum = true
-		case r == '_' || r == '-':
-			b.WriteRune(r)
-		default:
-			b.WriteByte('-')
-		}
-	}
-	if !hasAlnum {
-		return ""
-	}
-	return b.String()
-}
-
 func envLoadExpr(envFile string) string {
 	if envFile == defaultQueueEnv {
 		return `set -a; . "$HOME/workspace/.env" 2>/dev/null; set +a`
