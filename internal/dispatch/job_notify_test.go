@@ -55,8 +55,11 @@ func TestJobsConfigNotifyValidation(t *testing.T) {
 	}{
 		{"valid enabled", `{"notify":{"enabled":true,"states":["failed","input-required"]}}`, true},
 		{"valid disabled", `{"notify":{"enabled":false}}`, false},
+		{"valid discord", `{"notify":{"enabled":true,"backend":"discord","webhook_url_env":"DOK3_DISCORD_HOOK"}}`, true},
+		{"valid command", `{"notify":{"enabled":true,"backend":"command","command":["/bin/echo"]}}`, true},
 		{"invalid state", `{"notify":{"enabled":true,"states":["canceled"]}}`, false},
-		{"unknown backend", `{"notify":{"enabled":true,"backend":"discord"}}`, false},
+		{"unknown backend", `{"notify":{"enabled":true,"backend":"unknown"}}`, false},
+		{"discord missing secret", `{"notify":{"enabled":true,"backend":"discord"}}`, false},
 		{"invalid notify type", `{"notify":{"enabled":"true"}}`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

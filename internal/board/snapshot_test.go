@@ -41,8 +41,8 @@ func TestSnapshotReturnsDeepCopyWithoutMutatingBoard(t *testing.T) {
 
 func TestSnapshotIncludesCoordinatorDeepCopy(t *testing.T) {
 	b := New(filepath.Join(t.TempDir(), "board.json"))
-	if _, err := b.ClaimCoordinator("agy", 0, DefaultLeaseTTL, "초기 지휘", []string{"agy", "codex"}, false); err != nil {
-		t.Fatalf("ClaimCoordinator 실패: %v", err)
+	if _, err := b.AssignCoordinator("user", "agy", "초기 지휘", DefaultLeaseTTL, []string{"agy", "codex"}); err != nil {
+		t.Fatalf("AssignCoordinator 실패: %v", err)
 	}
 	snap, err := b.Snapshot()
 	if err != nil {

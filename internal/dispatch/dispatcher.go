@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/LeeYudok/dok3orchestrator/internal/acp"
@@ -22,6 +23,9 @@ var ErrUnknownTool = errors.New("알 수 없는 도구")
 // ErrNoPool 은 ACP 세션 풀 없이 AGY 위임·세션 제어를 호출했을 때 반환한다
 var ErrNoPool = errors.New("ACP 세션 풀이 설정되지 않음")
 
+// SlotSummary 는 실제 등록된 카드 계열별 여유 슬롯 요약이다(#97).
+type SlotSummary = agents.SlotSummary
+
 // ReceiveResponse 는 a2a_receive_messages 응답이다
 type ReceiveResponse struct {
 	AgentID   string          `json:"agent_id"`
@@ -33,7 +37,9 @@ type ReceiveResponse struct {
 
 // TaskListResponse 는 a2a_task_status 전체 조회 응답이다
 type TaskListResponse struct {
-	Tasks []board.Task `json:"tasks"`
+	Creator string           `json:"creator,omitempty"`
+	Summary *TaskListSummary `json:"summary,omitempty"`
+	Tasks   []board.Task     `json:"tasks"`
 }
 
 // Dispatcher 는 MCP·A2A·CLI 도구 호출을 처리하고 비동기 작업을 추적한다
@@ -58,6 +64,9 @@ type Dispatcher struct {
 	extraPools   map[string]*acp.SessionPool
 	watchMu      sync.Mutex
 	watchStop    func()
+	closing      atomic.Bool
+	activeMu     sync.Mutex
+	activeJobs   map[string]context.CancelFunc
 }
 
 var notifyWaitTimeout = 5 * time.Second
@@ -81,6 +90,7 @@ func (d *Dispatcher) Wait() {
 
 // Close 는 비동기 작업을 기다린 뒤 상주 ACP 워커를 모두 정리한다
 func (d *Dispatcher) Close() {
+	d.closing.Store(true)
 	d.stopWatch() // 감시가 새 작업을 띄우지 않게 먼저 멈춘다
 	d.Wait()
 	d.cancelNotify()
@@ -126,6 +136,10 @@ func (d *Dispatcher) CallTool(ctx context.Context, name string, args map[string]
 			return nil, err
 		}
 		disc.Pool, err = d.Board.PoolStatus(agents.Families(disc.Agents))
+		if err == nil {
+			summary := agents.BuildSlotSummary(disc.Agents, disc.Pool)
+			disc.FreeSlots = &summary
+		}
 		return disc, err
 	case "a2a_delegate_group":
 		return d.callDelegateGroup(ctx, args)
@@ -142,7 +156,7 @@ func (d *Dispatcher) CallTool(ctx context.Context, name string, args map[string]
 	case "a2a_pool":
 		return d.CallPool(args, d.PoolActor)
 	case "a2a_coordinator_lease":
-		return d.callCoordinatorLease(args)
+		return d.callCoordinatorLease(ctx, args)
 	case "acp_delegate_to_agy":
 		return d.callDelegateAgy(ctx, args)
 	case "a2a_delegate_to_codex":
@@ -155,6 +169,14 @@ func (d *Dispatcher) CallTool(ctx context.Context, name string, args map[string]
 		return d.callSessionControl(args)
 	case "a2a_send_message":
 		return d.callSendMessage(ctx, args)
+	case "a2a_register_session":
+		return d.callRegisterSession(ctx, args)
+	case "a2a_list_sessions":
+		return d.callListSessions(args)
+	case "a2a_close_session":
+		return d.callCloseSession(args)
+	case "a2a_wait_message":
+		return d.callWaitMessage(ctx, args)
 	case "a2a_receive_messages":
 		agentID := strArg(args, "agent_id", "agy")
 		// order 는 생략했을 때만 newest 로 본다. 빈 문자열·다른 타입은 읽음 처리 전에 거절한다(PR #94 리뷰).
@@ -173,9 +195,32 @@ func (d *Dispatcher) CallTool(ctx context.Context, name string, args map[string]
 		return ReceiveResponse{AgentID: agentID, Count: len(in.Messages), Total: in.Total, Truncated: in.Truncated, Messages: in.Messages}, nil
 	case "a2a_task_status":
 		return d.callTaskStatus(args)
+	case "a2a_task_queue":
+		return d.callTaskQueue(ctx, args)
 	default:
 		return nil, fmt.Errorf("%s: %w", name, ErrUnknownTool)
 	}
+}
+
+// WatchSnapshot 은 보드 스냅샷과 실제 등록된 카드 기준 계열별 여유 슬롯을 함께 읽는다(#97).
+func (d *Dispatcher) WatchSnapshot() (board.Snapshot, SlotSummary, error) {
+	cards := agents.Cards()
+	snap, pool, err := d.Board.SnapshotWithPool(agents.Families(cards))
+	if err != nil {
+		return board.Snapshot{}, SlotSummary{}, err
+	}
+	return snap, agents.BuildSlotSummary(cards, pool), nil
+}
+
+// slotSummary 는 실제 등록된 카드 기준의 현재 여유 슬롯 요약을 돌려준다(#97).
+func (d *Dispatcher) slotSummary() *SlotSummary {
+	cards := agents.Cards()
+	pool, err := d.Board.PoolStatus(agents.Families(cards))
+	if err != nil {
+		return nil
+	}
+	summary := agents.BuildSlotSummary(cards, pool)
+	return &summary
 }
 
 // asyncContext 는 async 작업용 컨텍스트다. 요청 컨텍스트와 분리하되 AsyncTimeout 은 지킨다.
@@ -212,20 +257,64 @@ func (d *Dispatcher) callTaskStatus(args map[string]any) (any, error) {
 	taskID := strArg(args, "task_id", "")
 	state := strArg(args, "state", "")
 	if taskID == "" {
-		tasks, err := d.Board.ListTasks(20)
-		if err != nil {
-			return nil, err
-		}
-		return TaskListResponse{Tasks: tasks}, nil
+		return d.listFilteredTasks(args, state)
 	}
 	cur, err := d.Board.GetTask(taskID)
 	if err != nil {
 		return nil, err
 	}
 	if state != "" {
-		return d.Board.UpsertTask(cur.Creator, cur.Assignee, cur.Title, state, taskID, "")
+		updated, err := d.Board.UpsertTask(cur.Creator, cur.Assignee, cur.Title, state, taskID, "")
+		if err == nil && state != "working" {
+			d.triggerSchedule()
+		}
+		if err != nil {
+			return nil, err
+		}
+		if state == "canceled" {
+			d.cancelActiveJob(taskID)
+		}
+		return updated, nil
 	}
 	return cur, nil
+}
+
+func (d *Dispatcher) listFilteredTasks(args map[string]any, stateFilter string) (TaskListResponse, error) {
+	mine := boolArg(args, "mine", false)
+	creator := strArg(args, "creator", "")
+	if mine && creator == "" {
+		creator = d.caller(args)
+	}
+	assignee := strArg(args, "assignee", "")
+	limit := 20
+	if v, ok := args["limit"]; ok && v != nil {
+		n, err := poolInt(v, "limit")
+		if err != nil {
+			return TaskListResponse{}, err
+		}
+		if n < 1 || n > 200 {
+			return TaskListResponse{}, fmt.Errorf("limit 은 1~200 이어야 합니다: %d", n)
+		}
+		limit = n
+	}
+	filtered := mine || creator != "" || assignee != "" || stateFilter != ""
+	fetchLimit := limit
+	if filtered {
+		fetchLimit = 0
+	}
+	tasks, err := d.Board.ListTasks(fetchLimit)
+	if err != nil {
+		return TaskListResponse{}, err
+	}
+	if !filtered {
+		return TaskListResponse{Tasks: tasks}, nil
+	}
+	matched := filterTasks(tasks, creator, assignee, stateFilter)
+	summary := summarizeTasks(matched)
+	if len(matched) > limit {
+		matched = matched[:limit]
+	}
+	return TaskListResponse{Creator: creator, Summary: summary, Tasks: matched}, nil
 }
 
 func strArg(m map[string]any, k, def string) string {

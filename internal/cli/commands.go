@@ -115,6 +115,9 @@ var sessionActions = map[string]string{
 }
 
 func runSessionCtrlCmd(ctx context.Context, d *dispatch.Dispatcher, cwd, sub string, rest []string) error {
+	if sub == "status" && hasTaskStatusFlags(rest) {
+		return runTaskStatusCmd(ctx, d, rest)
+	}
 	fs := flag.NewFlagSet(sub, flag.ContinueOnError)
 	session := fs.String("s", "", "대상 세션 이름 또는 session_id")
 	mode := fs.String("mode", "auto", "모드 (auto|accept-edits|plan)")
@@ -150,6 +153,7 @@ func runSendCmd(ctx context.Context, d *dispatch.Dispatcher, rest []string) erro
 	intent := fs.String("intent", "", "메시지 의도 (delegate|review|reply|chat|sync)")
 	taskID := fs.String("task-id", "", "태스크 ID")
 	replyTo := fs.String("reply-to", "", "답하는 메시지 ID. 주면 그 메시지의 task_id 를 이어 쓴다(#95)")
+	toSession := fs.String("to-session", "", "대상 대화형 세션 ID(a2a_register_session). 주면 그 창 하나로만 라우팅된다(#91)")
 	if err := fs.Parse(rest); err != nil {
 		return err
 	}
@@ -168,6 +172,7 @@ func runSendCmd(ctx context.Context, d *dispatch.Dispatcher, rest []string) erro
 		"intent":     *intent,
 		"task_id":    *taskID,
 		"reply_to":   *replyTo,
+		"to_session": *toSession,
 		"content":    fs.Arg(0),
 	})
 	return printResult(res, err)
