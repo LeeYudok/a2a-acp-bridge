@@ -48,7 +48,11 @@ type Dispatcher struct {
 	// AsyncTimeout 은 async(--no-wait) 작업의 실행 시간 상한이다. 0 이면 상한이 없다(MCP 서버 기본).
 	AsyncTimeout time.Duration
 	// Notifier 는 알림 백엔드를 직접 주입할 때 쓴다. nil 이면 jobs.json 의 notify 설정으로 만든다.
-	Notifier     notify.Notifier
+	Notifier notify.Notifier
+	// IssueLister·IssueClaimer 는 미응답 시 자율 이슈 집기(#112)에서 GitHub 이슈를 조회·담당 지정한다.
+	// nil 이면 gh CLI 를 실행한다. 테스트에서 주입해 외부 네트워크 없이 검증한다.
+	IssueLister  func(ctx context.Context, cwd string) ([]board.OpenIssue, error)
+	IssueClaimer func(ctx context.Context, cwd string, issueNumber int, agentID, branch string) error
 	asyncWG      sync.WaitGroup
 	notifyWG     sync.WaitGroup
 	notifyMu     sync.Mutex
@@ -155,6 +159,10 @@ func (d *Dispatcher) CallTool(ctx context.Context, name string, args map[string]
 		return d.callSessionControl(args)
 	case "a2a_send_message":
 		return d.callSendMessage(ctx, args)
+	case "a2a_request_work":
+		return d.callRequestWork(ctx, args)
+	case "a2a_rollcall":
+		return d.callRollcall(ctx, args)
 	case "a2a_receive_messages":
 		agentID := strArg(args, "agent_id", "agy")
 		// order 는 생략했을 때만 newest 로 본다. 빈 문자열·다른 타입은 읽음 처리 전에 거절한다(PR #94 리뷰).

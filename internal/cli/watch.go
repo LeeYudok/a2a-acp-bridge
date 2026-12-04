@@ -23,9 +23,12 @@ type watchEvent struct {
 	FromAgent   string                  `json:"from_agent,omitempty"`
 	ToAgent     string                  `json:"to_agent,omitempty"`
 	TaskID      string                  `json:"task_id,omitempty"`
+	Intent      string                  `json:"intent,omitempty"`
 	State       string                  `json:"state,omitempty"`
 	Content     string                  `json:"content,omitempty"`
 	Coordinator *board.CoordinatorLease `json:"coordinator,omitempty"`
+	WorkRequest *board.WorkRequest      `json:"work_request,omitempty"`
+	Rollcall    *board.Rollcall         `json:"rollcall,omitempty"`
 	// 근거·계약·채점(#95·#102). 새 메시지 이벤트에만 붙는다
 	ReplyTo         string            `json:"reply_to,omitempty"`
 	Evidence        string            `json:"evidence,omitempty"`
@@ -112,7 +115,7 @@ func diffBoard(prev, cur board.Snapshot, agent string, all bool) []watchEvent {
 			out = append(out, watchEvent{
 				Type: "message", Op: "new", MessageID: m.MessageID,
 				FromAgent: m.FromAgent, ToAgent: m.ToAgent,
-				TaskID: m.TaskID, Content: m.Content,
+				TaskID: m.TaskID, Intent: m.Intent, Content: m.Content,
 				ReplyTo: m.ReplyTo, Evidence: m.Evidence, ContractMissing: m.ContractMissing, Score: m.Score,
 			})
 		}
@@ -141,6 +144,8 @@ func diffBoard(prev, cur board.Snapshot, agent string, all bool) []watchEvent {
 	if ev, ok := diffCoordinator(prev.Coordinator, cur.Coordinator, agent, all); ok {
 		out = append(out, ev)
 	}
+	out = append(out, diffWorkRequests(prev.WorkRequests, cur.WorkRequests, agent, all)...)
+	out = append(out, diffRollcalls(prev.Rollcalls, cur.Rollcalls, agent, all)...)
 	return out
 }
 

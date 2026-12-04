@@ -147,7 +147,7 @@ func runSendCmd(ctx context.Context, d *dispatch.Dispatcher, rest []string) erro
 	fs := flag.NewFlagSet("send", flag.ContinueOnError)
 	from := fs.String("from", "", "발신 에이전트 (agy|codex|claude|user, 기본: A2A_AGENT_ID 또는 user)")
 	to := fs.String("to", "codex", "수신 에이전트 (agy|codex|claude)")
-	intent := fs.String("intent", "", "메시지 의도 (delegate|review|reply|chat|sync)")
+	intent := fs.String("intent", "", "메시지 의도 (delegate|review|reply|chat|sync|request_work|rollcall|progress_check)")
 	taskID := fs.String("task-id", "", "태스크 ID")
 	replyTo := fs.String("reply-to", "", "답하는 메시지 ID. 주면 그 메시지의 task_id 를 이어 쓴다(#95)")
 	if err := fs.Parse(rest); err != nil {

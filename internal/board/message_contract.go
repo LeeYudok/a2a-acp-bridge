@@ -84,14 +84,16 @@ func answerLabelRe(names string) *regexp.Regexp {
 }
 
 var (
-	reGoal       = labelRe(`목표|goal`)
-	reSources    = labelRe(`근거 ?자료|근거|자료|sources?|evidence`)
-	reAsk        = labelRe(`범위|할 ?일|물을 ?것|질문|선택지|요청|scope|ask|tasks?|options?`)
-	reConstraint = labelRe(`제약|금지 ?구역|금지|constraints?|forbidden`)
-	reFormat     = labelRe(`답 ?형식|보고 ?형식|응답 ?형식|reply ?format|report ?format|format`)
-	reEvidence   = answerLabelRe(`evidence|근거`)
-	reUnverified = answerLabelRe(`unverified|미확인`)
-	reDecision   = answerLabelRe(`decision|결정`)
+	reGoal         = labelRe(`목표|goal`)
+	reSources      = labelRe(`근거 ?자료|근거|자료|sources?|evidence`)
+	reAsk          = labelRe(`범위|할 ?일|물을 ?것|질문|선택지|요청|scope|ask|tasks?|options?`)
+	reConstraint   = labelRe(`제약|금지 ?구역|금지|constraints?|forbidden`)
+	reFormat       = labelRe(`답 ?형식|보고 ?형식|응답 ?형식|reply ?format|report ?format|format`)
+	reEvidence     = answerLabelRe(`evidence|근거`)
+	reUnverified   = answerLabelRe(`unverified|미확인`)
+	reDecision     = answerLabelRe(`decision|결정`)
+	reCapabilities = labelRe(`할 ?수 ?있는 ?일|가능 ?작업|capabilities`)
+	rePendingWork  = labelRe(`미완 ?항목|원래 ?일|남은 ?작업|pending|pending_items`)
 	// 구체 근거: 확장자 있는 파일(:줄 선택), URL, 백틱 명령, 명령 결과(key=value). 커밋 SHA 는 hasCommitSHA 가 본다.
 	// 보드 메시지·작업 ID(msg-·task-)와 이슈 번호만 있으면 받은 사실을 옮긴 것이라 구체 근거로 보지 않는다(#102 실측 A).
 	reConcrete = regexp.MustCompile(`[\w-]+\.(?:go|py|ts|tsx|js|jsx|mjs|md|json|jsonl|ya?ml|toml|sh|rs|java|kt|sql|html|css|txt|log|conf|env)\b|https?://\S+|` + "`[^`\n]+`" + `|[\w)\]]=[\w.-]+`)
@@ -143,6 +145,13 @@ func CheckMessageContract(intent, content string) []string {
 			if !it.re.MatchString(content) {
 				missing = append(missing, it.name)
 			}
+		}
+	case intent == IntentRequestWork:
+		if !reCapabilities.MatchString(content) {
+			missing = append(missing, "capabilities")
+		}
+		if !rePendingWork.MatchString(content) {
+			missing = append(missing, "pending_items")
 		}
 	case isAnswerIntent(intent):
 		if intent == "review" && looksLikeQuestion(content) {

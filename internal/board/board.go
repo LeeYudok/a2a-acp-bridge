@@ -78,10 +78,13 @@ type NamedSession struct {
 }
 
 type boardState struct {
-	Groups   map[string]DelegationGroup `json:"groups,omitempty"`
-	Tasks    []Task                     `json:"tasks"`
-	Messages []Message                  `json:"messages"`
-	Sessions []NamedSession             `json:"sessions"`
+	Groups       map[string]DelegationGroup `json:"groups,omitempty"`
+	Tasks        []Task                     `json:"tasks"`
+	Messages     []Message                  `json:"messages"`
+	Sessions     []NamedSession             `json:"sessions"`
+	WorkRequests []WorkRequest              `json:"work_requests,omitempty"`
+	Rollcalls    []Rollcall                 `json:"rollcalls,omitempty"`
+	ClaimPolicy  *ClaimPolicy               `json:"claim_policy,omitempty"`
 	// Cooldowns 는 사용량 한도에 걸린 에이전트가 다시 쓰일 수 있는 시각(Unix 초)이다(#82)
 	Cooldowns map[string]float64 `json:"cooldowns,omitempty"`
 
@@ -253,5 +256,6 @@ func addMessageReply(st *boardState, from, to, content, intent, taskID, state, s
 	}
 	annotateMessage(st, &msg, mode)
 	st.Messages = append(st.Messages, msg)
+	syncAssignmentOnMessage(st, msg)
 	return msg, nil
 }

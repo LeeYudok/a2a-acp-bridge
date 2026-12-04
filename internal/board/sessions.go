@@ -238,6 +238,12 @@ func normalizeBoardState(st boardState) boardState {
 	if st.Sessions == nil {
 		st.Sessions = []NamedSession{}
 	}
+	if st.WorkRequests == nil {
+		st.WorkRequests = []WorkRequest{}
+	}
+	if st.Rollcalls == nil {
+		st.Rollcalls = []Rollcall{}
+	}
 	return st
 }
 

@@ -9,7 +9,7 @@ meta:
   description: 'Single Go binary that connects agy (ACP), Codex, Claude Code, Pi and CLI agents over MCP stdio, A2A HTTP and a CLI, with a shared file board, coordinator lease and managed jobs'
   owner: LeeYudok
   license: 'Apache-2.0'
-  updated: '2026-12-02'
+  updated: '2026-12-05'
   repo_url: 'https://github.com/LeeYudok/dok3orchestrator'
   tracker: github
   issue_tracker_url: 'https://github.com/LeeYudok/dok3orchestrator/issues'
@@ -31,7 +31,7 @@ environments:
 
 nodes:
 - {id: cmd, type: go-binary, label: 'Entry point only', path: cmd/dok3orchestrator, module: go.mod}
-- {id: cli, type: go-package, label: 'Subcommands and flags, watch, coord, recover', path: internal/cli}
+- {id: cli, type: go-package, label: 'Subcommands and flags, watch, coord, recover, ask-work, rollcall', path: internal/cli}
 - {id: mcp, type: go-package, label: 'MCP stdio server with concurrent tools and request cancellation', path: internal/mcp}
 - {id: a2a, type: go-package, label: 'A2A HTTP server (serve-a2a), Bearer token auth, monitor snapshot', path: internal/a2a}
 - {id: dispatch, type: go-package, label: 'Tool schemas and routing, job loop (until_done, verify, retry, suspend, fallback, recovery)', path: internal/dispatch}
@@ -125,6 +125,8 @@ commands:
     recover: 'dok3orchestrator recover'
     cleanup_merged_worktrees: 'dok3orchestrator cleanup-worktree --merged'
     ask_agy: 'dok3orchestrator ask-agy -from claude "<prompt>"'
+    ask_work: 'dok3orchestrator ask-work -from agy -capabilities 구현,리뷰'
+    rollcall: 'dok3orchestrator rollcall -from claude'
   checks:
     agents_yaml: scripts/check-agents-yaml.sh
     commit_msg_hook: scripts/commit-msg.sh

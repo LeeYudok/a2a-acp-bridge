@@ -163,3 +163,10 @@ scripts/check-agents-yaml.sh   # AGENTS.yaml 검증(python3 + PyYAML)
 - `agents.json` 카드의 `family`를 계열로 쓰고, 생략하면 ID를 쓴다. 별도 Codex 라우트는 브리지 프로세스의 `A2A_CODEX_AGENT_ID`로 대상 카드를 정한다.
 - 세 위임 도구는 보드 flock 안에서 최근 `working` 태스크를 세고 새 태스크를 기록한다. 실행 중에는 60초마다 갱신한다. 기본 300초 동안 갱신이 없으면 슬롯을 비우고 `stale`로 표시한다. 같은 풀을 쓰는 프로세스에 같은 보드·풀 설정·에이전트 등록 경로를 지정한다. 하한은 표시와 경고에만 쓰며 에이전트 시작은 운영자가 맡는다.
 - `pool status`나 `a2a_pool`의 `status`로 상태를 본다. 설정 변경 권한과 명령 예시는 [README의 계열별 위임 풀](README.md#55-계열별-위임-풀)을 따른다.
+
+### 7. 양방향 일 배정: 팀원 pull 요청과 지휘자 점호 (#112)
+
+- **팀원 일 요청(pull)**: 놀고 있는 세션은 `dok3orchestrator ask-work`(또는 `a2a_request_work`, `a2a_send_message` 의 `intent: request_work`)로 에이전트·세션·할 수 있는 일·남은 사용량·진행 중 작업 수·원래 작업 미완 항목을 지휘자에게 보낸다. 원래 작업에 리뷰 지적·UNVERIFIED·`input-required` 가 남아 있으면 새 일보다 먼저 끝낸다.
+- **지휘자 응답·미응답 에스컬레이션·자율 집기**: 지휘자가 제한 시간(기본 3분) 안에 `reply_to` 로 배정하거나 "줄 일 없음 + 이유"를 답하지 않으면 보드에 `unanswered` 로 표시하고 부지휘자·사용자에게 보드 메시지와 `notify`(#93)로 알린다. 미응답 상태이고 원래 작업 미완 항목이 없으면 `ask-work claim` / `a2a_request_work(action=claim)` 으로 담당자(`owner:*`) 없는 우선순위 열린 이슈 중 지휘자 금지 범위(`ask-work forbid`) 밖의 이슈를 절차대로 스스로 잡고 보드에 공지한다.
+- **지휘자 점호·진척 확인**: 지휘자는 `dok3orchestrator rollcall` / `a2a_rollcall` 로 등록된 세션 전체에 상태·막힌 것·남은 사용량·유휴 여부를 묻고 `#102` 형식(`EVIDENCE:`·`UNVERIFIED:`) 응답을 보드 상태·카드 `availability` 와 대조한다. 3분간 답이 없으면 `unresponsive` 로 표시하고 알린다. `working` 작업이 일정 시간(기본 10분) 보드 갱신이 없으면 `stall_timeout` 을 기다리지 않고 `rollcall progress-check` 로 직접 진척을 묻는다.
+- **설정·모니터·watch**: `jobs.json` 의 `work_assignment`(`auto_request_work`·`idle_threshold`·`response_timeout`·`rollcall_timeout`·`progress_check_after`·`deputy_agent`)로 동작을 조절한다. `/monitor/snapshot` 은 `idle_session_count`·`pending_work_requests`·`rollcalls` 를 본문·세션 ID 없이 노출하고, `watch` 는 `work_request`·`rollcall` 이벤트를 출력한다.
