@@ -69,7 +69,7 @@ func TestVerifyWaitsForDoneMarker(t *testing.T) {
 func TestVerifyDeadlineKeepsVerifyingPhase(t *testing.T) {
 	d := newTestDispatcher(t, newMockPool(t))
 	// 모의 ACP 워커 기동(세션 생성)보다 충분히 길고, 검증(sleep 5)보다 짧게 잡아 상한이 검증 중에 걸리게 한다.
-	// 300~500ms 는 부하에 따라 세션이 생기기 전에 상한이 걸려 단계가 suspended 로 흘러간다.
+	// 300~1200ms 는 부하에 따라 세션이 생기기 전에 상한이 걸려 단계가 suspended 로 흘러간다.
 	d.AsyncTimeout = 3 * time.Second
 	task := delegateAgy(t, d, map[string]any{"prompt": "검증 오래", "verify": "sleep 5", "max_attempts": float64(2), "async": true})
 	if task.State != "working" || task.Job.Phase != board.JobVerifying || task.Job.Runner != "" || task.Job.Attempts != 1 {
