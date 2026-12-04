@@ -63,7 +63,7 @@ func (d *Dispatcher) createTaskWorktree(ctx context.Context, source, root, taskI
 	if err != nil {
 		return board.TaskWorktree{}, fmt.Errorf("reserve task checkout: %w", err)
 	}
-	if _, err := gitWorktree(ctx, source, "worktree", "add", "--detach", "--", path, commit); err != nil {
+	if err := addTaskWorktree(ctx, source, path, commit); err != nil {
 		return board.TaskWorktree{}, errors.Join(err, discardUnpublishedWorktree(ctx, source, path))
 	}
 	workspace := board.TaskWorktree{BaseCommit: commit, Path: path}
@@ -82,8 +82,7 @@ func discardUnpublishedWorktree(ctx context.Context, source, path string) error 
 	}
 	for _, field := range strings.Split(list, "\x00") {
 		if field == "worktree "+path {
-			_, err := gitWorktree(cleanupCtx, source, "worktree", "remove", "--force", "--", path)
-			return err
+			return removeTaskWorktree(cleanupCtx, source, source, path, true)
 		}
 	}
 	if err := os.RemoveAll(path); err != nil {
