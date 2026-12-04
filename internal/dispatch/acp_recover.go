@@ -15,10 +15,14 @@ import (
 	"github.com/LeeYudok/dok3orchestrator/internal/claude"
 )
 
-// RecoverReport 는 RecoverJobs 결과다
+// leaseRenewWindow 안으로 리스 만료가 다가오면 hold_lease 작업이 지휘자 리스를 갱신한다
+const leaseRenewWindow = 10 * time.Minute
+
+// RecoverReport 는 RecoverJobs·WatchJobs 결과다
 type RecoverReport struct {
 	Resumed     []string `json:"resumed"`
 	Interrupted []string `json:"interrupted"`
+	Scheduled   []string `json:"scheduled,omitempty"`
 }
 
 // RecoverJobs 는 실행 프로세스가 사라졌거나 stale 상태인 작업을 넘겨받는다(#60·#100).
@@ -237,6 +241,7 @@ func (d *Dispatcher) interruptJob(taskID, reason string) {
 	if err == nil {
 		d.notifyCoordinatorOnFinish(task.TaskID, task.Assignee, task.Creator, "input-required", reason)
 		d.notifyTask(nil, task, "input-required", reason)
+		d.triggerSchedule()
 	}
 }
 

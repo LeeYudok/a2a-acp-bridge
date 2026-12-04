@@ -18,11 +18,23 @@ import (
 	"github.com/LeeYudok/dok3orchestrator/internal/identity"
 )
 
+// privateTempDir 는 umask 와 무관하게 소유자 전용(0700) 임시 디렉터리를 만든다.
+// testing.T.TempDir 의 하위 디렉터리는 os.Mkdir(0o777) 로 만들어져 umask 0022 에서 0755 가 되고,
+// 엄격 모드의 보드 저장소 권한 검사(CheckPrivatePermissions)가 이를 거절한다.
+func privateTempDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatalf("chmod temp dir: %v", err)
+	}
+	return dir
+}
+
 func TestStrictHTTPAuthenticatesIndividualSessions(t *testing.T) {
 	token := strings.Repeat("a", 32)
 	expired := strings.Repeat("b", 32)
 	legacy := strings.Repeat("c", 32)
-	dir := t.TempDir()
+	dir := privateTempDir(t)
 	path := filepath.Join(dir, "creds.json")
 	now := time.Now()
 	writeCredentials(t, path,
@@ -119,7 +131,7 @@ func TestStrictHTTPReadsAtomicCredentialChanges(t *testing.T) {
 func TestStrictHTTPRequiresAuthenticatedAdminForOperatorRoutes(t *testing.T) {
 	agent := strings.Repeat("a", 32)
 	admin := strings.Repeat("b", 32)
-	dir := t.TempDir()
+	dir := privateTempDir(t)
 	path := filepath.Join(dir, "creds.json")
 	expires := time.Now().Add(time.Hour)
 	writeCredentials(t, path,
@@ -162,7 +174,7 @@ func TestStrictHTTPAttributesMessageScopesReadsAndCoordHandoff(t *testing.T) {
 	codexTok := strings.Repeat("a", 32)
 	agyTok := strings.Repeat("b", 32)
 	adminTok := strings.Repeat("c", 32)
-	dir := t.TempDir()
+	dir := privateTempDir(t)
 	path := filepath.Join(dir, "credentials.json")
 	exp := time.Now().Add(time.Hour)
 	writeCredentials(t, path,

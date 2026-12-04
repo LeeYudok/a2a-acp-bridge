@@ -211,6 +211,58 @@ func TestTaskWorktreeHTTPAuthAndPathVisibility(t *testing.T) {
 	}
 }
 
+func TestQueueHTTPEndpointAndMonitorExposure(t *testing.T) {
+	jobsPath := filepath.Join(t.TempDir(), "jobs.json")
+	if err := os.WriteFile(jobsPath, []byte(`{"prompt_contract":"off","require_evidence":false}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("A2A_JOBS_FILE", jobsPath)
+	t.Setenv("A2A_AGENTS_FILE", filepath.Join(t.TempDir(), "agents.json"))
+	t.Setenv("A2A_POOL_FILE", filepath.Join(t.TempDir(), "pool.json"))
+
+	d := &dispatch.Dispatcher{
+		Board:      board.New(filepath.Join(t.TempDir(), "board.json")),
+		DefaultCwd: "/private/queue-repo",
+	}
+	mux := NewMux(d)
+
+	// Enqueue unapproved task over HTTP; unprivileged response hides cwd
+	req := httptest.NewRequest(http.MethodPost, "/a2a", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"a2a/queue","params":{"action":"enqueue","prompt":"secret queue prompt","approved":false,"priority":3,"scope":"http-scope"}}`))
+	resp := httptest.NewRecorder()
+	mux.ServeHTTP(resp, req)
+	if resp.Code != http.StatusOK {
+		t.Fatalf("enqueue status = %d, body = %s", resp.Code, resp.Body)
+	}
+	if strings.Contains(resp.Body.String(), "/private/queue-repo") {
+		t.Fatalf("unprivileged queue response leaked cwd: %s", resp.Body)
+	}
+
+	// Monitor snapshot exposes scheduler awaiting_approval without leaking prompt or cwd
+	mreq := httptest.NewRequest(http.MethodGet, "/monitor/snapshot", nil)
+	mresp := httptest.NewRecorder()
+	mux.ServeHTTP(mresp, mreq)
+	body := mresp.Body.String()
+	if mresp.Code != http.StatusOK || !strings.Contains(body, `"awaiting_approval"`) {
+		t.Fatalf("monitor snapshot status = %d, body = %s", mresp.Code, body)
+	}
+	if strings.Contains(body, "secret queue prompt") || strings.Contains(body, "/private/queue-repo") {
+		t.Fatalf("monitor snapshot leaked prompt or cwd: %s", body)
+	}
+
+	// Unprivileged HTTP approve/approved enqueue is forbidden
+	for _, payload := range []string{
+		`{"jsonrpc":"2.0","id":2,"method":"a2a/queue","params":{"action":"approve","task_id":"task-x"}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"a2a/queue","params":{"action":"enqueue","prompt":"p","approved":true}}`,
+	} {
+		areq := httptest.NewRequest(http.MethodPost, "/a2a", strings.NewReader(payload))
+		aresp := httptest.NewRecorder()
+		mux.ServeHTTP(aresp, areq)
+		if aresp.Code != http.StatusForbidden {
+			t.Fatalf("unprivileged %s status = %d, want 403", payload, aresp.Code)
+		}
+	}
+}
+
 func TestDaemonRoutesAgentDelegationGroupAndStatusMine(t *testing.T) {
 	t.Setenv("A2A_PRIVILEGED_WRITE_TOKEN", "op-key")
 	t.Setenv("A2A_JOBS_FILE", filepath.Join(t.TempDir(), "jobs.json"))

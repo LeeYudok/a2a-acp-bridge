@@ -10,6 +10,7 @@ type Snapshot struct {
 	Roles       map[string]AgentRole `json:"-"`
 	Policy      *CoordinatorPolicy   `json:"-"`
 	Coordinator *CoordinatorLease    `json:"coordinator,omitempty"`
+	Scheduler   *SchedulerState      `json:"scheduler,omitempty"`
 }
 
 // Snapshot 은 현재 보드 상태의 깊은 사본을 반환한다. 저장소를 바꾸지 않는다.
