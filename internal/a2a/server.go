@@ -39,16 +39,18 @@ func (c *monitorCache) capture(d *dispatch.Dispatcher, now time.Time) (monitor.S
 
 // methodTools 는 A2A JSON-RPC 메서드를 Dispatcher 도구 이름으로 잇는다
 var methodTools = map[string]string{
-	"tasks/send":     "a2a_send_message",
-	"tasks/get":      "a2a_task_status",
-	"acp/agy":        "acp_delegate_to_agy",
-	"acp/control":    "acp_session_control",
-	"a2a/codex":      "a2a_delegate_to_codex",
-	"a2a/claude":     "a2a_delegate_to_claude",
-	"a2a/pool":       "a2a_pool",
-	"a2a_pool":       "a2a_pool",
-	"a2a/role":       "a2a_agent_role",
-	"a2a_agent_role": "a2a_agent_role",
+	"tasks/send":            "a2a_send_message",
+	"tasks/get":             "a2a_task_status",
+	"acp/agy":               "acp_delegate_to_agy",
+	"acp/control":           "acp_session_control",
+	"a2a/codex":             "a2a_delegate_to_codex",
+	"a2a/claude":            "a2a_delegate_to_claude",
+	"a2a/pool":              "a2a_pool",
+	"a2a_pool":              "a2a_pool",
+	"a2a/role":              "a2a_agent_role",
+	"a2a_agent_role":        "a2a_agent_role",
+	"a2a/coord":             "a2a_coordinator_lease",
+	"a2a_coordinator_lease": "a2a_coordinator_lease",
 }
 
 // NewMux 는 Go 1.22+ ServeMux 로 A2A HTTP 라우터를 만든다
@@ -114,7 +116,10 @@ func handlePost(d *dispatch.Dispatcher, w http.ResponseWriter, r *http.Request) 
 	}
 	if err != nil {
 		status := http.StatusBadRequest
-		if errors.Is(err, board.ErrPoolSetForbidden) || errors.Is(err, board.ErrRoleForbidden) {
+		if errors.Is(err, board.ErrPoolSetForbidden) || errors.Is(err, board.ErrRoleForbidden) ||
+			errors.Is(err, board.ErrCoordForbidden) || errors.Is(err, board.ErrForceForbidden) ||
+			errors.Is(err, board.ErrSuccessionDenied) || errors.Is(err, board.ErrRevokedLeaderCannotReclaim) ||
+			errors.Is(err, board.ErrNotCoordinator) {
 			status = http.StatusForbidden
 		}
 		writeJSON(w, status, map[string]any{"jsonrpc": "2.0", "id": req.ID, "error": err.Error()})

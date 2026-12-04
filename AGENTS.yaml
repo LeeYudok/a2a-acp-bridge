@@ -9,7 +9,7 @@ meta:
   description: 'Single Go binary that connects agy (ACP), Codex, Claude Code, Pi and CLI agents over MCP stdio, A2A HTTP and a CLI, with a shared file board, coordinator lease and managed jobs'
   owner: LeeYudok
   license: 'Apache-2.0'
-  updated: '2026-12-02'
+  updated: '2026-12-05'
   repo_url: 'https://github.com/LeeYudok/dok3orchestrator'
   tracker: github
   issue_tracker_url: 'https://github.com/LeeYudok/dok3orchestrator/issues'
@@ -137,7 +137,7 @@ secret_files:
 - host: local
   path: 'process environment of serve-a2a (set by the operator)'
   keys: [A2A_PRIVILEGED_WRITE_TOKEN, A2A_POOL_WRITE_TOKEN]
-  used_by: 'a2a operator writes: A2A_PRIVILEGED_WRITE_TOKEN for roles, worktree_base delegation and worktree paths, Codex danger-full-access; A2A_POOL_WRITE_TOKEN for pool settings'
+  used_by: 'a2a operator writes: A2A_PRIVILEGED_WRITE_TOKEN for coordinator assign/succession, roles, worktree_base delegation and worktree paths, Codex danger-full-access; A2A_POOL_WRITE_TOKEN for pool settings'
 
 env_keys:
   cli: [A2A_AGENT_ID, A2A_RECOVER_JOBS]
