@@ -63,6 +63,12 @@ func NewMux(d *dispatch.Dispatcher) *http.ServeMux {
 		}
 		writeJSON(w, http.StatusOK, hideWorktreePaths(res))
 	}
+	mux.HandleFunc("GET /{$}", serveUI)
+	mux.HandleFunc("GET /ui", serveUI)
+	mux.HandleFunc("GET /v1/ui", serveUI)
+	mux.HandleFunc("GET /v2/ui", serveUIV2)
+	mux.HandleFunc("GET /v3/ui", serveUIV3)
+	mux.HandleFunc("GET /v4/ui", serveUIV4)
 	mux.HandleFunc("GET /.well-known/agent.json", handleCards)
 	mux.HandleFunc("GET /agents", handleCards)
 	mux.HandleFunc("GET /monitor/snapshot", func(w http.ResponseWriter, r *http.Request) {
@@ -146,7 +152,7 @@ func ListenAndServe(d *dispatch.Dispatcher, addr string, onListen func()) error 
 		onListen()
 	}
 	srv := &http.Server{
-		Handler:           withHealthz(RequireToken(token, NewMux(d))),
+		Handler:           withHealthz(withPublicUI(RequireToken(token, NewMux(d)))),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	return srv.Serve(ln)

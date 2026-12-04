@@ -1,0 +1,541 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>WARMIND // ORCHESTRATION MATRIX · dok3orchestrator</title>
+<style>
+  :root {
+    --bg: #080a0f;
+    --panel: #0d1118;
+    --card: #121822;
+    --border: #1e2633;
+    --border-hi: #2e3b4e;
+    --text: #e6ecf5;
+    --muted: #8290a6;
+    --dim: #4c586b;
+    --amber: #f59e0b;
+    --amber-glow: rgba(245, 158, 11, 0.25);
+    --cyan: #22d3ee;
+    --cyan-glow: rgba(34, 211, 238, 0.25);
+    --crimson: #f43f5e;
+    --crimson-glow: rgba(244, 63, 94, 0.28);
+    --emerald: #10b981;
+    --emerald-glow: rgba(16, 185, 129, 0.25);
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: var(--bg); color: var(--text);
+    font-family: var(--sans); font-size: 12px; line-height: 1.45;
+  }
+  .mono { font-family: var(--mono); font-size: 11px; }
+  .muted { color: var(--muted); }
+  .hidden { display: none !important; }
+
+  /* Header */
+  header {
+    position: sticky; top: 0; z-index: 40;
+    background: rgba(10, 13, 19, 0.94); backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
+    padding: 9px 16px;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .diamond-logo {
+    width: 22px; height: 22px; border: 1.5px solid var(--amber);
+    transform: rotate(45deg); display: grid; place-items: center;
+    box-shadow: 0 0 12px var(--amber-glow);
+  }
+  .diamond-logo::after { content: ""; width: 8px; height: 8px; background: var(--amber); }
+  .brand-title { font-size: 14.5px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
+  .brand-title span { color: var(--amber); }
+
+  .hud { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .hud-metric { font-size: 11.5px; letter-spacing: 0.04em; color: var(--muted); font-weight: 600; }
+  .hud-metric b { color: var(--text); font-family: var(--mono); font-size: 12.5px; margin-left: 4px; }
+
+  .controls { display: flex; align-items: center; gap: 8px; }
+  button, input, select {
+    font: inherit; color: var(--text); background: var(--card);
+    border: 1px solid var(--border); border-radius: 5px; padding: 4px 9px; outline: none;
+  }
+  button { cursor: pointer; font-weight: 600; }
+  button:hover { border-color: var(--border-hi); background: #18202e; }
+  .abort-btn {
+    background: rgba(244, 63, 94, 0.16); border: 1px solid var(--crimson);
+    color: #fda4af; font-weight: 800; letter-spacing: 0.06em; padding: 5px 12px;
+    display: inline-flex; align-items: center; gap: 7px;
+    box-shadow: 0 0 14px var(--crimson-glow);
+  }
+  .abort-btn:hover { background: rgba(244, 63, 94, 0.3); }
+  .abort-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--crimson); box-shadow: 0 0 8px var(--crimson); }
+
+  .token-bar { background: var(--panel); border-bottom: 1px solid var(--border); padding: 7px 16px; display: flex; align-items: center; gap: 8px; }
+  .token-bar input { width: 260px; font-family: var(--mono); }
+  .error-banner { margin: 8px 16px 0; padding: 7px 12px; border: 1px solid var(--crimson); background: rgba(244,63,94,0.12); color: #fda4af; border-radius: 6px; display: none; }
+
+  /* 3-Column Matrix Layout */
+  .matrix {
+    display: grid;
+    grid-template-columns: 270px minmax(0, 1fr) 360px;
+    grid-template-rows: minmax(360px, 1fr) auto;
+    gap: 12px; padding: 12px 16px 18px;
+    max-width: 1840px; margin: 0 auto;
+  }
+  @media (max-width: 1200px) {
+    .matrix { grid-template-columns: 1fr; grid-template-rows: auto; }
+  }
+
+  .panel {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .panel-head {
+    padding: 7px 12px; border-bottom: 1px solid var(--border);
+    background: rgba(18, 24, 34, 0.75);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .panel-title { font-size: 11px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+
+  /* Left Mission Queue */
+  .queue-list { padding: 10px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; max-height: 520px; }
+  .q-card {
+    background: var(--card); border: 1px solid var(--border); border-left: 3px solid var(--dim);
+    border-radius: 6px; padding: 8px 10px; cursor: pointer; transition: border-color 0.15s, background 0.15s;
+  }
+  .q-card:hover { background: #171f2c; }
+  .q-card.selected { border-color: var(--amber); background: rgba(245, 158, 11, 0.08); }
+  .q-card.st-working { border-left-color: var(--cyan); }
+  .q-card.st-submitted { border-left-color: var(--amber); }
+  .q-card.st-completed { border-left-color: var(--emerald); }
+  .q-card.st-failed, .q-card.st-canceled { border-left-color: var(--crimson); }
+  .q-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px; }
+  .q-tag { font-size: 9.5px; font-weight: 800; padding: 1px 6px; border-radius: 3px; text-transform: uppercase; border: 1px solid currentColor; }
+  .q-bar { height: 3px; background: #1a2230; border-radius: 999px; overflow: hidden; margin-top: 6px; }
+  .q-fill { height: 100%; background: currentColor; }
+
+  /* Center L->R Orchestration Canvas */
+  .canvas {
+    position: relative; flex: 1; min-height: 360px; padding: 20px 22px;
+    background-image: radial-gradient(rgba(130, 144, 166, 0.14) 1px, transparent 1px);
+    background-size: 18px 18px;
+    display: grid; grid-template-columns: 150px minmax(200px, 1fr) 170px; align-items: center; gap: 28px;
+  }
+  svg.wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
+  .wire { fill: none; stroke-width: 1.8; stroke-dasharray: 5 5; opacity: 0.82; }
+  .wire-anim { animation: flow 1.1s linear infinite; }
+  @keyframes flow { to { stroke-dashoffset: -20; } }
+
+  .prime-col { position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .prime-diamond {
+    width: 66px; height: 66px; border: 2px solid var(--amber);
+    transform: rotate(45deg); display: grid; place-items: center;
+    background: rgba(245, 158, 11, 0.1); box-shadow: 0 0 26px var(--amber-glow);
+  }
+  .prime-inner { width: 26px; height: 26px; border: 1.5px solid var(--amber); background: rgba(245, 158, 11, 0.3); }
+  .prime-label { text-align: center; font-weight: 800; font-size: 11px; letter-spacing: 0.07em; color: var(--amber); margin-top: 8px; }
+
+  .mid-col, .right-col { position: relative; z-index: 2; display: flex; flex-direction: column; gap: 10px; }
+  .c-node {
+    background: rgba(18, 24, 34, 0.94); border: 1px solid var(--border-hi);
+    border-radius: 6px; padding: 8px 11px; cursor: pointer;
+    display: flex; flex-direction: column; gap: 3px;
+  }
+  .c-node.selected { outline: 1.5px solid #fff; }
+  .c-node.st-working { border-color: var(--cyan); box-shadow: 0 0 16px var(--cyan-glow); }
+  .c-node.st-submitted { border-color: var(--amber); box-shadow: 0 0 16px var(--amber-glow); }
+  .c-node.st-completed { border-color: var(--emerald); box-shadow: 0 0 14px var(--emerald-glow); }
+  .c-node.st-failed, .c-node.st-canceled { border-color: var(--crimson); box-shadow: 0 0 16px var(--crimson-glow); }
+  .c-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-weight: 700; }
+  .dia { display: inline-block; width: 7px; height: 7px; transform: rotate(45deg); margin-right: 6px; background: currentColor; }
+
+  /* Bottom Slim Gantt */
+  .gantt-panel { grid-column: 1 / 3; }
+  @media (max-width: 1200px) { .gantt-panel { grid-column: 1; } }
+  .gantt { padding: 10px 14px; display: flex; flex-direction: column; gap: 6px; }
+  .g-row { display: grid; grid-template-columns: 150px 1fr 70px; align-items: center; gap: 10px; cursor: pointer; padding: 2px 4px; border-radius: 4px; }
+  .g-row:hover { background: #151c28; }
+  .g-track { position: relative; height: 10px; background: #0a0e15; border: 1px solid var(--border); border-radius: 3px; overflow: hidden; }
+  .g-bar { position: absolute; top: 1px; bottom: 1px; border-radius: 2px; min-width: 6px; }
+
+  /* Right Tactical Inspector */
+  .inspector { grid-column: 3; grid-row: 1 / 3; max-height: calc(100vh - 76px); position: sticky; top: 58px; }
+  @media (max-width: 1200px) { .inspector { grid-column: 1; grid-row: auto; position: static; max-height: none; } }
+  .insp-body { padding: 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+  .sec-lbl { font-size: 10.5px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
+  pre {
+    margin: 0; padding: 8px 10px; border-radius: 6px; background: #07090e; border: 1px solid var(--border);
+    font-family: var(--mono); font-size: 11px; white-space: pre-wrap; word-break: break-word; max-height: 200px; overflow-y: auto;
+  }
+  .msg-item { border: 1px solid var(--border); border-radius: 6px; padding: 7px 9px; background: var(--card); margin-top: 5px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="diamond-logo"></div>
+    <span class="brand-title">WARMIND <span>//</span> ORCHESTRATION MATRIX</span>
+  </div>
+  <div class="hud">
+    <span class="hud-metric">SYNC:<b id="hudSync">0%</b></span>
+    <span class="hud-metric">ACTIVE AGENTS:<b id="hudAgents">0</b></span>
+    <span class="hud-metric">POOL:<b id="hudPool">0/0</b></span>
+  </div>
+  <div class="controls">
+    <label class="muted" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" id="autoToggle" checked />AUTO 3S</label>
+    <button id="refreshBtn">SYNC</button>
+    <button id="tokenToggleBtn">TOKEN</button>
+    <button id="abortBtn" class="abort-btn"><span class="abort-dot"></span>ABORT ALL</button>
+  </div>
+</header>
+
+<div id="tokenBar" class="token-bar hidden">
+  <span class="muted">Bearer Token:</span>
+  <input id="tokenInput" type="password" placeholder="Paste A2A_SERVER_TOKEN" />
+  <button id="saveTokenBtn">Save</button>
+  <button id="clearTokenBtn">Clear</button>
+</div>
+<div id="errorBanner" class="error-banner"></div>
+
+<main class="matrix">
+  <!-- Left Mission Queue -->
+  <section class="panel">
+    <div class="panel-head">
+      <span class="panel-title">Mission Queue</span>
+      <span id="queueCount" class="mono muted">0</span>
+    </div>
+    <div id="queueList" class="queue-list"></div>
+  </section>
+
+  <!-- Center Canvas -->
+  <section class="panel">
+    <div class="panel-head">
+      <span class="panel-title">Main Orchestration Canvas</span>
+      <span id="generatedAt" class="mono muted">-</span>
+    </div>
+    <div id="canvas" class="canvas">
+      <svg id="wiresSvg" class="wires"></svg>
+      <div class="prime-col">
+        <div id="primeNode" class="prime-diamond"><div class="prime-inner"></div></div>
+        <div class="prime-label">PRIME<br/>ORCHESTRATOR<div id="primeLeader" class="mono muted" style="font-weight:400;margin-top:2px;">-</div></div>
+      </div>
+      <div id="midCol" class="mid-col"></div>
+      <div id="rightCol" class="right-col"></div>
+    </div>
+  </section>
+
+  <!-- Right Tactical Inspector -->
+  <aside class="panel inspector">
+    <div class="panel-head">
+      <span class="panel-title">Tactical Inspector</span>
+      <span id="detailTitle" class="mono muted">-</span>
+    </div>
+    <div id="detailBox" class="insp-body">
+      <div class="muted" style="padding:20px;text-align:center;">Select any mission or node</div>
+    </div>
+  </aside>
+
+  <!-- Bottom Slim Gantt -->
+  <section class="panel gantt-panel">
+    <div class="panel-head">
+      <span class="panel-title">Parallel Execution Gantt Timeline</span>
+      <span id="ganttSpan" class="mono muted">-</span>
+    </div>
+    <div id="ganttBox" class="gantt"></div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const TOKEN_KEY = "dok3_a2a_token";
+  const $ = (id) => document.getElementById(id);
+  let snapshot = null;
+  let selectedTaskId = "";
+  let timer = null;
+
+  const savedToken = localStorage.getItem(TOKEN_KEY) || "";
+  $("tokenInput").value = savedToken;
+  if (!savedToken) $("tokenBar").classList.remove("hidden");
+  $("tokenToggleBtn").onclick = () => $("tokenBar").classList.toggle("hidden");
+  $("saveTokenBtn").onclick = () => {
+    const v = $("tokenInput").value.trim();
+    if (v) { localStorage.setItem(TOKEN_KEY, v); $("tokenBar").classList.add("hidden"); }
+    else localStorage.removeItem(TOKEN_KEY);
+    refresh();
+  };
+  $("clearTokenBtn").onclick = () => {
+    localStorage.removeItem(TOKEN_KEY);
+    $("tokenInput").value = "";
+    $("tokenBar").classList.remove("hidden");
+    refresh();
+  };
+
+  function authHeaders() {
+    const t = localStorage.getItem(TOKEN_KEY) || "";
+    return t ? { "Authorization": "Bearer " + t } : {};
+  }
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+  function toMs(ts) {
+    if (!ts) return 0;
+    if (typeof ts === "number") return ts < 1e12 ? ts * 1000 : ts;
+    const d = new Date(ts).getTime();
+    return isNaN(d) ? 0 : d;
+  }
+  function fmtDur(ms) {
+    const s = Math.max(0, Math.floor(ms / 1000));
+    const m = Math.floor(s / 60);
+    return m > 0 ? `${m}m ${s % 60}s` : `${s}s`;
+  }
+  function shortTime(ts) {
+    const ms = toMs(ts);
+    return ms ? new Date(ms).toLocaleTimeString() : "-";
+  }
+  function stateColor(st) {
+    if (st === "working") return "#22d3ee";
+    if (st === "submitted") return "#f59e0b";
+    if (st === "completed") return "#10b981";
+    return "#f43f5e";
+  }
+  function showError(msg) {
+    const el = $("errorBanner");
+    el.style.display = msg ? "block" : "none";
+    el.textContent = msg || "";
+  }
+
+  async function refresh() {
+    try {
+      const res = await fetch("/monitor/snapshot", { headers: authHeaders() });
+      if (res.status === 401) $("tokenBar").classList.remove("hidden");
+      if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`);
+      snapshot = await res.json();
+      showError("");
+      const tasks = snapshot.tasks || [];
+      if (!selectedTaskId && tasks.length > 0) selectedTaskId = tasks[0].task_id;
+      render();
+      if (selectedTaskId) loadTaskDetail(selectedTaskId);
+    } catch (e) {
+      showError("Snapshot fetch failed: " + e.message);
+    }
+  }
+
+  function render() {
+    if (!snapshot) return;
+    $("generatedAt").textContent = shortTime(snapshot.generated_at);
+    const allTasks = snapshot.tasks || [];
+    const done = allTasks.filter((t) => t.state === "completed").length;
+    const pct = allTasks.length ? Math.round((done / allTasks.length) * 100) : 0;
+    $("hudSync").textContent = `${pct}% (${done}/${allTasks.length})`;
+    const agents = snapshot.agents || [];
+    $("hudAgents").textContent = agents.filter((a) => a.state === "working" || a.availability === "online").length;
+    const p = snapshot.pool || {};
+    $("hudPool").textContent = `${p.total_working ?? 0}/${p.max_total || "∞"}`;
+    $("primeLeader").textContent = snapshot.coordinator?.leader || "auto";
+
+    const visible = allTasks.slice(0, 6);
+    $("queueCount").textContent = allTasks.length;
+
+    $("queueList").innerHTML = visible.map((t, i) => {
+      const col = stateColor(t.state);
+      const dur = t.state === "working" ? fmtDur(Date.now() - toMs(t.created_at)) : (t.state || "").toUpperCase();
+      return `
+        <div class="q-card st-${esc(t.state)} ${t.task_id === selectedTaskId ? "selected" : ""}" data-id="${esc(t.task_id)}" style="color:${col}">
+          <div class="q-top">
+            <span class="mono" style="color:var(--text);font-weight:700;">MISSION 0${i + 1} · ${esc(t.assignee)}</span>
+            <span class="q-tag">${esc(t.state)}</span>
+          </div>
+          <div class="mono muted" style="display:flex;justify-content:space-between;">
+            <span>${esc(t.task_id)}</span>
+            <span class="elapsed-lbl" data-created="${esc(t.created_at || "")}" data-state="${esc(t.state)}">${esc(dur)}</span>
+          </div>
+          <div class="q-bar"><div class="q-fill" style="width:${t.state === "completed" ? 100 : t.state === "working" ? 55 : 20}%"></div></div>
+        </div>`;
+    }).join("") || `<div class="muted" style="padding:16px;text-align:center;">No missions</div>`;
+
+    $("midCol").innerHTML = visible.map((t) => {
+      const col = stateColor(t.state);
+      return `
+        <div class="c-node st-${esc(t.state)} ${t.task_id === selectedTaskId ? "selected" : ""}" data-mid="${esc(t.task_id)}" data-id="${esc(t.task_id)}" style="color:${col}">
+          <div class="c-head">
+            <span><span class="dia"></span><span style="color:var(--text);">${esc(t.assignee || "worker")}</span></span>
+            <span class="mono muted">${esc(t.task_id)}</span>
+          </div>
+          <div class="mono muted">${esc(t.state)} · ${shortTime(t.updated_at)}</div>
+        </div>`;
+    }).join("");
+
+    const rightGroups = [
+      { key: "working", label: "ACTIVE STREAM", color: "#22d3ee", count: allTasks.filter((t) => t.state === "working").length },
+      { key: "completed", label: "VERIFIED DONE", color: "#10b981", count: done },
+      { key: "failed", label: "BOTTLENECK / ERR", color: "#f43f5e", count: allTasks.filter((t) => t.state === "failed" || t.state === "canceled").length }
+    ];
+    $("rightCol").innerHTML = rightGroups.map((g) => `
+      <div class="c-node" data-right="${g.key}" style="border-color:${g.color};color:${g.color};cursor:default;">
+        <div class="c-head"><span><span class="dia"></span><span style="color:var(--text);">${g.label}</span></span><span class="mono">${g.count}</span></div>
+      </div>
+    `).join("");
+
+    document.querySelectorAll("[data-id]").forEach((el) => {
+      el.onclick = () => {
+        selectedTaskId = el.getAttribute("data-id");
+        render();
+        loadTaskDetail(selectedTaskId);
+      };
+    });
+
+    requestAnimationFrame(drawWires);
+    renderGantt(visible);
+  }
+
+  function drawWires() {
+    const svg = $("wiresSvg");
+    const canvas = $("canvas");
+    const prime = $("primeNode");
+    if (!svg || !canvas || !prime) return;
+    const cR = canvas.getBoundingClientRect();
+    const pR = prime.getBoundingClientRect();
+    const px = pR.right - cR.left;
+    const py = pR.top - cR.top + pR.height / 2;
+
+    const paths = [];
+    document.querySelectorAll("[data-mid]").forEach((m) => {
+      const mR = m.getBoundingClientRect();
+      const mxL = mR.left - cR.left;
+      const mxR = mR.right - cR.left;
+      const my = mR.top - cR.top + mR.height / 2;
+      const isW = m.classList.contains("st-working");
+      const col = isW ? "#22d3ee" : m.classList.contains("st-completed") ? "#10b981" : m.classList.contains("st-submitted") ? "#f59e0b" : "#f43f5e";
+      const cx1 = (px + mxL) / 2;
+      paths.push(`<path class="wire ${isW ? "wire-anim" : ""}" d="M ${px} ${py} C ${cx1} ${py}, ${cx1} ${my}, ${mxL} ${my}" stroke="#f59e0b" />`);
+
+      const targetKey = isW ? "working" : m.classList.contains("st-completed") ? "completed" : "failed";
+      const rNode = document.querySelector(`[data-right="${targetKey}"]`);
+      if (rNode) {
+        const rR = rNode.getBoundingClientRect();
+        const rx = rR.left - cR.left;
+        const ry = rR.top - cR.top + rR.height / 2;
+        const cx2 = (mxR + rx) / 2;
+        paths.push(`<path class="wire ${isW ? "wire-anim" : ""}" d="M ${mxR} ${my} C ${cx2} ${my}, ${cx2} ${ry}, ${rx} ${ry}" stroke="${col}" />`);
+      }
+    });
+    svg.innerHTML = paths.join("");
+  }
+
+  function renderGantt(tasks) {
+    if (!tasks.length) { $("ganttBox").innerHTML = `<div class="muted">No timeline data</div>`; return; }
+    const now = Date.now();
+    const rows = tasks.map((t) => ({
+      t,
+      s: toMs(t.created_at) || now - 60000,
+      e: t.state === "working" ? now : (toMs(t.updated_at) || now)
+    }));
+    const minS = Math.min(...rows.map((x) => x.s));
+    const maxE = Math.max(...rows.map((x) => x.e), minS + 1000);
+    const span = maxE - minS;
+    $("ganttSpan").textContent = `${Math.round(span / 1000)}s window`;
+
+    $("ganttBox").innerHTML = rows.map(({ t, s, e }) => {
+      const left = ((s - minS) / span) * 100;
+      const width = Math.max(2, ((e - s) / span) * 100);
+      const dur = fmtDur(e - s);
+      const col = stateColor(t.state);
+      return `
+        <div class="g-row" data-id="${esc(t.task_id)}">
+          <span class="mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(t.task_id)}</span>
+          <div class="g-track"><div class="g-bar" style="left:${left}%;width:${width}%;background:${col};"></div></div>
+          <span class="mono muted" style="text-align:right;">${dur}</span>
+        </div>`;
+    }).join("");
+
+    document.querySelectorAll(".g-row[data-id]").forEach((el) => {
+      el.onclick = () => {
+        selectedTaskId = el.getAttribute("data-id");
+        render();
+        loadTaskDetail(selectedTaskId);
+      };
+    });
+  }
+
+  async function loadTaskDetail(taskId) {
+    $("detailTitle").textContent = taskId;
+    try {
+      const res = await fetch("/a2a", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders() },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tasks/get", params: { task_id: taskId } })
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
+      const r = data.result || {};
+      const t = r.task || r;
+      const job = t.job || {};
+      const msgs = r.messages || t.messages || [];
+      const replyMsg = [...msgs].reverse().find((m) => m.intent === "reply") || (msgs.length > 1 ? msgs[msgs.length - 1] : null);
+      const replyText = replyMsg ? (replyMsg.content || replyMsg.body || "") : "";
+
+      $("detailBox").innerHTML = `
+        <div>
+          <div class="sec-lbl">Mission (임무)</div>
+          <div style="font-weight:700;margin-bottom:6px;">${esc(t.title || "-")}</div>
+          ${job.prompt ? `<pre>${esc(job.prompt)}</pre>` : ""}
+        </div>
+        ${replyText ? `
+        <div>
+          <div class="sec-lbl">Completion Report (완료 보고)</div>
+          <pre>${esc(replyText)}</pre>
+        </div>` : ""}
+        <div>
+          <div class="sec-lbl">JSON Handoff Payload</div>
+          <pre>${esc(JSON.stringify({ task_id: t.id || taskId, state: t.state, session: job.session_name || t.session_name, phase: job.phase, attempts: job.attempts, verdict: job.verdict }, null, 2))}</pre>
+        </div>
+        <div>
+          <div class="sec-lbl">Messages (${msgs.length})</div>
+          ${msgs.map((m) => `
+            <div class="msg-item">
+              <div class="msg-head"><span class="mono">${esc(m.from_agent || m.from || "-")} → ${esc(m.to_agent || m.to || "-")} (${esc(m.intent || "msg")})</span><span>${esc(shortTime(m.created_at))}</span></div>
+              <pre>${esc(m.content || m.body || "")}</pre>
+            </div>
+          `).join("") || `<div class="muted">No messages</div>`}
+        </div>
+      `;
+    } catch (e) {
+      $("detailBox").innerHTML = `<div class="muted">Failed to load: ${esc(e.message)}</div>`;
+    }
+  }
+
+  $("abortBtn").onclick = async () => {
+    const active = (snapshot?.tasks || []).filter((t) => t.state === "working" || t.state === "submitted");
+    if (!active.length) return alert("진행 중인 태스크가 없습니다.");
+    if (!confirm(`진행 중인 태스크 ${active.length}건을 모두 중단(cancel)할까요?`)) return;
+    await Promise.all(active.map((t) => fetch("/a2a", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...authHeaders() },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tasks/cancel", params: { task_id: t.task_id } })
+    })));
+    refresh();
+  };
+
+  window.addEventListener("resize", drawWires);
+  $("refreshBtn").onclick = refresh;
+  function resetTimer() {
+    if (timer) clearInterval(timer);
+    timer = $("autoToggle").checked ? setInterval(refresh, 3000) : null;
+  }
+  $("autoToggle").onchange = resetTimer;
+
+  refresh();
+  resetTimer();
+  setInterval(() => {
+    document.querySelectorAll(".elapsed-lbl[data-state='working']").forEach((el) => {
+      const s = toMs(el.getAttribute("data-created"));
+      if (s) el.textContent = fmtDur(Date.now() - s);
+    });
+  }, 1000);
+})();
+</script>
+</body>
+</html>
