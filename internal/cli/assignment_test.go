@@ -16,7 +16,11 @@ func TestAskWorkAndRollcallCLI(t *testing.T) {
 	d := &dispatch.Dispatcher{Board: b, Caller: "agy", DefaultCwd: t.TempDir()}
 	ctx := context.Background()
 
-	if _, err := b.ClaimCoordinator("claude", 0, time.Hour, "지휘", []string{"claude", "agy", "codex"}, false); err != nil {
+	if _, err := b.ClaimCoordinator("claude", 0, time.Hour, "지휘", []string{"claude", "agy", "codex"}, false, map[string]board.AgentEligibility{
+		"claude": {Registered: true, Available: true, CoordinatorCapable: true},
+		"agy":    {Registered: true, Available: true, CoordinatorCapable: true},
+		"codex":  {Registered: true, Available: true, CoordinatorCapable: true},
+	}, []string{"claude"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := runAskWorkCmd(ctx, d, d.DefaultCwd, []string{

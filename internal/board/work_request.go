@@ -76,7 +76,7 @@ func (b *Board) RecordWorkRequest(ctx context.Context, req WorkRequest, note str
 		}
 		prepared := prepareWorkRequest(&st, req)
 		content := FormatWorkRequestContent(prepared, note)
-		msg, err := addMessageReply(&st, prepared.FromAgent, prepared.ToAgent, content, IntentRequestWork, prepared.TaskID, "submitted", prepared.Session, "", mode)
+		msg, err := addMessageReply(&st, prepared.FromAgent, prepared.ToAgent, content, IntentRequestWork, prepared.TaskID, "submitted", prepared.Session, "", "", mode)
 		if err != nil {
 			return err
 		}

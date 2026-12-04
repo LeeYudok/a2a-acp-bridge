@@ -13,6 +13,14 @@ import (
 	"github.com/LeeYudok/dok3orchestrator/internal/notify"
 )
 
+func eligibleAgents(ids ...string) map[string]board.AgentEligibility {
+	out := make(map[string]board.AgentEligibility, len(ids))
+	for _, id := range ids {
+		out[id] = board.AgentEligibility{Registered: true, Available: true, CoordinatorCapable: true}
+	}
+	return out
+}
+
 func TestWorkAssignmentPullEscalateForbidAndClaim(t *testing.T) {
 	fastNotifyRetry(t)
 	t.Setenv("A2A_AGENTS_FILE", filepath.Join(t.TempDir(), "agents.json"))
@@ -24,7 +32,7 @@ func TestWorkAssignmentPullEscalateForbidAndClaim(t *testing.T) {
 	ctx := context.Background()
 
 	// claude 가 활성 지휘자다
-	if _, err := d.Board.ClaimCoordinator("claude", 0, time.Hour, "지휘 시작", []string{"claude", "agy", "codex"}, false); err != nil {
+	if _, err := d.Board.ClaimCoordinator("claude", 0, time.Hour, "지휘 시작", []string{"claude", "agy", "codex"}, false, eligibleAgents("claude", "agy", "codex"), []string{"claude"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -112,7 +120,7 @@ func TestAutoRequestWorkOnCompleteAndIdleSession(t *testing.T) {
 	t.Setenv("A2A_AGENTS_FILE", filepath.Join(t.TempDir(), "agents.json"))
 	writeJobsOffContract(t, `{"work_assignment":{"auto_request_work":true,"idle_threshold":"5m","response_timeout":"3m"}}`)
 	d := newTestDispatcher(t, newMockPool(t))
-	if _, err := d.Board.ClaimCoordinator("claude", 0, time.Hour, "지휘", []string{"claude", "agy"}, false); err != nil {
+	if _, err := d.Board.ClaimCoordinator("claude", 0, time.Hour, "지휘", []string{"claude", "agy"}, false, eligibleAgents("claude", "agy"), []string{"claude"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -155,7 +163,7 @@ func TestRollcallAndProgressCheckFlow(t *testing.T) {
 	d.Notifier = rec
 	ctx := context.Background()
 
-	if _, err := d.Board.ClaimCoordinator("claude", 0, time.Hour, "지휘", []string{"claude", "agy", "codex"}, false); err != nil {
+	if _, err := d.Board.ClaimCoordinator("claude", 0, time.Hour, "지휘", []string{"claude", "agy", "codex"}, false, eligibleAgents("claude", "agy", "codex"), []string{"claude"}); err != nil {
 		t.Fatal(err)
 	}
 	// agy 에 열린 세션 2개(하나는 working, 하나는 놀고 있음)

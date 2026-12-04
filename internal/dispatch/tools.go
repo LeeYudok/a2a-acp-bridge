@@ -67,21 +67,25 @@ func Tools() []ToolSchema {
 		},
 		{
 			Name:        "a2a_coordinator_lease",
-			Description: "N-에이전트 오케스트레이터 지휘권 리스(status | claim | renew | handoff)를 coord.json 전용 flock과 expected_term CAS로 처리합니다. status는 vacant/active/expired/handed_off를 함께 반환합니다. claim·renew·handoff에는 식별된 agent_id가 필요합니다.",
+			Description: "N-에이전트 오케스트레이터 지휘권 리스(status | assign | claim | renew | heartbeat | handoff | set_deputy | set_succession | check_absence)를 coord.json 전용 flock과 expected_term CAS로 처리합니다(#105). 지휘권은 현 지휘자의 handoff 또는 운영자(user)의 assign 으로만 바뀌며, 비지휘자의 force 요청은 거절됩니다. 마지막 heartbeat 뒤 coordinator_absent_after(기본 180s)가 지나면 revoked: absent 로 박탈·공지하고 지정 부지휘자 → 승인 승계 목록 순으로 승계합니다.",
 			InputSchema: objectSchema(map[string]any{
-				"action":        enumProp([]string{"status", "claim", "renew", "handoff"}),
-				"agent_id":      strProp("실행 주체 에이전트 slug (status는 생략 가능, claim/renew/handoff는 필수)"),
-				"to_agent":      strProp("이양 대상 에이전트 slug (handoff 전용, 생략 시 개방 이양 *)"),
-				"expected_term": map[string]any{"type": "integer", "description": "CAS 검증용 현재 term 번호 (claim/renew/handoff 모두 필수)"},
+				"action":        enumProp([]string{"status", "assign", "claim", "renew", "heartbeat", "handoff", "set_deputy", "set_succession", "check_absence"}),
+				"agent_id":      strProp("실행 주체 에이전트 slug (status/check_absence 외에는 필요)"),
+				"to_agent":      strProp("대상 에이전트 slug (assign/handoff/set_deputy 전용, handoff 에서 생략 시 개방 이양 *, set_deputy 에서 생략 시 해제)"),
+				"expected_term": map[string]any{"type": "integer", "description": "CAS 검증용 현재 term 번호 (claim/renew/handoff 필수)"},
 				"ttl_seconds":   map[string]any{"type": "integer", "description": "리스 유효 시간(초, 기본 3600)"},
-				"reason":        strProp("선점·페일오버·이양 사유 (활성 리스 force 시 필수)"),
+				"reason":        strProp("지정·승계·이양·부지휘자 사유"),
 				"active_agents": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "현재 활성 에이전트 풀"},
-				"force":         map[string]any{"type": "boolean", "description": "만료 전 장애 페일오버 강제 승계 허용"},
+				"succession":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "운영자 사전 승인 승계 우선순위 목록 (set_succession 전용)"},
+				"availability":  enumProp([]string{"available", "limited", "unavailable", "unknown"}),
+				"resume_at":     strProp("가용성 재개 예정 시각 (RFC3339, heartbeat/renew 선택)"),
+				"status_reason": strProp("가용성 사유 (민감정보 제외, heartbeat/renew 선택)"),
+				"force":         map[string]any{"type": "boolean", "description": "비지휘자의 force 요청은 항상 거절됩니다(#105)"},
 			}, "action"),
 		},
 		{
 			Name:        "a2a_delegate_to_agent",
-			Description: "등록된 Agent Card의 executor 설정으로 에이전트에 작업을 위임합니다. ACP 상주 세션, Codex, Claude, Pi(멀티턴/세션 재개) 및 일반 CLI를 같은 경로로 실행합니다. 프롬프트 계약(#98): prompt에 `## 목표`·근거 자료·범위·금지 구역·검증·보고 형식(EVIDENCE/UNVERIFIED)을 넣고, 리뷰면 대상 커밋 SHA·관점을 넣습니다. 빠지면 기본 enforce 로 거절되고 빠진 항목을 알려 줍니다. 빈 틀은 CLI prompt-template 을 쓰세요.",
+			Description: "등록된 Agent Card의 executor 설정으로 에이전트에 작업을 위임합니다. ACP 상주 세션, Codex, Claude, Pi(멀티턴/세션 재개) 및 일반 CLI를 같은 경로로 실행합니다. 프롬프트 계약(#98·#114): prompt에 `## 목표`·근거 자료·범위·금지 구역·검증·보고 형식(EVIDENCE/UNVERIFIED)을 넣고, 리뷰면 대상 커밋 SHA·관점을 넣습니다. 빠지면 기본 enforce 로 거절되고 빠진 항목을 알려 줍니다. 워커 프롬프트에는 자율 실행 원칙(사용자 되묻기 금지·현 지휘자 보드 질의·예외만 에스컬레이션)과 보고 계약이 자동 부착됩니다. 빈 틀은 CLI prompt-template 을 쓰세요.",
 			InputSchema: objectSchema(withJobProps(map[string]any{
 				"worktree_base":   strProp("Git revision for a new task checkout (e.g. HEAD)"),
 				"agent_id":        enumProp(agents.IDs()),
@@ -156,15 +160,53 @@ func Tools() []ToolSchema {
 		},
 		{
 			Name:        "a2a_send_message",
-			Description: "공유 A2A 메시지 보드에 다른 에이전트(agy, codex, claude) 앞으로 메시지/태스크를 남깁니다. 메시지 계약(#102): delegate 는 목표·근거 자료·범위(물을 것)·제약·답 형식, review·reply 는 EVIDENCE(파일:줄·URL·커밋·명령)·UNVERIFIED 줄이 필요합니다. 빠지면 warnings·contract_missing 에 기록되고, jobs.json message_contract=enforce 면 거절됩니다. 답은 reply_to 로 원 메시지에 잇습니다.",
+			Description: "공유 A2A 메시지 보드에 다른 에이전트(agy, codex, claude) 앞으로 메시지/태스크를 남깁니다. to_session 을 주면 등록된 대화형 세션(a2a_register_session) 하나로만 라우팅되어 같은 에이전트의 여러 창 중 하나만 깨어납니다(#91). 메시지 계약(#102): delegate 는 목표·근거 자료·범위(물을 것)·제약·답 형식, review·reply 는 EVIDENCE(파일:줄·URL·커밋·명령)·UNVERIFIED 줄이 필요합니다. 빠지면 warnings·contract_missing 에 기록되고, jobs.json message_contract=enforce 면 거절됩니다. 답은 reply_to 로 원 메시지에 잇습니다.",
 			InputSchema: objectSchema(map[string]any{
 				"from_agent": fromProp(),
 				"to_agent":   enumProp(agents.IDs()),
+				"to_session": strProp("대상 대화형 세션 ID (선택, a2a_register_session 이 준 값). 주면 수신은 세션 단위로 라우팅된다"),
 				"content":    strProp("전달할 메시지 본문"),
 				"intent":     enumProp(intentEnum),
 				"task_id":    strProp("연결할 태스크 ID (선택)"),
 				"reply_to":   strProp("답하는 메시지 ID(선택). 주면 원 메시지의 task_id 를 이어 쓰고, to_agent 를 비우면 원 발신자에게 보낸다"),
 			}, "content"),
+		},
+		{
+			Name:        "a2a_register_session",
+			Description: "대화형 에이전트 창 하나를 보드 세션 레지스트리에 등록합니다(#91). 대화형 세션은 자기 창을 가리키는 session_id 를 받아 두고 a2a_wait_message 로 대기합니다. session_id 를 비우면 같은 에이전트·작업 폴더의 열린 세션을 재사용하거나 새로 만듭니다.",
+			InputSchema: objectSchema(map[string]any{
+				"agent_id":   enumProp(agents.Senders()),
+				"session_id": strProp("이 창의 세션 ID (선택, 생략하면 새로 발급)"),
+				"workspace":  strProp("창의 작업 폴더 (선택, 기본: 현재 디렉터리)"),
+				"from_agent": fromProp(),
+			}, "agent_id"),
+		},
+		{
+			Name:        "a2a_list_sessions",
+			Description: "등록된 대화형 에이전트 세션 목록을 조회합니다(#91). 대기 중인 창을 골라 to_session 으로 직접 보낼 때 씁니다.",
+			InputSchema: objectSchema(map[string]any{
+				"include_closed": map[string]any{"type": "boolean", "description": "닫힌 세션 포함 (기본 false)"},
+			}),
+		},
+		{
+			Name:        "a2a_close_session",
+			Description: "대화형 에이전트 세션을 닫힘 처리합니다(#91). 창을 닫을 때 대기 목록에서 빼 두면 라우팅이 헷갈리지 않습니다.",
+			InputSchema: objectSchema(map[string]any{
+				"session_id": strProp("닫을 세션 ID"),
+			}, "session_id"),
+		},
+		{
+			Name:        "a2a_wait_message",
+			Description: "대상 앞으로 메시지가 올 때까지 보드를 폴링해 기다립니다(Long-Poll, #91). 대화형 AGY 창이 이 도구를 백그라운드 태스크로 한 번 띄워 두면, 다른 에이전트가 메시지를 보내는 순간 태스크가 끝나며 사용자 입력 없이 깨어납니다. 기다린 시간 뒤에도 메시지가 없으면 timed_out=true 로 돌아옵니다.",
+			InputSchema: objectSchema(map[string]any{
+				"session_id":      strProp("대기할 대화형 세션 ID (선택)"),
+				"agent_id":        enumProp(agents.Senders()),
+				"timeout_ms":      map[string]any{"type": "integer", "description": "최대 대기 시간(밀리초, 0~600000, 기본 30000)"},
+				"timeout_seconds": map[string]any{"type": "integer", "description": "최대 대기 시간(초, 0~600). timeout_ms 가 있으면 무시"},
+				"unread_only":     map[string]any{"type": "boolean", "description": "기본 true. 읽은 메시지는 대기 대상에서 뺍니다"},
+				"mark_read":       map[string]any{"type": "boolean", "description": "기본 true. 돌려준 메시지를 읽음 처리합니다"},
+				"from_agent":      fromProp(),
+			}),
 		},
 		{
 			Name:        "a2a_receive_messages",

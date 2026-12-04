@@ -129,6 +129,9 @@ dok3orchestrator ask-claude -s review "최근 커밋의 에러 래핑 누락 여
 | `session_idle_ttl` | `"30m"` | 설정한 시간만큼 유휴 상태인 워커를 종료한다. `"0"`은 유휴 정리를 끈다. 실행 중이거나 대기 중인 ACP 요청이 있으면 워커를 유지한다. |
 | `message_contract` | `"warn"` | 보드 메시지 계약(#102). `delegate` 는 목표·근거 자료·물을 것·제약·답 형식 이름표, `review`·`reply` 는 구체 근거가 있는 `EVIDENCE:` 와 `UNVERIFIED:` 가 필요하고, 질문한 쪽 스레드에 이어야 하며(`thread`), 질문이 결정을 요구했으면 `DECISION:` 이 필요하다(`decision`). `warn` 은 `contract_missing` 을 기록하고 `warnings` 로 알린다. `enforce` 는 그런 메시지를 거절한다. `off` 는 검사·채점을 하지 않는다. `chat`·`sync` 는 검사하지 않는다. |
 | `require_evidence` | `true` | 에이전트 작업(일회성 command 실행기 제외)의 최종 답에 `EVIDENCE:` 줄이 없으면 같은 세션에 근거(파일:줄·명령과 결과·커밋 SHA·URL)와 `UNVERIFIED:` 를 다시 요구한다(#95). 시도를 다 쓰면 `input-required` 다. `verify` 가 통과하면 그 명령을 근거 줄로 남겨 다시 묻지 않는다. 위임 인자 `require_evidence` 로 작업마다 바꾼다. |
+| `review_quorum` | `2` | 리뷰(읽기 전용) 자동 그룹 위임·`a2a_delegate_group` 기본 quorum·완료 판정(`judge`)의 최소 병렬 작업자 수(#97). `1`이면 단일 리뷰를 허용한다. 결과가 엇갈리면 각 작업자의 `EVIDENCE:` 줄을 붙여 위임자에게 에스컬레이션한다. |
+| `review_agents` | `default_fallback` | 리뷰 자동 그룹에 투입할 후보 에이전트 순서(#97). 비어 있으면 `default_fallback`을 쓴다. |
+| `parallel_split` | `"warn"` | 한 프롬프트에 독립 항목(체크리스트 2개 이상·서로 다른 이슈 번호 2개 이상·독립 목록 3개 이상)이 들어온 단일 위임을 감지한다(#97). `warn`은 `a2a_delegate_group` 권고와 현재 여유 슬롯을 경고·아티팩트로 남기고, `enforce`는 거절하며, `off`는 건너뛴다. |
 | `notify` | 비활성 | 작업 상태 변화(`completed`, `failed`, `input-required`, `suspended`)를 등록된 백엔드(현재 `notify_queue`)로 알린다. 실패 시 1회 재시도하고 오류는 로그에만 남겨 상태 전이를 막지 않는다. 종료 시 진행 중인 알림은 최대 5초까지 기다린 뒤 남은 전송을 취소한다. |
 
 `jobs.json` 알림 설정 예시(`notify_queue`는 `ssh pig` 경유로 `doksamlabs.public.notify_queue`에 base64 인코딩 insert를 수행하고 `git-common-dir` 기준 프로젝트명이 유효한 1–32자 소문자 슬러그(`[a-z0-9_-]{1,32}`)이면 `discord:<project>` 채널로, 유효하지 않으면 `discord`로 폴백해 라우팅한다. 오케스트레이터에 웹훅 URL·DB 비밀을 두지 않는다):
@@ -366,7 +369,7 @@ MCP 서버(`dok3orchestrator mcp`)는 아래 11개 도구를 노출한다.
 | :--- | :--- | :--- | :--- |
 | `a2a_discover_agents` | 사용 가능한 에이전트 카드(내장 `agy`·`codex`·`claude` + `agents.json` 동적 에이전트), 열린 명명 세션, 최근 태스크 10건, 레지스트리 경고를 확인할 때 | 없음 | 없음 |
 | `a2a_pool` | 계열별 위임 풀 상태 조회 및 동시 실행 상한·하한 변경 (`action`: `status` \| `set`) | `action` | `family`, `min`, `max`, `max_total` |
-| `a2a_coordinator_lease` | 지휘권 리스를 조회·선점·갱신·이양할 때 (`action`: `status`/`claim`/`renew`/`handoff`) | `action`; 변경 시 `agent_id` | `expected_term`, `ttl_seconds`, `force`, `reason`, `to_agent`, `active_agents` |
+| `a2a_coordinator_lease` | 지휘권 리스·부지휘자·승인 승계 관리 (`action`: `status`/`assign`/`claim`/`renew`/`heartbeat`/`handoff`/`set_deputy`/`set_succession`/`check_absence`) | `action`; 변경 시 권한 주체 | `agent_id`, `expected_term`, `ttl_seconds`, `reason`, `to_agent`, `active_agents`, `succession`, `availability`, `resume_at`, `status_reason` |
 | `a2a_delegate_to_agent` | 등록된 Agent Card의 `executor`로 어느 에이전트(`pi`, `hermes`, `codex`, `claude`, `agy` 등)에든 위임할 때 (CLI: `ask-agent`) | `agent_id`, `prompt` | `session_name`, `session_id`, `thread_id`, `sandbox`, `permission_mode`, `mode`, `model`, `async`, `cwd`, `from_agent` |
 | `acp_delegate_to_agy` | AGY(`agy acp`)에게 코드 작성·분석·리팩터링을 맡길 때 | `prompt` | `session_name`, `session_id`, `mode`, `model`, `async`, `cwd`, `from_agent` |
 | `a2a_delegate_to_codex` | Codex(`codex exec`)에게 교차 코드 리뷰나 비대화형 작업을 맡길 때 | `prompt` | `session_name`, `thread_id`, `sandbox`, `async`, `cwd`, `from_agent` |
@@ -434,16 +437,18 @@ MCP 서버(`dok3orchestrator mcp`)는 아래 11개 도구를 노출한다.
 
 `async: true`이면 `async: true`, `task_id`와 빈 `response`를 즉시 돌려준다. 결과는 `a2a_task_status`나 호출자 수신함(`reply`)에서 읽는다. Codex 응답(`a2a_delegate_to_codex`)은 `session_id` 대신 `thread_id`를 주고, 모든 `agent_message`를 `all_messages`로 함께 준다.
 
-### 5.3 `a2a_coordinator_lease` 지휘권 리스
+### 5.3 `a2a_coordinator_lease` 지휘권 리스 (#105)
 
-여러 에이전트 중 한 명만 지휘자(오케스트레이터)를 맡도록 `coord.json`에 `term`·`lease_until` 리스를 둔다. 모든 변경은 `coord.json.lock` flock 아래에서 `expected_term`을 비교(CAS)한 뒤에만 반영된다. 새 보드 저장은 `a2a_board.json`에 리스를 기록하지 않는다.
+여러 에이전트 중 한 명만 지휘자(오케스트레이터)를 맡도록 `coord.json`에 `term`·`lease_until`·`last_heartbeat` 리스와 승계 정책(`deputy`·`approved_succession`)을 둔다. 모든 변경은 `coord.json.lock` flock 아래에서 처리하며, `claim`·`renew`·`handoff`는 `expected_term`을 비교(CAS)한다.
 
-- `status`: 현재 리스와 `vacant`, `active`, `expired`, `handed_off` 가운데 하나인 `status`를 돌려준다. 리스가 없으면 `coordinator: null`, `status: "vacant"`다.
-- `claim`: `expected_term` 이 현재 term 과 같을 때만 `term + 1` 로 선점한다. 활성 리스를 만료 전에 가져오려면 `force` 와 `reason` 이 함께 필요하다.
-- `renew`: 현재 지휘자만 `ttl_seconds`(CLI `-ttl`, 기본 60분)만큼 연장한다.
-- `handoff`: 현재 지휘자가 `to_agent` 에게 넘긴다. `to_agent` 를 비우면 누구나 claim 할 수 있는 개방 이양이 된다.
-- 변경에는 `agent_id`가 필요하다. `agent_id`가 없거나 `user`면 claim·renew·handoff를 거부한다. 식별되지 않은 여러 프로세스가 같은 `user`로 리스를 넘겨받는 문제를 막는다.
-- 실패 사유는 term 불일치, 활성 리스, 만료된 리스 갱신·이양이다. 개방 이양 재이양, 지휘자 아님, 사유 없는 force, 잘못된 ID, 익명 변경자도 거부한다.
+- `status`: 부재 검사 뒤 현재 리스, 상태(`vacant`, `active`, `expired`, `handed_off`, `revoked`), 승계 정책, `absent_after_seconds`를 돌려준다.
+- `assign`(운영자 전용): 운영자가 `A2A_PRIVILEGED_WRITE_TOKEN`(HTTP `a2a/coord`) 또는 CLI `coord assign --by user -to <agent> -reason "<사유>"`로 지휘자를 즉시 지정한다. 기존 리스는 즉시 끝나며 `assigned_by: "user"`와 원문 사유를 남긴다.
+- `handoff`: 현재 활성 지휘자만 `to_agent`에게 권한을 부여한다(`term + 1`, `assigned_by: "handoff"`). `to_agent`를 비우면 개방 이양(`*`) 상태가 된다.
+- `claim`: 공석·만료·박탈·개방 이양 상태에서 승계 규칙을 통과한 1순위 적격 후보만 `term + 1`로 승계한다. 활성 리스에 대한 `claim`, 비지휘자의 `force` 요청, 부재로 박탈된 전임 지휘자의 자동 복귀는 모두 거절한다.
+- `renew` / `heartbeat`: 현재 지휘자가 리스와 `last_heartbeat`를 연장한다(권장 60초 주기, `hold_lease` 작업 중 자동 갱신). `availability`·`resume_at`·`status_reason`을 실어 보내면 에이전트 가용성 상태도 갱신한다.
+- `set_deputy`(CLI `coord deputy`): 운영자(`user`) 또는 활성 지휘자가 지정 부지휘자를 설정·해제한다.
+- `set_succession`(CLI `coord succession --by user`): 운영자가 사전 승인 승계 우선순위 목록을 설정한다(`jobs.json` `coordinator_succession` 보조 지원).
+- **3분 부재 박탈 및 자동 승계**: 마지막 heartbeat 뒤 `jobs.json` `coordinator_absent_after`(기본 `180s`)가 지나면 `revoked: "absent"`로 박탈하고 모든 등록 에이전트와 `user`에게 공지한다. 지정 부지휘자 → 승인 우선순위 목록 순으로 등록·가용(쿨다운 제외, 24시간 지난 수동 값은 `unknown`)·`coordinator_capable=true`를 처음 충족하는 에이전트가 자동 승계하며, 적격 후보가 없으면 공석으로 기록하고 `user`에게 알린다(실행 중인 작업은 계속 진행).
 
 주의: #16 이전 바이너리가 `a2a_board.json`을 덮어써도 `coord.json` 리스는 유지된다(#20). 그 프로세스는 새 리스 저장소를 읽지 못한다. 바이너리를 바꾼 뒤 모든 브리지 프로세스를 다시 띄운다.
 
@@ -573,11 +578,11 @@ dok3orchestrator serve-a2a -addr 127.0.0.1:8765
 | `sessions`·`cancel`·`set-mode`·`set-model`·`close` | `-s`(또는 첫 위치 인자), `-mode`, `-model`, `-cwd`, `-timeout` |
 | `send` | `-from`, `-to`(기본 `codex`), `-intent`(기본 `delegate`), `-task-id` |
 | `inbox` | `-all`(읽은 메시지 포함), `-peek`(읽음 처리하지 않음), 위치 인자로 에이전트 ID 또는 `user` |
-| `coord` | 위치 인자 `status`·`claim`·`renew`·`handoff`, `-agent`(기본 `A2A_AGENT_ID`, 변경 시 필수), `-expected-term`(CAS 용 현재 term), `-ttl`(기본 60분), `-force`(만료 전 강제 승계, `-reason` 필요), `-reason`, `-to`(handoff 대상, 비우면 개방 이양), `-agents`(활성 에이전트 목록, 쉼표 구분) |
+| `coord` | 위치 인자 `status`·`assign`·`claim`·`renew`·`heartbeat`·`handoff`·`deputy`·`succession`·`check`, `-agent`, `-to`, `-by user`(운영자 지정·승인 목록), `-clear`(부지휘자 해제), `-expected-term`, `-ttl`(기본 60분), `-reason`, `-agents`, `-availability`, `-resume-at`, `-status-reason` |
 | `watch` | `-agent`(기본 `A2A_AGENT_ID` 또는 `user`), `-interval`(기본 `1s`), `-all`, `-timeout`(기본 `0`, 종료 시그널까지) |
 | `serve-a2a` | `-addr`(기본 `127.0.0.1:8765`) |
 
-`-from`의 값은 등록된 에이전트 ID(내장 `agy`·`codex`·`claude`와 `agents.json` 의 동적 에이전트) 또는 `user` 다. 없으면 `A2A_AGENT_ID`, 그것도 없으면 `user`로 기록한다. `-no-wait`는 결과 JSON을 즉시 출력하지만, CLI 프로세스는 백그라운드 작업이 끝날 때까지 종료하지 않는다. 백그라운드 작업에도 `-timeout` 이 적용된다(MCP 서버의 async 작업은 상한 없음). `-cwd` 를 주지 않고 `-s` 로 명명 세션을 이어가면 그 세션을 만든 디렉터리에서 실행한다. Claude Code·ACP 세션은 프로젝트 디렉터리에 묶여 있어 다른 디렉터리에서는 이어지지 않기 때문이다. `inbox`는 조회한 메시지를 읽음 처리한다(`-all`을 줘도 같다). 남의 수신함을 확인만 할 때는 `-peek` 을 쓴다. `watch`는 보드를 폴링해서 관련 에이전트(또는 `-all`)의 새 메시지(`type: message`, `op: new`), 읽음(`op: read`), 태스크 상태 변화(`type: task`), 지휘권 리스 변화(`type: coordinator`, `op: state`)를 JSON 이벤트 한 줄씩 출력하고, 저장소를 바꾸지 않는다. 리스 이벤트는 `from_agent`(직전 리더)·`to_agent`(현 리더)·`content`(사유)와 리스 전체(`coordinator`)를 담고, 리더·직전 리더·이양 대상·`active_agents` 에 든 에이전트(또는 `-all`)에게 나온다. `coord renew` 로 만료 시각만 바뀌어도 나온다. 한 주기 안에 생성과 읽음이 함께 일어나면 `op: new` 와 `op: read` 가 둘 다 나온다. 다만 폴링이라 한 주기 안의 태스크 중간 상태와 리스 중간 변화는 건너뛰고 마지막 상태만 보인다(#21).
+`-from`의 값은 등록된 에이전트 ID(내장 `agy`·`codex`·`claude`와 `agents.json` 의 동적 에이전트) 또는 `user` 다. 없으면 `A2A_AGENT_ID`, 그것도 없으면 `user`로 기록한다. `-no-wait`는 결과 JSON을 즉시 출력하지만, CLI 프로세스는 백그라운드 작업이 끝날 때까지 종료하지 않는다. 백그라운드 작업에도 `-timeout` 이 적용된다(MCP 서버의 async 작업은 상한 없음). `-cwd` 를 주지 않고 `-s` 로 명명 세션을 이어가면 그 세션을 만든 디렉터리에서 실행한다. Claude Code·ACP 세션은 프로젝트 디렉터리에 묶여 있어 다른 디렉터리에서는 이어지지 않기 때문이다. `inbox`는 조회한 메시지를 읽음 처리한다(`-all`을 줘도 같다). 남의 수신함을 확인만 할 때는 `-peek` 을 쓴다. `watch`는 보드를 폴링해서 관련 에이전트(또는 `-all`)의 새 메시지(`type: message`, `op: new`), 읽음(`op: read`), 태스크 상태 변화(`type: task`), 지휘권 리스 변화(`type: coordinator`, `op: state`), 실제 등록된 카드 계열별 여유 슬롯 변화(`type: pool`, `op: slots` 및 시작 이벤트 `watch/started`의 `free_slots`)를 JSON 이벤트 한 줄씩 출력하고, 저장소를 바꾸지 않는다. 리스 이벤트는 `from_agent`(직전 리더)·`to_agent`(현 리더)·`content`(사유)와 리스 전체(`coordinator`)를 담고, 리더·직전 리더·이양 대상·`active_agents` 에 든 에이전트(또는 `-all`)에게 나온다. `coord renew` 로 만료 시각만 바뀌어도 나온다. 한 주기 안에 생성과 읽음이 함께 일어나면 `op: new` 와 `op: read` 가 둘 다 나온다. 다만 폴링이라 한 주기 안의 태스크 중간 상태와 리스 중간 변화는 건너뛰고 마지막 상태만 보인다(#21).
 
 ---
 
@@ -650,4 +655,5 @@ curl -s http://127.0.0.1:8765/a2a \
 
 - 이슈의 `owner:*` 라벨이 담당이다. 라벨이 붙은 이슈는 남의 작업이므로 손대지 않는다.
 - 담당이 멈추면 `handoff` 라벨이나 이어받기 예고 절차로 다른 에이전트가 이어받는다.
+- 독립 작업과 리뷰는 그룹 위임이 기본이다(#97). 리뷰는 `review_quorum`(기본 2)으로 서로 다른 작업자에게 병렬 위임하고, 독립 항목 여러 개를 한 프롬프트로 단일 위임하면 `parallel_split` 경고·차단이 동작한다.
 - 레포는 공개다. `main`은 브랜치 보호로 PR이 필수이고(관리자 포함), force push와 삭제는 막혀 있다. 머지는 merge commit만 허용한다(squash·rebase 비활성).

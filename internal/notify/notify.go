@@ -52,14 +52,23 @@ type Event struct {
 	Duration time.Duration
 }
 
-// Config 는 jobs.json 의 notify 설정이다. 웹훅 URL·DB 비밀은 여기에 두지 않는다.
+// Config 는 jobs.json 의 notify 설정이다. 비밀값은 직접 두지 않고 환경변수나 파일로 참조한다.
 type Config struct {
-	Enabled bool     `json:"enabled"`
-	Backend string   `json:"backend,omitempty"`
-	States  []string `json:"states,omitempty"`
-	Host    string   `json:"host,omitempty"`
-	Source  string   `json:"source,omitempty"`
-	DB      string   `json:"db,omitempty"`
+	Enabled         bool     `json:"enabled"`
+	Backend         string   `json:"backend,omitempty"`
+	States          []string `json:"states,omitempty"`
+	Host            string   `json:"host,omitempty"`
+	Source          string   `json:"source,omitempty"`
+	DB              string   `json:"db,omitempty"`
+	WebhookURLEnv   string   `json:"webhook_url_env,omitempty"`
+	WebhookURLFile  string   `json:"webhook_url_file,omitempty"`
+	BotTokenEnv     string   `json:"bot_token_env,omitempty"`
+	BotTokenFile    string   `json:"bot_token_file,omitempty"`
+	AccessTokenEnv  string   `json:"access_token_env,omitempty"`
+	AccessTokenFile string   `json:"access_token_file,omitempty"`
+	ChatID          string   `json:"chat_id,omitempty"`
+	LinkURL         string   `json:"link_url,omitempty"`
+	Command         []string `json:"command,omitempty"`
 }
 
 // Notifier 는 작업 상태 변화 이벤트를 외부 알림 채널로 보낸다.
@@ -129,6 +138,9 @@ func (c Config) Validate() error {
 		name := c.backendName()
 		if _, ok := lookupBackend(name); !ok {
 			return fmt.Errorf("%w: %q", ErrUnknownBackend, name)
+		}
+		if err := validateBackendConfig(name, c); err != nil {
+			return err
 		}
 	}
 	return nil

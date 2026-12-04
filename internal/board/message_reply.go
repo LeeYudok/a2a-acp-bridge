@@ -56,7 +56,7 @@ func (b *Board) SendContractMessage(ctx context.Context, msg Message, operator b
 		if msg.Intent == "reply" {
 			state = replyTaskState(st.Messages, msg.ReplyTo)
 		}
-		msg, err = addMessageReply(&st, msg.FromAgent, msg.ToAgent, msg.Content, msg.Intent, msg.TaskID, state, "", msg.ReplyTo, mode)
+		msg, err = addMessageReply(&st, msg.FromAgent, msg.ToAgent, msg.Content, msg.Intent, msg.TaskID, state, "", msg.ReplyTo, msg.ToSession, mode)
 		if err != nil {
 			return err
 		}
@@ -125,7 +125,7 @@ func (b *Board) SendReplyContext(ctx context.Context, fromAgent, toAgent, conten
 		if intent == "reply" {
 			state = replyTaskState(st.Messages, msg.ReplyTo)
 		}
-		msg, err = addMessageReply(&st, msg.FromAgent, msg.ToAgent, msg.Content, msg.Intent, msg.TaskID, state, "", msg.ReplyTo, MessageContract())
+		msg, err = addMessageReply(&st, msg.FromAgent, msg.ToAgent, msg.Content, msg.Intent, msg.TaskID, state, "", msg.ReplyTo, "", MessageContract())
 		if err != nil {
 			return err
 		}

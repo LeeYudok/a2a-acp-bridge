@@ -108,7 +108,7 @@ func (b *Board) StartRollcall(initiator, kind string, specs []RollcallTargetSpec
 					prevUpdated = st.Tasks[idx].UpdatedAt
 				}
 			}
-			msg, err := addMessageReply(&st, initiator, spec.Agent, prompt, intent, spec.TaskID, "", spec.Session, "", MessageContract())
+			msg, err := addMessageReply(&st, initiator, spec.Agent, prompt, intent, spec.TaskID, "", spec.Session, "", "", MessageContract())
 			if err != nil {
 				return err
 			}
