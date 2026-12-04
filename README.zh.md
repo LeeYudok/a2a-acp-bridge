@@ -129,9 +129,9 @@ dok3orchestrator ask-claude -s review "检查最近提交是否遗漏错误包�
 | `session_idle_ttl` | `"30m"` | 空闲达到指定时长时终止工作进程。`"0"` 禁用空闲清理。有正在执行或排队请求的进程会继续保留。 |
 | `message_contract` | `"warn"` | 看板消息契约（#102）。`delegate` 需要目标、依据材料、要问的事、约束和回复格式，`review`/`reply` 需要具体的 `EVIDENCE:` 和 `UNVERIFIED:`。`warn` 记录 `contract_missing` 并返回 `warnings`，`enforce` 拒绝，`off` 不检查也不评分。`chat`/`sync` 不检查。 |
 | `require_evidence` | `true` | `until_done` 任务的最终回复没有 `EVIDENCE:` 时，在同一会话中再次要求依据和 `UNVERIFIED:`（#95）。尝试次数用完则为 `input-required`。 |
-| `notify` | 禁用 | 通过已注册的后端（当前为 `notify_queue`）发送任务状态通知（`completed`、`failed`、`input-required`、`suspended`）。失败后重试一次，仅记录日志，不阻塞任务状态转换。 |
+| `notify` | 禁用 | 通过已注册的后端（当前为 `notify_queue`）发送任务状态通知（`completed`、`failed`、`input-required`、`suspended`）。失败后重试一次，仅记录日志，不阻塞任务状态转换。关闭时最多等待 5 秒让进行中的通知完成，超时后取消剩余发送。 |
 
-`jobs.json` 通知配置示例（`notify_queue` 通过 `ssh pig` 以 base64 编码写入 `doksamlabs.public.notify_queue`，并按 `git-common-dir` 路由到 `discord:<project>`；编排器不保存 Webhook URL 或数据库凭据）：
+`jobs.json` 通知配置示例（`notify_queue` 通过 `ssh pig` 以 base64 编码写入 `doksamlabs.public.notify_queue`，按 `git-common-dir` 解析的项目名为有效的 1–32 位小写 slug（`[a-z0-9_-]{1,32}`）时路由到 `discord:<project>`，无效时回退到 `discord`；编排器不保存 Webhook URL 或数据库凭据）：
 
 ```json
 {
