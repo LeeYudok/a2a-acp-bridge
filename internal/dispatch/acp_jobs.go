@@ -30,7 +30,8 @@ type jobRun struct {
 	prompt        string
 	sessionPolicy *jobsConfig
 	// contract 는 위임 프롬프트 계약 검사 결과다(#98). warn 경고는 응답과 완료 답장에 남긴다
-	contract PromptContractReport
+	contract     PromptContractReport
+	extraWarning string // 병렬 분해·리뷰 quorum 미달 경고(#97)
 	// verifyFirst 는 검증 단계에서 멈춘 작업을 턴 없이 검증부터 잇게 한다
 	verifyFirst bool
 	// strict 는 턴마다 기록된 세션에 다시 붙고, 붙지 못하면 새 세션으로 넘어가지 않는다
@@ -51,8 +52,8 @@ func (d *Dispatcher) runJob(ctx context.Context, r jobRun) (AgyDelegateResult, e
 	}
 	r.configureSessionPool()
 	out, err := d.runJobLoop(ctx, &r)
-	// 프롬프트 계약 경고(#98)를 응답에 남긴다. 오류·대체 넘김 뒤 응답이라도 붙인다.
-	out.BoardWarning = joinWarnings(out.BoardWarning, r.contract.Warning)
+	// 프롬프트 계약·병렬 분해 경고(#97·#98)를 응답에 남긴다. 오류·대체 넘김 뒤 응답이라도 붙인다.
+	out.BoardWarning = joinWarnings(out.BoardWarning, joinWarnings(r.contract.Warning, r.extraWarning))
 	out.Agent, out.Protocol, out.recovered = r.agentID, r.backend.protocol(), r.recovered
 	return out, err
 }
@@ -177,6 +178,7 @@ func (d *Dispatcher) runJobTurn(ctx context.Context, r *jobRun, job board.TaskJo
 			return nil
 		})
 	})
+	t.newSession = false
 	if err != nil {
 		return res, d.turnError(ctx, r, job, err)
 	}
@@ -246,9 +248,9 @@ func (d *Dispatcher) closeJob(r *jobRun, res jobTurn, state, content string, mut
 	if state == "canceled" && strings.TrimSpace(content) == "" {
 		content = "(취소됨: 응답 없음)"
 	}
-	// 프롬프트 계약 경고(#98)는 완료 답장에도 남겨 위임자가 볼 수 있게 한다.
-	if r.contract.Warning != "" {
-		content = strings.TrimSpace(content + "\n\n" + r.contract.Warning)
+	// 프롬프트 계약·병렬 분해 경고(#97·#98)는 완료 답장에도 남겨 위임자가 볼 수 있게 한다.
+	if w := joinWarnings(r.contract.Warning, r.extraWarning); w != "" {
+		content = strings.TrimSpace(content + "\n\n" + w)
 	}
 	keepSession := r.t.sessionName != ""
 	update := func(job *board.TaskJob) {

@@ -22,7 +22,7 @@
 | `internal/board` | 공유 보드(태스크·메시지·명명 세션)와 `coord.json` 지휘권 리스, 파일별 flock + 임시 파일 원자 저장 |
 | `internal/agents` | Agent Card, 내장·동적(`agents.json`) 에이전트 레지스트리, MCP clientInfo 추정 |
 | `internal/monitor` | 공유 보드와 지휘권 리스에서 본문·제목·`cwd`·세션 ID를 뺀 읽기 전용 모니터링 스냅샷을 만든다 |
-| `internal/notify` | 작업 상태 알림(`Notifier` 인터페이스·백엔드 레지스트리·`notify_queue` ssh→pig PG 백엔드) |
+| `internal/notify` | 작업 상태 알림(`Notifier` 인터페이스·백엔드 레지스트리·`notify_queue`·`discord`·`telegram`·`kakao`·`webhook`·`command` 백엔드, env/0600 비밀 파일 해석·비노출 마스킹) |
 | `internal/mcp`, `internal/a2a` | MCP stdio 동시 요청·취소 처리, A2A HTTP 서버 |
 | `internal/datadir` | 데이터 폴더(`~/.local/share/dok3orchestrator`) 위치, 옛 `dok3-orchestrator` 폴더 이동(심링크 없음) |
 | `internal/jsonrpc`, `internal/gate` | 공용 JSON-RPC 요청 타입, 개인 게이트 감지 |
@@ -100,7 +100,7 @@ scripts/check-agents-yaml.sh   # AGENTS.yaml 검증(python3 + PyYAML)
 - 발신자를 밝힌다: `A2A_AGENT_ID=<나>` 를 두거나 `-from <나>` 를 준다. 없으면 보드에 `user` 로 기록된다.
 - 받는 쪽 수신함: `dok3orchestrator inbox [-peek] <agy|codex|claude|user|<agent_id>>` (`-peek` 은 읽음 표시 없이 조회한다).
 - 서로 다른 `CODEX_HOME` 을 쓰는 Codex끼리는 `A2A_CODEX_HOME` 으로 대상 Codex 홈을 고정한다. 이 값은 브리지가 실행하는 `codex exec` 자식에만 적용된다.
-- 실시간 변화 감시: `dok3orchestrator watch`(기본 1초 폴링, `-interval`·`-agent`·`-all`·`-timeout`). 새 메시지·읽음·태스크 상태·지휘권 리스 변화를 JSON 이벤트 한 줄로 출력한다. 폴링이라 한 주기 안의 중간 상태는 건너뛴다.
+- 실시간 변화 감시: `dok3orchestrator watch`(기본 1초 폴링, `-interval`·`-agent`·`-all`·`-timeout`). 새 메시지·읽음·태스크 상태·지휘권 리스·등록 카드 계열별 여유 슬롯 변화(`pool/slots` 및 시작 이벤트 `free_slots`)를 JSON 이벤트 한 줄로 출력한다. 폴링이라 한 주기 안의 중간 상태는 건너뛴다.
 - 서로에게 일을 맡길 때: `ask-agy`·`ask-codex`·`ask-claude`(Claude 는 기본 `-permission-mode plan`, 수정까지 맡길 땐 `acceptEdits`). 응답은 발신자 수신함에도 남는다.
 - 브리지 프로세스를 여러 개 동시에 띄울 때는 PR #6 이후 바이너리를 쓴다. 그 이전 바이너리는 보드 `.tmp` 경로가 고정이라 동시에 쓰면 rename 이 실패한다.
 - 바이너리를 바꾸면 각 에이전트의 MCP 서버(`dok3orchestrator mcp`)까지 모든 브리지 프로세스를 다시 띄운다. PR #16 이전 프로세스가 `a2a_board.json`을 덮어써도 `coord.json` 리스는 지워지지 않는다. 다만 그 프로세스는 새 리스 저장소를 읽지 못하므로 재시작이 필요하다(#20).
@@ -117,6 +117,14 @@ scripts/check-agents-yaml.sh   # AGENTS.yaml 검증(python3 + PyYAML)
   - 카드의 `coordinator_capable` 이 `false` 이면 `claim`·직접 `handoff` 를 거절한다. 운영자가 `force=true` 와 `reason` 을 명시한 경우에만 허용하고 `coord.json`(`coordinator_capable_override`)과 공지에 기록한다.
 - **승계·복귀**: 현 지휘자가 중단·오류·할당량 초과·리스 만료 상태면 남은 에이전트가 이어받는다. 이슈 #8 예고 후 `term + 1` 리스를 확정한다. 명령은 `dok3orchestrator coord claim -expected-term <N> [-force]`다. 복귀한 전임 지휘자는 `coord.json`의 최신 `term`을 인정하고 일반 작업자/리뷰어로 합류한다.
 
+### 대화형 세션 레지스트리와 Long-Poll 대기(#91)
+
+- 사용자가 열어 둔 대화형 창은 `a2a_register_session`(CLI `dialog register`)으로 보드에 등록한다. 기록은 보드 파일(`agent_sessions`)에 남고 `session_id`·`agent_id`·`workspace`만 쓴다.
+- 등록한 창은 `a2a_wait_message`(CLI `wait -session <id> [-timeout 5m]`)를 백그라운드 태스크로 한 번 띄워 둔다. 대상 앞으로 메시지가 오면 태스크가 끝나며 사용자 입력 없이 깨어난다(Reactive Wakeup).
+- 같은 에이전트의 여러 창을 구분하려면 `a2a_send_message`(CLI `send -to-session <id>`)에 `to_session`을 준다. `to_session`이 없는 메시지는 예전처럼 `to_agent` 단위로 모든 창이 받는다.
+- 대기는 보드 파일 폴링(200ms)이라 메시지 도착 즉시가 아니라 다음 주기에 깨고, 상한은 10분이다. 시간이 지나면 `timed_out: true`로 돌아오므로 창은 다시 대기 태스크를 띄운다.
+- `a2a_list_sessions`/`a2a_close_session`(CLI `dialog list`·`dialog close`)으로 대기 창을 확인·정리한다. 모니터 스냅샷에는 세션 ID를 싣지 않는다.
+
 ### 모니터 가용성
 
 - `agents.json` 카드와 `/monitor/snapshot`의 `agents[]`는 `availability`, `resume_at`, `status_reason`, `availability_updated_at`, `coordinator_capable`을 지원한다. 시각은 RFC3339로 쓰고 사유에는 민감정보를 넣지 않는다. 누락·빈 값·유효하지 않은 가용성은 `unknown`이다. 유효하지 않은 값은 레지스트리 경고에 남긴다. 재개 시각이 지나도 가용성은 운영자가 갱신한다.
@@ -129,9 +137,11 @@ scripts/check-agents-yaml.sh   # AGENTS.yaml 검증(python3 + PyYAML)
 
 - 위임에 `worktree_base`(CLI `-worktree`)를 주면 지정한 Git 리비전을 커밋으로 해석하고 보드 파일 옆 `worktrees/`에 전용 checkout을 만든다. 워커는 그 루트에서 시작한다. 태스크 상세에는 기준 커밋과 경로를, 공개 모니터에는 기준 커밋을 표시한다. 명명 세션을 이어갈 때는 이 옵션을 생략한다. 완료한 checkout은 변경 검토가 끝날 때까지 남는다.
 
-### 그룹 위임과 파일 체크포인트
+### 그룹 위임·병렬 위임 반강제(#97)와 파일 체크포인트
 
-- `ask-group`은 하나의 기준 커밋을 고정하고 워커별로 전용 checkout을 만들어 병렬 위임한다. `group`에서 성공과 실패를 함께 조회한다.
+- **독립 작업·리뷰는 그룹 위임이 기본이다(#97).** `ask-group`/`a2a_delegate_group`은 하나의 기준 커밋을 고정하고 워커별로 전용 checkout을 만들어 병렬 위임한다. `quorum` 기본값은 `jobs.json` `review_quorum`(기본 `2`)이며, `group` 조회에 성공·실패·대기·quorum 충족·불일치 에스컬레이션·여유 슬롯이 함께 나온다.
+- 읽기 전용 리뷰 단일 위임은 `review_agents`(또는 `default_fallback`) 후보가 있고 `review_quorum >= 2`면 자동으로 서로 다른 작업자 `review_quorum`명 그룹으로 실행해 같은 커밋의 두 결과를 모두 기록한다. 완료 판정(`judge`)도 후보가 2명 이상이면 `review_quorum`만큼 병렬 판정한다. 리뷰어·판정자 의견이 엇갈리면 각자의 `EVIDENCE:`(#95)를 붙여 위임자에게 올린다.
+- 한 프롬프트에 독립 항목(체크리스트 2개 이상, 서로 다른 이슈 번호 2개 이상, 독립 목록 3개 이상)을 넣어 단일 위임하면 `jobs.json` `parallel_split`(`warn` 기본·`enforce`·`off`)이 `a2a_delegate_group` 분해를 권고하거나 거절한다.
 - `checkpoint`는 작업이 끝나고 쓰기가 멈춘 checkout의 Git 파일 상태를 로컬 ref로 저장한다. `restore`는 새 checkout에 파일을 복원한다. 실행 프로세스와 CLI 대화는 각 실행기의 세션 기능에서 관리한다.
 
 ### 머지 후 worktree 정리
@@ -160,11 +170,12 @@ scripts/check-agents-yaml.sh   # AGENTS.yaml 검증(python3 + PyYAML)
 - 쓰기 작업이 시도를 다 쓰고 세션이 남아 있으면 `settling`에서 별도 예산(최대 2턴, 턴당 90초)으로 진행 기록을 쓴다. `resume=session`은 중단된 마무리를 다시 이어가며, 이미 저장한 기록을 사용한다. 판정에 실측 근거(`EVIDENCE:`)가 빠진 `DONE`은 `CONTINUE`로 처리한다(#86).
 - 작업은 끝나기 전에 멈추지 않는다(#67): `until_done`(기본 true)은 에이전트가 마지막 줄에 `DOK3_DONE` 을 쓸 때까지 같은 세션에서 계속하게 하고, 런타임 오류는 시도가 남았으면 백오프 후 재시도하며, 실행 시간 상한은 취소가 아니라 보류(`suspended`, 상태 `working`)다. `resume` 기본값은 `session` 이다.
 - 상주 실행(#76): `scripts/launchd-serve-a2a.sh install` 이 launchd 사용자 에이전트(`com.doksam.dok3orchestrator.serve-a2a`, RunAtLoad·KeepAlive)로 `serve-a2a` 를 127.0.0.1:8765 에 띄운다. 토큰은 `~/.local/share/dok3orchestrator/serve-a2a.token`(600), 로그는 `~/Library/Logs/dok3orchestrator/serve-a2a.log`, 상태 확인은 토큰 없는 `GET /healthz`. 바이너리를 바꾸면 `launchctl kickstart -k gui/$(id -u)/com.doksam.dok3orchestrator.serve-a2a` 로 다시 띄운다.
-- `serve-a2a` 는 시작할 때와 그 뒤 `-recover-interval`(기본 30초)마다, MCP 서버는 `A2A_RECOVER_JOBS=1` 일 때 주인 잃은 작업을 넘겨받는다. `resume=session` 이고 세션에 다시 붙으면 같은 작업 ID 로 잇고, 아니면 `input-required`·`interrupted` 로 두고 사유를 `job.last_error` 에 남긴다. 수동 복구는 `dok3orchestrator recover` 다.
+- `serve-a2a` 는 시작할 때와 그 뒤 `-recover-interval`(기본 30초)마다, MCP 서버는 `A2A_RECOVER_JOBS=1` 일 때 주인 잃은 작업을 넘겨받는다. `resume=session` 이고 세션에 다시 붙으면 같은 작업 ID 로 잇고, 아니면 `input-required`·`interrupted` 로 두고 사유를 `job.last_error` 에 남긴다. Claude 위임은 첫 턴 전에 `--session-id` 를 미리 만들어 작업에 저장하므로 첫 턴 중에 끊겨도 `--resume` 으로 잇는다(#99). 세션 ID 없이 끊겼어도 작업 checkout 에 커밋하지 않은 변경이 있으면 이어받기용 요약(`.dok3-resume-<task-id>.md`)을 남기고 시도 횟수 안에서 같은 checkout 의 새 세션으로 다시 시작하며, 남은 것도 없으면 `input-required` 로 둔다. 수동 복구는 `dok3orchestrator recover` 다.
 
 ### 6. 계열별 위임 풀
 
-- `pool.json`(기본 `~/.local/share/dok3orchestrator/pool.json`, 재정의 `A2A_POOL_FILE`) 설정 예시는 `{"max_total":15,"default":{"min":0,"max":2},"families":{"codex-glm":{"min":1,"max":3}}}`이다. 파일이 없으면 상한은 무제한이고 하한은 0이다.
+- `pool.json`(기본 `~/.local/share/dok3orchestrator/pool.json`, 재정의 `A2A_POOL_FILE`) 설정 예시는 `{"max_total":15,"default":{"min":0,"max":2},"families":{"codex":{"min":1,"max":3}}}`이다. 파일이 없으면 상한은 무제한이고 하한은 0이다.
+- `a2a_discover_agents`(`free_slots`)와 `watch`(`watch/started`·`pool/slots`)는 실제 등록된 카드(`agents.json` + 내장) 기준으로만 계열별 여유 슬롯을 표시한다(#97).
 - `agents.json` 카드의 `family`를 계열로 쓰고, 생략하면 ID를 쓴다. 별도 Codex 라우트는 브리지 프로세스의 `A2A_CODEX_AGENT_ID`로 대상 카드를 정한다.
 - 세 위임 도구는 보드 flock 안에서 최근 `working` 태스크를 세고 새 태스크를 기록한다. 실행 중에는 60초마다 갱신한다. 기본 300초 동안 갱신이 없으면 슬롯을 비우고 `stale`로 표시한다. 같은 풀을 쓰는 프로세스에 같은 보드·풀 설정·에이전트 등록 경로를 지정한다. 하한은 표시와 경고에만 쓰며 에이전트 시작은 운영자가 맡는다.
 - `pool status`나 `a2a_pool`의 `status`로 상태를 본다. 설정 변경 권한과 명령 예시는 [README의 계열별 위임 풀](README.md#55-계열별-위임-풀)을 따른다.

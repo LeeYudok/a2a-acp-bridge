@@ -22,6 +22,9 @@ var ErrUnknownTool = errors.New("알 수 없는 도구")
 // ErrNoPool 은 ACP 세션 풀 없이 AGY 위임·세션 제어를 호출했을 때 반환한다
 var ErrNoPool = errors.New("ACP 세션 풀이 설정되지 않음")
 
+// SlotSummary 는 실제 등록된 카드 계열별 여유 슬롯 요약이다(#97).
+type SlotSummary = agents.SlotSummary
+
 // ReceiveResponse 는 a2a_receive_messages 응답이다
 type ReceiveResponse struct {
 	AgentID   string          `json:"agent_id"`
@@ -127,6 +130,10 @@ func (d *Dispatcher) CallTool(ctx context.Context, name string, args map[string]
 		}
 		disc.CoordinatorStatus = board.CoordinatorStatus(disc.Coordinator, time.Now())
 		disc.Pool, err = d.Board.PoolStatus(agents.Families(disc.Agents))
+		if err == nil {
+			summary := agents.BuildSlotSummary(disc.Agents, disc.Pool)
+			disc.FreeSlots = &summary
+		}
 		return disc, err
 	case "a2a_delegate_group":
 		return d.callDelegateGroup(ctx, args)
@@ -156,6 +163,14 @@ func (d *Dispatcher) CallTool(ctx context.Context, name string, args map[string]
 		return d.callSessionControl(args)
 	case "a2a_send_message":
 		return d.callSendMessage(ctx, args)
+	case "a2a_register_session":
+		return d.callRegisterSession(ctx, args)
+	case "a2a_list_sessions":
+		return d.callListSessions(args)
+	case "a2a_close_session":
+		return d.callCloseSession(args)
+	case "a2a_wait_message":
+		return d.callWaitMessage(ctx, args)
 	case "a2a_receive_messages":
 		agentID := strArg(args, "agent_id", "agy")
 		// order 는 생략했을 때만 newest 로 본다. 빈 문자열·다른 타입은 읽음 처리 전에 거절한다(PR #94 리뷰).
@@ -177,6 +192,27 @@ func (d *Dispatcher) CallTool(ctx context.Context, name string, args map[string]
 	default:
 		return nil, fmt.Errorf("%s: %w", name, ErrUnknownTool)
 	}
+}
+
+// WatchSnapshot 은 보드 스냅샷과 실제 등록된 카드 기준 계열별 여유 슬롯을 함께 읽는다(#97).
+func (d *Dispatcher) WatchSnapshot() (board.Snapshot, SlotSummary, error) {
+	cards := agents.Cards()
+	snap, pool, err := d.Board.SnapshotWithPool(agents.Families(cards))
+	if err != nil {
+		return board.Snapshot{}, SlotSummary{}, err
+	}
+	return snap, agents.BuildSlotSummary(cards, pool), nil
+}
+
+// slotSummary 는 실제 등록된 카드 기준의 현재 여유 슬롯 요약을 돌려준다(#97).
+func (d *Dispatcher) slotSummary() *SlotSummary {
+	cards := agents.Cards()
+	pool, err := d.Board.PoolStatus(agents.Families(cards))
+	if err != nil {
+		return nil
+	}
+	summary := agents.BuildSlotSummary(cards, pool)
+	return &summary
 }
 
 // asyncContext 는 async 작업용 컨텍스트다. 요청 컨텍스트와 분리하되 AsyncTimeout 은 지킨다.

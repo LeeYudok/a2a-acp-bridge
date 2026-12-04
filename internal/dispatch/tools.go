@@ -156,15 +156,53 @@ func Tools() []ToolSchema {
 		},
 		{
 			Name:        "a2a_send_message",
-			Description: "공유 A2A 메시지 보드에 다른 에이전트(agy, codex, claude) 앞으로 메시지/태스크를 남깁니다. 메시지 계약(#102): delegate 는 목표·근거 자료·범위(물을 것)·제약·답 형식, review·reply 는 EVIDENCE(파일:줄·URL·커밋·명령)·UNVERIFIED 줄이 필요합니다. 빠지면 warnings·contract_missing 에 기록되고, jobs.json message_contract=enforce 면 거절됩니다. 답은 reply_to 로 원 메시지에 잇습니다.",
+			Description: "공유 A2A 메시지 보드에 다른 에이전트(agy, codex, claude) 앞으로 메시지/태스크를 남깁니다. to_session 을 주면 등록된 대화형 세션(a2a_register_session) 하나로만 라우팅되어 같은 에이전트의 여러 창 중 하나만 깨어납니다(#91). 메시지 계약(#102): delegate 는 목표·근거 자료·범위(물을 것)·제약·답 형식, review·reply 는 EVIDENCE(파일:줄·URL·커밋·명령)·UNVERIFIED 줄이 필요합니다. 빠지면 warnings·contract_missing 에 기록되고, jobs.json message_contract=enforce 면 거절됩니다. 답은 reply_to 로 원 메시지에 잇습니다.",
 			InputSchema: objectSchema(map[string]any{
 				"from_agent": fromProp(),
 				"to_agent":   enumProp(agents.IDs()),
+				"to_session": strProp("대상 대화형 세션 ID (선택, a2a_register_session 이 준 값). 주면 수신은 세션 단위로 라우팅된다"),
 				"content":    strProp("전달할 메시지 본문"),
 				"intent":     enumProp(intentEnum),
 				"task_id":    strProp("연결할 태스크 ID (선택)"),
 				"reply_to":   strProp("답하는 메시지 ID(선택). 주면 원 메시지의 task_id 를 이어 쓰고, to_agent 를 비우면 원 발신자에게 보낸다"),
 			}, "content"),
+		},
+		{
+			Name:        "a2a_register_session",
+			Description: "대화형 에이전트 창 하나를 보드 세션 레지스트리에 등록합니다(#91). 대화형 세션은 자기 창을 가리키는 session_id 를 받아 두고 a2a_wait_message 로 대기합니다. session_id 를 비우면 같은 에이전트·작업 폴더의 열린 세션을 재사용하거나 새로 만듭니다.",
+			InputSchema: objectSchema(map[string]any{
+				"agent_id":   enumProp(agents.Senders()),
+				"session_id": strProp("이 창의 세션 ID (선택, 생략하면 새로 발급)"),
+				"workspace":  strProp("창의 작업 폴더 (선택, 기본: 현재 디렉터리)"),
+				"from_agent": fromProp(),
+			}, "agent_id"),
+		},
+		{
+			Name:        "a2a_list_sessions",
+			Description: "등록된 대화형 에이전트 세션 목록을 조회합니다(#91). 대기 중인 창을 골라 to_session 으로 직접 보낼 때 씁니다.",
+			InputSchema: objectSchema(map[string]any{
+				"include_closed": map[string]any{"type": "boolean", "description": "닫힌 세션 포함 (기본 false)"},
+			}),
+		},
+		{
+			Name:        "a2a_close_session",
+			Description: "대화형 에이전트 세션을 닫힘 처리합니다(#91). 창을 닫을 때 대기 목록에서 빼 두면 라우팅이 헷갈리지 않습니다.",
+			InputSchema: objectSchema(map[string]any{
+				"session_id": strProp("닫을 세션 ID"),
+			}, "session_id"),
+		},
+		{
+			Name:        "a2a_wait_message",
+			Description: "대상 앞으로 메시지가 올 때까지 보드를 폴링해 기다립니다(Long-Poll, #91). 대화형 AGY 창이 이 도구를 백그라운드 태스크로 한 번 띄워 두면, 다른 에이전트가 메시지를 보내는 순간 태스크가 끝나며 사용자 입력 없이 깨어납니다. 기다린 시간 뒤에도 메시지가 없으면 timed_out=true 로 돌아옵니다.",
+			InputSchema: objectSchema(map[string]any{
+				"session_id":      strProp("대기할 대화형 세션 ID (선택)"),
+				"agent_id":        enumProp(agents.Senders()),
+				"timeout_ms":      map[string]any{"type": "integer", "description": "최대 대기 시간(밀리초, 0~600000, 기본 30000)"},
+				"timeout_seconds": map[string]any{"type": "integer", "description": "최대 대기 시간(초, 0~600). timeout_ms 가 있으면 무시"},
+				"unread_only":     map[string]any{"type": "boolean", "description": "기본 true. 읽은 메시지는 대기 대상에서 뺍니다"},
+				"mark_read":       map[string]any{"type": "boolean", "description": "기본 true. 돌려준 메시지를 읽음 처리합니다"},
+				"from_agent":      fromProp(),
+			}),
 		},
 		{
 			Name:        "a2a_receive_messages",
