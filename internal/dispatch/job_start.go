@@ -10,6 +10,7 @@ import (
 	"github.com/LeeYudok/dok3orchestrator/internal/acp"
 	"github.com/LeeYudok/dok3orchestrator/internal/agents"
 	"github.com/LeeYudok/dok3orchestrator/internal/board"
+	"github.com/LeeYudok/dok3orchestrator/internal/claude"
 )
 
 // delegateACP 는 ACP 에이전트 위임을 시작한다(#60)
@@ -77,11 +78,24 @@ func (d *Dispatcher) startJob(ctx context.Context, args map[string]any, agentID 
 	if err := d.checkJobOptions(ctx, agentID, t.from, spec); err != nil {
 		return AgyDelegateResult{}, err
 	}
+	var claudeSession string
+	if _, ok := backend.(claudeBackend); ok && t.sid == "" {
+		claudeSession, err = claude.NewSessionID()
+		if err != nil {
+			return AgyDelegateResult{}, err
+		}
+	}
 	msg, err := d.startDelegation(ctx, args, &t.cwd, t.from, agentID, t.prompt, t.sid)
 	if err != nil {
 		return AgyDelegateResult{}, err
 	}
 	t.taskID = msg.TaskID
+	if claudeSession != "" {
+		t.sid, t.newSession = claudeSession, true
+		if t.sessionName != "" {
+			_, _ = d.Board.UpsertSession(t.sessionName, agentID, t.sid, t.cwd, t.mode, t.model)
+		}
+	}
 	if extra.piSession && t.sid == "" {
 		t.sid = deterministicPiSessionID(agentID, t.sessionName, t.cwd, t.taskID)
 		if t.sessionName != "" {
