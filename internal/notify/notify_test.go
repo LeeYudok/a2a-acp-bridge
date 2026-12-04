@@ -48,7 +48,7 @@ func TestConfigValidateAndStateFilter(t *testing.T) {
 			cfg  Config
 		}{
 			{"invalid state", Config{Enabled: true, States: []string{"unknown"}}},
-			{"unknown backend", Config{Enabled: true, Backend: "telegram"}},
+			{"unknown backend", Config{Enabled: true, Backend: "unknown"}},
 			{"option-like host", Config{Enabled: true, Host: "-oProxyCommand=id"}},
 			{"shell metachar host", Config{Enabled: true, Host: "pig;id"}},
 			{"shell metachar source", Config{Enabled: true, Source: "a'b"}},
