@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 
 	"github.com/LeeYudok/dok3orchestrator/internal/agents"
@@ -98,27 +99,23 @@ func (d *Dispatcher) runGroupMembers(
 ) (GroupResult, any, error) {
 	var workers sync.WaitGroup
 	saveErrors := make([]error, len(group.Members))
+	async := boolArg(args, "async", false)
+	mission := boolArg(args, "mission", false)
 	results := make([]any, len(group.Members))
 	for i, member := range group.Members {
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
 			workerCtx := context.WithValue(ctx, groupContextKey{}, groupMember{id: group.ID, index: i})
-			callArgs := map[string]any{
-				"agent_id": member.Agent, "prompt": prompt, "cwd": cwd,
-				"sandbox": strArg(args, "sandbox", ""), "permission_mode": strArg(args, "permission_mode", ""),
-				"mode": strArg(args, "mode", ""), "from_agent": d.caller(args),
-			}
-			if useWorktree && group.BaseCommit != "" {
-				callArgs["worktree_base"] = group.BaseCommit
-			}
-			for _, opt := range []string{"until_done", "require_evidence", "max_attempts", "verify"} {
-				if v, ok := args[opt]; ok && v != nil {
-					callArgs[opt] = v
-				}
+			callArgs := d.buildGroupMemberArgs(group, member.Agent, args, cwd, prompt, mission)
+			if !useWorktree || group.BaseCommit == "" {
+				delete(callArgs, "worktree_base")
 			}
 			result, err := d.callDelegateAgent(workerCtx, callArgs)
 			results[i] = result
+			if async && err == nil {
+				return
+			}
 			warning, failure := "", ""
 			if err != nil {
 				failure = err.Error()
@@ -135,6 +132,68 @@ func (d *Dispatcher) runGroupMembers(
 		primary = results[0]
 	}
 	return res, primary, errors.Join(err, errors.Join(saveErrors...))
+}
+
+func (d *Dispatcher) buildGroupMemberArgs(group board.DelegationGroup, agentID string, args map[string]any, cwd, prompt string, mission bool) map[string]any {
+	memberArgs := map[string]any{
+		"agent_id":        agentID,
+		"prompt":          prompt,
+		"cwd":             cwd,
+		"worktree_base":   group.BaseCommit,
+		"sandbox":         strArg(args, "sandbox", ""),
+		"permission_mode": strArg(args, "permission_mode", ""),
+		"mode":            strArg(args, "mode", ""),
+		"from_agent":      d.caller(args),
+	}
+	for _, key := range []string{"verify", "resume", "max_attempts", "until_done", "judge", "require_evidence", "hold_lease", "async"} {
+		if v, ok := args[key]; ok {
+			memberArgs[key] = v
+		}
+	}
+	if mission {
+		if fb := d.missionFallback(group.Members, agentID, args["fallback"]); fb != nil {
+			memberArgs["fallback"] = fb
+		}
+	} else if v, ok := args["fallback"]; ok {
+		memberArgs["fallback"] = v
+	}
+	return memberArgs
+}
+
+func (d *Dispatcher) missionFallback(members []board.GroupMember, self string, explicit any) any {
+	if s, ok := explicit.(string); ok && (s == "none" || s == "off") {
+		return s
+	}
+	var out []string
+	for _, m := range members {
+		if m.Agent != self && !slices.Contains(out, m.Agent) {
+			out = append(out, m.Agent)
+		}
+	}
+	if extra, err := stringList(explicit); err == nil {
+		for _, id := range extra {
+			if id == "none" || id == "off" {
+				return id
+			}
+			if id != self && !slices.Contains(out, id) {
+				out = append(out, id)
+			}
+		}
+	}
+	if cfg, err := loadJobsConfig(); err == nil {
+		for _, id := range cfg.DefaultFallback {
+			if id == self || slices.Contains(out, id) {
+				continue
+			}
+			if _, _, berr := d.backendFor(id, emptyJob); berr == nil {
+				out = append(out, id)
+			}
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 func delegationWarning(result any) string {

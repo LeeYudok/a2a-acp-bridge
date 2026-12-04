@@ -605,11 +605,50 @@ dok3orchestrator serve-a2a -addr 127.0.0.1:8765
 | :--- | :--- |
 | `acp/agy` | `acp_delegate_to_agy` |
 | `acp/control` | `acp_session_control` |
-| `a2a/codex` | `a2a_delegate_to_codex` |
-| `a2a/claude` | `a2a_delegate_to_claude` |
+| `a2a/codex` (또는 `a2a_delegate_to_codex`) | `a2a_delegate_to_codex` |
+| `a2a/claude` (또는 `a2a_delegate_to_claude`) | `a2a_delegate_to_claude` |
+| `a2a/agent` (또는 `a2a_delegate_to_agent`) | `a2a_delegate_to_agent` |
+| `a2a/group` (또는 `a2a_delegate_group`) | `a2a_delegate_group` |
+| `a2a/group_status` (또는 `a2a_group_status`) | `a2a_group_status` |
 | `a2a/pool` (또는 `a2a_pool`) | `a2a_pool` |
 | `tasks/send` | `a2a_send_message` |
-| `tasks/get` | `a2a_task_status` |
+| `tasks/get` (또는 `a2a_task_status`) | `a2a_task_status` |
+
+### 7.1 상시 데몬 경유 운영 모드 (권장, #100)
+
+에이전트 세션(Claude Code·Codex·AGY)이 끊기거나 종료되어도 위임된 작업자가 죽지 않고 임무를 끝까지 수행하게 하려면 `serve-a2a` 를 launchd 상시 데몬으로 띄우고 각 MCP 설정에 `A2A_SERVER_URL` 과 `A2A_SERVER_TOKEN_FILE` 을 지정한다.
+
+```sh
+# 1. 상시 데몬 설치 및 상태 확인 (macOS launchd, RunAtLoad + KeepAlive)
+scripts/launchd-serve-a2a.sh install
+scripts/launchd-serve-a2a.sh status
+
+# 2. MCP 클라이언트를 데몬 경유(얇은 클라이언트) 모드로 등록/전환
+claude mcp add dok3orchestrator \
+  -e A2A_AGENT_ID=claude \
+  -e A2A_SERVER_URL=http://127.0.0.1:8765 \
+  -e A2A_SERVER_TOKEN_FILE=$HOME/.local/share/dok3orchestrator/serve-a2a.token \
+  -- ~/.local/bin/dok3orchestrator mcp
+
+codex mcp add \
+  --env A2A_AGENT_ID=codex \
+  --env A2A_SERVER_URL=http://127.0.0.1:8765 \
+  --env A2A_SERVER_TOKEN_FILE=$HOME/.local/share/dok3orchestrator/serve-a2a.token \
+  dok3orchestrator -- ~/.local/bin/dok3orchestrator mcp
+
+agy mcp add \
+  --env A2A_AGENT_ID=agy \
+  --env A2A_SERVER_URL=http://127.0.0.1:8765 \
+  --env A2A_SERVER_TOKEN_FILE=$HOME/.local/share/dok3orchestrator/serve-a2a.token \
+  dok3orchestrator -- ~/.local/bin/dok3orchestrator mcp
+
+# 3. 재접속 후 내가 맡긴 작업 상태 한눈에 확인
+dok3orchestrator status --mine
+```
+
+- **얇은 클라이언트 & 폴백**: `A2A_SERVER_URL` 이 있으면 MCP 는 위임·상태 조회·취소·세션 제어를 `serve-a2a` HTTP 로 넘겨 작업자 프로세스를 데몬 자식으로 분리한다. 데몬에 연결할 수 없으면 경고를 남기고(`daemon_warning`) 프로세스 안 모드로 폴백한다. HTTP 경유로 `worktree_base`·`a2a_delegate_group` 을 쓰려면 데몬과 MCP 양쪽에 `A2A_PRIVILEGED_WRITE_TOKEN` 도 함께 설정한다.
+- **작업자 분리 실행(`setsid`)**: 프로세스 안 모드에서도 워커 자식 프로세스는 새 세션·프로세스 그룹(`Setsid: true`)으로 떠서 위임자 터미널 종료 신호에 영향받지 않으며, 명시적 취소(`a2a_task_status state=canceled`) 시 해당 프로세스 그룹을 즉시 종료한다.
+- **임무 생존·stale 정리·지휘자 전달**: `a2a_delegate_group` 에 `mission: true`(CLI `-mission`)를 주면 실패·종료·한도에 걸린 멤버 작업을 같은 그룹의 생존 에이전트가 같은 task ID 와 checkout 으로 이어받는다. 전원 쿨다운 시 `suspended` 로 대기(풀 `stale` 미집계)했다가 가장 빠른 해제 시각에 데몬이 자동 재개한다. 마지막 생존자 단독 완료 시 교차 판정 정족수 부족을 `UNVERIFIED` 로 남기고 알림을 보낸다. 위임자가 활성 지휘자가 아니면 원래 위임자 수신함(`reply`)과 함께 활성 지휘자 수신함(`sync`)으로도 완료 결과를 전달한다. 데몬 복구는 고아·`stale` 유령 작업을 자동 복구·재배정하거나 복구 불가 시 `input-required` 로 전이하고 알림을 보낸다.
 
 호출 예:
 ```sh
@@ -640,6 +679,8 @@ curl -s http://127.0.0.1:8765/a2a \
 | `A2A_CLAUDE_COMMAND` | `claude` | Claude Code 위임 시 실행할 바이너리 명령 재정의. 규칙은 `A2A_CODEX_COMMAND`와 같다 |
 | `A2A_AGENTS_FILE` | `~/.local/share/dok3orchestrator/agents.json` | 내장 3종 외에 참여할 동적 에이전트 정의 파일. 같은 ID 면 내장 카드를 덮어쓴다 |
 | `A2A_AGENT_ID` | (없음) | 이 프로세스를 부르는 에이전트 ID(내장·동적 에이전트 slug). 위임·`send` 에 `from_agent`·`-from` 이 없으면 이 값을 발신자로 기록하고, 이것도 없으면 `user` 로 기록한다. MCP 서버는 이 값이 비어 있을 때만 initialize 의 `clientInfo.name` 으로 발신자를 추정한다 |
+| `A2A_SERVER_URL` | (없음) | `dok3orchestrator mcp` 가 위임·상태 조회·취소·세션 제어를 `serve-a2a` HTTP 데몬으로 넘기는 얇은 클라이언트 모드 주소(예: `http://127.0.0.1:8765`). 데몬 미응답 시 경고 후 로컬 프로세스 안에서 실행한다(#100) |
+| `A2A_SERVER_TOKEN` / `A2A_SERVER_TOKEN_FILE` | (없음) | `serve-a2a` HTTP Bearer 인증 토큰 또는 토큰 파일 경로. MCP 얇은 클라이언트도 같은 값을 읽어 데몬 호출에 첨부한다 |
 
 보드 저장소(`a2a_board.json`)와 지휘권 리스(`coord.json`)는 각각 내부 뮤텍스와 OS 파일 락으로 동시 쓰기를 직렬화한다. 락 파일은 `a2a_board.json.lock`과 `coord.json.lock`이다. `flock`은 Linux, macOS, BSD 계열에서 동작한다. 그 밖의 OS에서는 내부 뮤텍스만 쓴다.
 
