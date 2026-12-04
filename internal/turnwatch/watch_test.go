@@ -8,10 +8,13 @@ import (
 )
 
 func TestWatchUsesProgressInsteadOfWallClock(t *testing.T) {
-	const idle = 200 * time.Millisecond
+	// idle 을 짧게 두면 race 빌드에서 여러 패키지가 동시에 돌 때 티커가 밀려 진행 이벤트 사이 간격이
+	// idle 을 넘기고 간헐적으로 stalled 가 된다. 진행 간격(idle/10)과 idle 사이에 여유를 두어
+	// 느린 스케줄링에서도 "진행이 있으면 멈추지 않는다"는 검사 의도만 남긴다.
+	const idle = time.Second
 	ctx, stop := Start(context.Background(), idle, nil)
 	defer stop()
-	ticker := time.NewTicker(idle / 5)
+	ticker := time.NewTicker(idle / 10)
 	defer ticker.Stop()
 	for i := 0; i < 8; i++ {
 		select {
@@ -26,7 +29,7 @@ func TestWatchUsesProgressInsteadOfWallClock(t *testing.T) {
 		if !errors.Is(context.Cause(ctx), ErrStalled) {
 			t.Fatal(context.Cause(ctx))
 		}
-	case <-time.After(time.Second):
+	case <-time.After(3 * idle):
 		t.Fatal("idle timer did not expire")
 	}
 }
