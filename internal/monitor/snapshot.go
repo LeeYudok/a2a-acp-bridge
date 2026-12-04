@@ -43,14 +43,21 @@ type Agent struct {
 // Task is the safe monitor view of a board task. Titles and message bodies are omitted because
 // delegated messages are copied into task titles by the bridge.
 type Task struct {
-	GroupID    string `json:"group_id,omitempty"`
-	BaseCommit string `json:"base_commit,omitempty"`
-	TaskID     string `json:"task_id"`
-	State      string `json:"state"`
-	Creator    string `json:"creator"`
-	Assignee   string `json:"assignee"`
-	CreatedAt  string `json:"created_at,omitempty"`
-	UpdatedAt  string `json:"updated_at,omitempty"`
+	GroupID       string   `json:"group_id,omitempty"`
+	BaseCommit    string   `json:"base_commit,omitempty"`
+	TaskID        string   `json:"task_id"`
+	State         string   `json:"state"`
+	Creator       string   `json:"creator"`
+	Assignee      string   `json:"assignee"`
+	CreatedAt     string   `json:"created_at,omitempty"`
+	UpdatedAt     string   `json:"updated_at,omitempty"`
+	Priority      int      `json:"priority,omitempty"`
+	Approved      *bool    `json:"approved,omitempty"`
+	DependsOn     []string `json:"depends_on,omitempty"`
+	BlockedReason string   `json:"blocked_reason,omitempty"`
+	BlockedDetail string   `json:"blocked_detail,omitempty"`
+	Scope         string   `json:"scope,omitempty"`
+	IssueRef      string   `json:"issue_ref,omitempty"`
 }
 
 // Session is the monitor view of a named session. Cwd and session IDs are omitted.
@@ -83,6 +90,7 @@ type Snapshot struct {
 	Tasks             []Task           `json:"tasks"`
 	Sessions          []Session        `json:"sessions"`
 	Coordinator       *Coordinator     `json:"coordinator,omitempty"`
+	Scheduler         *Scheduler       `json:"scheduler,omitempty"`
 }
 
 // Capture reads the shared board without changing it and builds a monitoring snapshot.
@@ -130,7 +138,7 @@ func Build(raw board.Snapshot, cards []agents.Card, now time.Time, staleAfter ti
 		if task.Worktree != nil {
 			baseCommit = task.Worktree.BaseCommit
 		}
-		out.Tasks = append(out.Tasks, Task{
+		item := Task{
 			BaseCommit: baseCommit,
 			GroupID:    task.GroupID,
 			TaskID:     task.TaskID,
@@ -139,7 +147,9 @@ func Build(raw board.Snapshot, cards []agents.Card, now time.Time, staleAfter ti
 			Assignee:   task.Assignee,
 			CreatedAt:  formatSeconds(task.CreatedAt),
 			UpdatedAt:  formatSeconds(task.UpdatedAt),
-		})
+		}
+		applyQueueMetadata(&item, task.Queue)
+		out.Tasks = append(out.Tasks, item)
 	}
 
 	sessions := append([]board.NamedSession(nil), raw.Sessions...)
@@ -164,6 +174,7 @@ func Build(raw board.Snapshot, cards []agents.Card, now time.Time, staleAfter ti
 		})
 	}
 
+	out.Scheduler = buildScheduler(raw.Scheduler)
 	var coordinator *board.CoordinatorLease
 	if raw.Coordinator != nil {
 		lease := *raw.Coordinator

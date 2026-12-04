@@ -18,10 +18,11 @@ import (
 // leaseRenewWindow 안으로 리스 만료가 다가오면 hold_lease 작업이 지휘자 리스를 갱신한다
 const leaseRenewWindow = 10 * time.Minute
 
-// RecoverReport 는 RecoverJobs 결과다
+// RecoverReport 는 RecoverJobs·WatchJobs 결과다
 type RecoverReport struct {
 	Resumed     []string `json:"resumed"`
 	Interrupted []string `json:"interrupted"`
+	Scheduled   []string `json:"scheduled,omitempty"`
 }
 
 // RecoverJobs 는 실행 프로세스가 사라진 ACP 작업을 넘겨받는다. resume=session 이면 백그라운드에서
@@ -166,6 +167,7 @@ func (d *Dispatcher) interruptJob(taskID, reason string) {
 	})
 	if err == nil {
 		d.notifyTask(nil, task, "input-required", reason)
+		d.triggerSchedule()
 	}
 }
 

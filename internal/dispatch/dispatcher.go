@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/LeeYudok/dok3orchestrator/internal/acp"
@@ -61,6 +62,7 @@ type Dispatcher struct {
 	extraPools   map[string]*acp.SessionPool
 	watchMu      sync.Mutex
 	watchStop    func()
+	closing      atomic.Bool
 }
 
 var notifyWaitTimeout = 5 * time.Second
@@ -84,6 +86,7 @@ func (d *Dispatcher) Wait() {
 
 // Close 는 비동기 작업을 기다린 뒤 상주 ACP 워커를 모두 정리한다
 func (d *Dispatcher) Close() {
+	d.closing.Store(true)
 	d.stopWatch() // 감시가 새 작업을 띄우지 않게 먼저 멈춘다
 	d.Wait()
 	d.cancelNotify()
@@ -188,6 +191,8 @@ func (d *Dispatcher) CallTool(ctx context.Context, name string, args map[string]
 		return ReceiveResponse{AgentID: agentID, Count: len(in.Messages), Total: in.Total, Truncated: in.Truncated, Messages: in.Messages}, nil
 	case "a2a_task_status":
 		return d.callTaskStatus(args)
+	case "a2a_task_queue":
+		return d.callTaskQueue(ctx, args)
 	default:
 		return nil, fmt.Errorf("%s: %w", name, ErrUnknownTool)
 	}
@@ -259,7 +264,11 @@ func (d *Dispatcher) callTaskStatus(args map[string]any) (any, error) {
 		return nil, err
 	}
 	if state != "" {
-		return d.Board.UpsertTask(cur.Creator, cur.Assignee, cur.Title, state, taskID, "")
+		updated, err := d.Board.UpsertTask(cur.Creator, cur.Assignee, cur.Title, state, taskID, "")
+		if err == nil && state != "working" {
+			d.triggerSchedule()
+		}
+		return updated, err
 	}
 	return cur, nil
 }

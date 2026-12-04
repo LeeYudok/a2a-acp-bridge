@@ -227,3 +227,18 @@ func (b *Board) CooldownUntil(agent string) float64 {
 	})
 	return until
 }
+
+// ClearCooldown 은 복귀한 에이전트의 한도 대기를 해제한다(#108).
+func (b *Board) ClearCooldown(agent string) error {
+	return b.withLock(func() error {
+		st, err := b.load()
+		if err != nil {
+			return err
+		}
+		if _, ok := st.Cooldowns[agent]; !ok {
+			return nil
+		}
+		delete(st.Cooldowns, agent)
+		return b.save(st)
+	})
+}
