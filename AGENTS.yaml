@@ -9,7 +9,7 @@ meta:
   description: 'Single Go binary that connects agy (ACP), Codex, Claude Code, Pi and CLI agents over MCP stdio, A2A HTTP and a CLI, with a shared file board, coordinator lease and managed jobs'
   owner: LeeYudok
   license: 'Apache-2.0'
-  updated: '2026-12-02'
+  updated: '2026-12-05'
   repo_url: 'https://github.com/LeeYudok/dok3orchestrator'
   tracker: github
   issue_tracker_url: 'https://github.com/LeeYudok/dok3orchestrator/issues'
@@ -44,7 +44,7 @@ nodes:
 - {id: board, type: go-package, label: 'Shared file board (tasks, messages, sessions, jobs), coord.json lease, pool limits', path: internal/board}
 - {id: agents, type: go-package, label: 'Agent cards, built-in and agents.json registry', path: internal/agents}
 - {id: monitor, type: go-package, label: 'Read-only monitor snapshot without bodies, titles, cwd or session IDs', path: internal/monitor}
-- {id: notify, type: go-package, label: 'Job status notification interface, backend registry and notify_queue (ssh->pig PG) backend', path: internal/notify}
+- {id: notify, type: go-package, label: 'Job status notification interface, backend registry and notify_queue/discord/telegram/kakao/webhook/command backends', path: internal/notify}
 - {id: datadir, type: go-package, label: 'Data folder location and legacy dok3-orchestrator folder move (no symlink)', path: internal/datadir}
 - {id: jsonrpc, type: go-package, label: 'Shared JSON-RPC request types', path: internal/jsonrpc}
 - {id: gate, type: go-package, label: 'Personal gate detection', path: internal/gate}
