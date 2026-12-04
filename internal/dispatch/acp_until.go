@@ -168,15 +168,16 @@ func (d *Dispatcher) suspendJob(r *jobRun, job board.TaskJob, res jobTurn, reaso
 	}
 	resumable := job.Resume == board.ResumeSession &&
 		((phase == board.JobVerifying && job.VerifyRuns < job.MaxAttempts) ||
-			(phase != board.JobVerifying && job.Attempts < job.MaxAttempts && r.t.sid != "") ||
+			(phase != board.JobVerifying && job.Attempts < job.MaxAttempts) || // 세션이 아직 없으면 새 세션으로 다시 시작한다(#99)
 			len(job.Fallback) > 0) // 스스로 잇지 못해도 복구가 대체 에이전트로 넘긴다
 	if !resumable {
 		d.interruptJob(r.t.taskID, reason+". 자동으로 이어 갈 수 없음(재개 정책·시도 횟수·세션 확인)")
 		out.StopReason = "interrupted"
 		return turnOutcome{done: true, out: out}
 	}
+	fresh := r.t.sid == "" // 기록된 세션이 없으면 재개가 새 세션으로 처음부터 다시 한다(#82·#99)
 	task, err := d.Board.UpdateOwnedJob(r.t.taskID, runnerID, func(t *board.Task) error {
-		t.Job.Phase, t.Job.LastError = phase, "보류: "+reason
+		t.Job.Phase, t.Job.LastError, t.Job.FreshResume = phase, "보류: "+reason, fresh
 		return nil
 	})
 	if err != nil {
