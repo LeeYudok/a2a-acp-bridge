@@ -12,19 +12,21 @@ import (
 
 // PiDelegateResult 는 Pi 에이전트 위임 결과다.
 type PiDelegateResult struct {
-	Agent        string  `json:"agent"`
-	Protocol     string  `json:"protocol"`
-	SessionID    string  `json:"session_id"`
-	SessionName  string  `json:"session_name,omitempty"`
-	TaskID       string  `json:"task_id,omitempty"`
-	Sandbox      string  `json:"sandbox"`
-	Model        string  `json:"model,omitempty"`
-	Response     string  `json:"response"`
-	StopReason   string  `json:"stop_reason,omitempty"`
-	CostUSD      float64 `json:"cost_usd,omitempty"`
-	Recovered    bool    `json:"recovered,omitempty"`
-	BoardWarning string  `json:"board_warning,omitempty"`
-	Async        bool    `json:"async,omitempty"`
+	Agent        string              `json:"agent"`
+	Protocol     string              `json:"protocol"`
+	SessionID    string              `json:"session_id"`
+	SessionName  string              `json:"session_name,omitempty"`
+	TaskID       string              `json:"task_id,omitempty"`
+	GroupID      string              `json:"group_id,omitempty"`
+	ReviewGroup  *ReviewGroupSummary `json:"review_group,omitempty"`
+	Sandbox      string              `json:"sandbox"`
+	Model        string              `json:"model,omitempty"`
+	Response     string              `json:"response"`
+	StopReason   string              `json:"stop_reason,omitempty"`
+	CostUSD      float64             `json:"cost_usd,omitempty"`
+	Recovered    bool                `json:"recovered,omitempty"`
+	BoardWarning string              `json:"board_warning,omitempty"`
+	Async        bool                `json:"async,omitempty"`
 }
 
 const piProtocol = "Pi-print-json"
@@ -67,6 +69,7 @@ func (d *Dispatcher) callDelegatePi(ctx context.Context, card agents.Card, args 
 	}
 	return PiDelegateResult{
 		Agent: res.Agent, Protocol: res.Protocol, SessionID: res.SessionID, SessionName: res.SessionName, TaskID: res.TaskID,
+		GroupID: res.GroupID, ReviewGroup: res.ReviewGroup,
 		Sandbox: modeIf(res.Agent == card.ID, sandbox), Model: resModel, Response: res.Response, StopReason: res.StopReason, CostUSD: res.extra.CostUSD,
 		Recovered: res.recovered, BoardWarning: res.BoardWarning, Async: res.Async,
 	}, err

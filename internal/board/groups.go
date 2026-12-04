@@ -6,23 +6,28 @@ import "fmt"
 type DelegationGroup struct {
 	ID         string        `json:"group_id"`
 	BaseCommit string        `json:"base_commit"`
+	Quorum     int           `json:"quorum"`
 	Members    []GroupMember `json:"members"`
 }
 
 // GroupMember holds the task link or admission error for one worker.
 type GroupMember struct {
-	Agent  string `json:"agent"`
-	TaskID string `json:"task_id,omitempty"`
-	Done   bool   `json:"done"`
-	Error  string `json:"error,omitempty"`
+	Agent   string `json:"agent"`
+	TaskID  string `json:"task_id,omitempty"`
+	Done    bool   `json:"done"`
+	Warning string `json:"warning,omitempty"`
+	Error   string `json:"error,omitempty"`
 }
 
-func (b *Board) CreateGroup(commit string, agents []string) (DelegationGroup, error) {
+func (b *Board) CreateGroup(commit string, agents []string, quorum int) (DelegationGroup, error) {
 	id, err := newID("group")
 	if err != nil {
 		return DelegationGroup{}, err
 	}
-	group := DelegationGroup{ID: id, BaseCommit: commit, Members: make([]GroupMember, len(agents))}
+	if quorum <= 0 {
+		quorum = min(2, len(agents))
+	}
+	group := DelegationGroup{ID: id, BaseCommit: commit, Quorum: quorum, Members: make([]GroupMember, len(agents))}
 	for i, agent := range agents {
 		group.Members[i].Agent = agent
 	}
@@ -62,7 +67,7 @@ func (b *Board) Group(id string) (DelegationGroup, []Task, error) {
 	return group, tasks, err
 }
 
-func (b *Board) CompleteGroupMember(id string, member int, message string) error {
+func (b *Board) CompleteGroupMember(id string, member int, warning, failure string) error {
 	return b.withLock(func() error {
 		st, err := b.load()
 		if err != nil {
@@ -76,7 +81,9 @@ func (b *Board) CompleteGroupMember(id string, member int, message string) error
 			return fmt.Errorf("invalid group member index")
 		}
 		group.Members[member].Done = true
-		group.Members[member].Error = message
+		group.Members[member].Warning = warning
+		group.Members[member].Error = failure
+		st.Groups[id] = group
 		return b.save(st)
 	})
 }
