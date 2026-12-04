@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 
@@ -51,7 +52,7 @@ type codexBackend struct {
 }
 
 func (b codexBackend) turn(ctx context.Context, t *agyTurn, prompt string, onSession func(string)) (jobTurn, error) {
-	res, err := codex.RunAgent(ctx, t.cwd, codex.EffectiveSandbox(b.sandbox, t.sid), prompt, t.sid, b.target, b.command)
+	res, err := codex.RunAgentEnv(ctx, t.cwd, codex.EffectiveSandbox(b.sandbox, t.sid), prompt, t.sid, b.target, b.command, t.env)
 	if err != nil {
 		return jobTurn{}, err
 	}
@@ -64,7 +65,7 @@ func (codexBackend) protocol() string                                { return co
 type claudeBackend struct{ mode string }
 
 func (b claudeBackend) turn(ctx context.Context, t *agyTurn, prompt string, onSession func(string)) (jobTurn, error) {
-	res, err := claude.Run(ctx, t.cwd, b.mode, prompt, t.sid, !t.newSession)
+	res, err := claude.RunEnv(ctx, t.cwd, b.mode, prompt, t.sid, !t.newSession, t.env)
 	if err != nil {
 		return jobTurn{}, err
 	}
@@ -80,7 +81,9 @@ type piBackend struct {
 }
 
 func (b piBackend) turn(ctx context.Context, t *agyTurn, prompt string, onSession func(string)) (jobTurn, error) {
-	res, err := pi.Run(ctx, pi.Options{Command: b.command, Cwd: t.cwd, Prompt: prompt, SessionID: t.sid, Sandbox: b.sandbox, Model: b.model})
+	res, err := pi.Run(ctx, pi.Options{
+		Command: b.command, Cwd: t.cwd, Prompt: prompt, SessionID: t.sid, Sandbox: b.sandbox, Model: b.model, Env: t.env,
+	})
 	if err != nil {
 		return jobTurn{}, err
 	}
@@ -102,6 +105,9 @@ func (b commandBackend) turn(ctx context.Context, t *agyTurn, prompt string, _ f
 	cmd := exec.CommandContext(ctx, b.card.Executor.Command[0], args...)
 	turnwatch.IsolateCommand(cmd)
 	cmd.Dir = t.cwd
+	if len(t.env) > 0 {
+		cmd.Env = append(os.Environ(), t.env...) // 리뷰 임시 폴더를 연다(#96)
+	}
 	if useStdin {
 		cmd.Stdin = strings.NewReader(prompt)
 	}

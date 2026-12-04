@@ -164,6 +164,7 @@ policies:
 - {id: test-isolation, rule: 'Tests register agent cards via A2A_AGENTS_FILE, isolate A2A_JOBS_FILE and never rely on the developer data folder', source: AGENTS.md}
 - {id: no-symlinks, rule: 'Do not leave symlinks for old names or paths after a rename; fix callers to the new name', source: AGENTS.md}
 - {id: issue-ownership, rule: 'owner:<agent> label and status comments on issues; handoff and takeover rules', source: AGENTS.md}
+- {id: review-execution-mode, rule: 'Read-only review delegations get a writable TMPDIR/GOTMPDIR/GOCACHE scratch dir, orchestrator-run verify output as EVIDENCE, and stop at input-required instead of burning attempts when no evidence can be collected (#96)', source: 'https://github.com/LeeYudok/dok3orchestrator/issues/96', files: [internal/dispatch/review.go, internal/dispatch/job_backend.go]}
 
 known_issues:
 - {id: ci-local-agents-json, summary: 'A test passed locally only because it read the developer agents.json; CI failed after merge', source: 'https://github.com/LeeYudok/dok3orchestrator/issues/71', files: [internal/dispatch/job_fallback_test.go]}
