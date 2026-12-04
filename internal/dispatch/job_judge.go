@@ -18,6 +18,7 @@ const (
 	judgeGitTimeout  = 30 * time.Second
 	verdictDone      = "DONE"
 	verdictContinue  = "CONTINUE"
+	verdictDiverged  = "DIVERGED"
 	judgeSkippedNote = "판정 생략"
 )
 
@@ -61,6 +62,14 @@ func (d *Dispatcher) judgeOrComplete(ctx context.Context, r *jobRun, job board.T
 			note = judgeSkippedNote + ": " + err.Error()
 			quorumShortfall = err.Error()
 			res.Response = appendQuorumUnverified(res.Response, quorumShortfall)
+		case verdict == verdictDiverged:
+			content := strings.TrimSpace(res.Response + "\n\n" + detail)
+			out, cerr := d.closeJob(r, res, "input-required", content, func(j *board.TaskJob) {
+				j.Phase, j.LastError = board.JobInterrupted, "판정자 의견 불일치로 위임자 확인 필요"
+				j.Verdict, j.VerdictEvidence = judge+": DIVERGED", detail
+			})
+			out.BoardWarning = joinWarnings(out.BoardWarning, detail)
+			return turnOutcome{done: true, out: out, err: cerr}
 		case verdict == verdictContinue:
 			d.recordVerdict(r.t.taskID, judge+": CONTINUE: "+detail)
 			reason := fmt.Sprintf("판정자 %s 가 미완료로 봄(%s), 시도 %d/%d 회를 모두 씀", judge, detail, job.Attempts, job.MaxAttempts)
@@ -99,47 +108,28 @@ func (d *Dispatcher) recordVerdict(taskID, verdict string) {
 	})
 }
 
-// judge 는 판정자 후보 중 쓸 수 있는 첫 에이전트에게 읽기 전용 새 세션으로 판정을 맡긴다
+// judge 는 review_quorum(기본 2)만큼 서로 다른 판정자 후보에게 읽기 전용 병렬 판정을 맡긴다(#83·#97).
 func (d *Dispatcher) judge(ctx context.Context, r *jobRun, job board.TaskJob, res jobTurn) (string, string, string, error) {
-	view := job
-	view.ReadOnly, view.Mode, view.Model, view.Sandbox, view.PermissionMode = true, "", "", "", ""
-	var lastErr error
-	for _, id := range job.JudgeAgents {
-		if ctx.Err() != nil {
-			break // 작업 자체가 취소·만료됐으면 다음 판정자를 띄우지 않는다
-		}
-		if id == r.agentID || d.Board.CooldownUntil(id) > 0 {
-			continue
-		}
-		backend, mode, err := d.backendFor(id, view)
-		if _, isCommand := backend.(commandBackend); err != nil || isCommand {
-			continue // command 실행기는 읽기 전용을 강제할 수 없어 판정자로 쓰지 않는다
-		}
-		jctx, cancel := context.WithTimeout(ctx, judgeTimeout)
-		t := agyTurn{cwd: r.t.cwd, mode: mode}
-		out, err := runWatchedTurn(jctx, backend, &t, job, judgePrompt(r.t.prompt, res.Response, gitSummary(jctx, r.t.cwd)), nil)
-		cancel()
-		if ab, ok := backend.(acpBackend); ok && out.SessionID != "" {
-			ab.pool.DiscardSession(out.SessionID) // 판정용 세션을 다시 쓰지 않는다
-		}
-		if err != nil {
-			if isQuotaError(err) {
-				_ = d.Board.SetCooldown(id, float64(time.Now().Add(quotaCooldown).Unix()))
-			}
-			lastErr = fmt.Errorf("판정자 %s 오류: %w", id, err)
-			continue // 다음 판정자 후보를 쓴다
-		}
-		verdict, detail, ok := parseVerdict(out.Response)
-		if !ok {
-			lastErr = fmt.Errorf("판정자 %s 응답에 VERDICT 줄이 없음", id)
-			continue
-		}
-		return id, verdict, detail, nil
+	quorum := defaultReviewQuorum
+	if r.sessionPolicy != nil {
+		quorum = r.sessionPolicy.reviewQuorum()
 	}
-	if lastErr != nil {
-		return "", "", "", lastErr
+	candidates := d.eligibleJudges(r, job)
+	if len(candidates) == 0 {
+		return "", "", "", fmt.Errorf("쓸 수 있는 판정자 없음")
 	}
-	return "", "", "", fmt.Errorf("쓸 수 있는 판정자 없음")
+	target := min(quorum, len(candidates))
+	summary := gitSummary(ctx, r.t.cwd)
+	prompt := judgePrompt(r.t.prompt, res.Response, summary)
+	votes, lastErr := d.collectJudgeVotes(ctx, r, job, prompt, candidates, target)
+	if len(votes) == 0 {
+		if lastErr != nil {
+			return "", "", "", lastErr
+		}
+		return "", "", "", fmt.Errorf("쓸 수 있는 판정자 없음")
+	}
+	id, verdict, detail := aggregateJudgeVotes(votes)
+	return id, verdict, detail, nil
 }
 
 // parseVerdict 는 응답에서 마지막 VERDICT 줄을 찾는다
