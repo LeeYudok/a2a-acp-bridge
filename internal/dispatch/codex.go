@@ -15,15 +15,17 @@ import (
 
 // CodexDelegateResult 는 a2a_delegate_to_codex 응답이다
 type CodexDelegateResult struct {
-	Agent        string   `json:"agent"`
-	Protocol     string   `json:"protocol"`
-	ThreadID     string   `json:"thread_id"`
-	SessionName  string   `json:"session_name,omitempty"`
-	TaskID       string   `json:"task_id,omitempty"`
-	Response     string   `json:"response"`
-	AllMessages  []string `json:"all_messages"`
-	BoardWarning string   `json:"board_warning,omitempty"`
-	Async        bool     `json:"async,omitempty"`
+	Agent        string              `json:"agent"`
+	Protocol     string              `json:"protocol"`
+	ThreadID     string              `json:"thread_id"`
+	SessionName  string              `json:"session_name,omitempty"`
+	TaskID       string              `json:"task_id,omitempty"`
+	GroupID      string              `json:"group_id,omitempty"`
+	ReviewGroup  *ReviewGroupSummary `json:"review_group,omitempty"`
+	Response     string              `json:"response"`
+	AllMessages  []string            `json:"all_messages"`
+	BoardWarning string              `json:"board_warning,omitempty"`
+	Async        bool                `json:"async,omitempty"`
 }
 
 const codexProtocol = "Codex-JSONL-exec"
@@ -63,6 +65,7 @@ func codexResult(r AgyDelegateResult) CodexDelegateResult {
 	}
 	return CodexDelegateResult{
 		Agent: r.Agent, Protocol: r.Protocol, ThreadID: r.SessionID, SessionName: r.SessionName, TaskID: r.TaskID,
+		GroupID: r.GroupID, ReviewGroup: r.ReviewGroup,
 		Response: r.Response, AllMessages: msgs, BoardWarning: r.BoardWarning, Async: r.Async,
 	}
 }

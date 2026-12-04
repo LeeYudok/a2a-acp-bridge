@@ -17,7 +17,11 @@ func TestA2ARequestWorkRollcallAndMonitorRoutes(t *testing.T) {
 	t.Setenv("A2A_AGENTS_FILE", filepath.Join(t.TempDir(), "agents.json"))
 	t.Setenv("A2A_JOBS_FILE", filepath.Join(t.TempDir(), "jobs.json"))
 	b := board.New(filepath.Join(t.TempDir(), "board.json"))
-	if _, err := b.ClaimCoordinator("claude", 0, time.Hour, "지휘", []string{"claude", "agy", "codex"}, false); err != nil {
+	if _, err := b.ClaimCoordinator("claude", 0, time.Hour, "지휘", []string{"claude", "agy", "codex"}, false, map[string]board.AgentEligibility{
+		"claude": {Registered: true, Available: true, CoordinatorCapable: true},
+		"agy":    {Registered: true, Available: true, CoordinatorCapable: true},
+		"codex":  {Registered: true, Available: true, CoordinatorCapable: true},
+	}, []string{"claude"}); err != nil {
 		t.Fatal(err)
 	}
 	d := &dispatch.Dispatcher{Board: b, DefaultCwd: t.TempDir()}

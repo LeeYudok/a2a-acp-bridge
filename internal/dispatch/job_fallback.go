@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/LeeYudok/dok3orchestrator/internal/board"
+	"github.com/LeeYudok/dok3orchestrator/internal/claude"
 )
 
 // fallbackReplyLimit 는 넘길 때 전하는 이전 에이전트 마지막 응답의 최대 길이(글자)다
@@ -32,9 +33,17 @@ func (d *Dispatcher) failOver(r *jobRun, reason, lastReply string) bool {
 			reason += fmt.Sprintf("; %s 실행 불가(%v)", next, berr)
 			continue
 		}
+		var nextSession string
+		if _, ok := backend.(claudeBackend); ok {
+			nextSession, berr = claude.NewSessionID()
+			if berr != nil {
+				reason += fmt.Sprintf("; %s 세션 ID 생성 불가(%v)", next, berr)
+				continue
+			}
+		}
 		prev := r.agentID
 		_, uerr := d.Board.UpdateOwnedJob(r.t.taskID, runnerID, func(t *board.Task) error {
-			t.Assignee, t.SessionRef = next, ""
+			t.Assignee, t.SessionRef = next, nextSession
 			t.Job.Agent, t.Job.Fallback = next, job.Fallback
 			t.Job.Attempts, t.Job.VerifyRuns, t.Job.Phase = 0, 0, board.JobRunning
 			t.Job.Settlement = nil
@@ -52,7 +61,8 @@ func (d *Dispatcher) failOver(r *jobRun, reason, lastReply string) bool {
 		}
 		r.agentID, r.backend = next, backend
 		r.configureSessionPool()
-		r.t.sid, r.t.sessionName, r.t.mode, r.t.model = "", "", mode, ""
+		r.t.sid, r.t.sessionName, r.t.mode, r.t.model = nextSession, "", mode, ""
+		r.t.newSession = nextSession != ""
 		r.prompt = fallbackPrompt(r.t.prompt, prev, reason, lastReply)
 		r.strict, r.verifyFirst, r.switched = false, false, true
 		return true

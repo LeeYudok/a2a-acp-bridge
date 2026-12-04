@@ -18,7 +18,8 @@ func (d *Dispatcher) startDelegation(ctx context.Context, args map[string]any, c
 	base := strArg(args, "worktree_base", "")
 	families := agents.Families(agents.Cards())
 	if base == "" {
-		return d.Board.StartDelegation(from, to, prompt, session, families)
+		group, _ := ctx.Value(groupContextKey{}).(groupMember)
+		return d.Board.StartGroupedDelegation(from, to, prompt, session, families, group.id, group.index)
 	}
 	if session != "" {
 		return board.Message{}, fmt.Errorf("worktree_base requires a new session; resume without worktree_base to reuse its checkout")

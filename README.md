@@ -47,11 +47,11 @@ Any AI agent (Codex, Claude Code, AGY, Hermes, etc.) can orchestrate other agent
 - Check `agents[]` for `executable: true` and `executor.type` (`acp` | `codex` | `claude` | `pi` | `command`).
 - Check `coordinator_lease` to see if a coordinator already holds the lease.
 
-### Step 2: Claim coordinator lease (`a2a_coordinator_lease`)
-Claim the single coordinator lease so multiple agents do not overwrite each other's work (`expected_term: 0` when `vacant`).
-```json
-{"action": "claim", "agent_id": "codex", "expected_term": 0}
-```
+### Step 2: Coordinator assignment, handoff & succession (`a2a_coordinator_lease`)
+Only one coordinator holds the `coord.json` lease at a time (#105):
+- **Operator direct assignment**: `dok3orchestrator coord assign --by user -to codex -reason "Lead this batch"` (or HTTP `a2a/coord` with `A2A_PRIVILEGED_WRITE_TOKEN`) immediately assigns leadership and records `assigned_by: "user"`.
+- **Grant-only handoff**: The active coordinator transfers leadership via `handoff` (`expected_term` CAS). Non-coordinator `claim`/`force` requests are rejected.
+- **180s absence revocation & succession**: The leader sends heartbeats (`renew`/`heartbeat`, recommended every 60s; `hold_lease` renews while delegating). If no heartbeat arrives for `coordinator_absent_after` in `jobs.json` (default `180s`), the lease is marked `revoked: "absent"`, announced to all registered agents and `user`, and succeeded by (1) the designated deputy (`coord deputy`) if registered, available (not on cooldown, heartbeat-fresh), and `coordinator_capable: true`, else (2) the first eligible agent in the operator-approved priority list (`coord succession --by user` or `jobs.json` `coordinator_succession`), else (3) left vacant with an operator alert while in-flight jobs continue. Returning absent leaders cannot reclaim automatically.
 
 ### Step 3: Delegate work (`a2a_delegate_to_agent`)
 Use `a2a_delegate_to_agent` for any registered agent. Isolate parallel tasks by giving each worker its own `cwd` (git worktree).
@@ -140,9 +140,11 @@ The issue's initial rollout values are shown below. Add these fields to the corr
 
 | Agent | Availability | Resume at | Status reason | Coordinator capable |
 | --- | --- | --- | --- | --- |
-| Codex, codex-glm, codex-deepseek | `available` | | | `true` |
-| Claude | `limited` | `2026-11-23T02:00:00+09:00` | Claude API quota | |
-| AGY | `limited` | | Antigravity quota | |
+| `codex`, `codex-deepseek`, `pi` | `available` | | | `codex`: `true` |
+| `claude` | `limited` | `2026-11-23T02:00:00+09:00` | Claude API quota | |
+| `agy` | `limited` | | Antigravity quota | |
+
+`a2a_discover_agents` (`free_slots`) and `dok3orchestrator watch` (`watch/started`, `pool/slots`) report remaining slots strictly for actually registered cards (`agents.json` plus built-ins), so unregistered families in `pool.json` are excluded.
 
 ### Agent roles
 
@@ -171,7 +173,7 @@ dok3orchestrator checkpoint <task-id>
 dok3orchestrator restore <task-id> <checkpoint-commit>
 ```
 
-A group pins one commit for 2–16 workers. It records each admission or execution result and its task ID, so other workers' results remain available when one fails or pool capacity is exhausted. The monitor includes each grouped task's `group_id`. MCP offers `a2a_delegate_group`, `a2a_group_status`, `a2a_task_checkpoint`, and `a2a_restore_checkpoint`.
+A group pins one commit for 2–16 workers. **Independent tasks and reviews default to group delegation (#97).** `quorum` defaults to `jobs.json` `review_quorum` (default `2`), and `GroupResult` reports `quorum`, `succeeded`, `failed`, `pending`, `quorum_met`, `diverged`, `escalation`, `warning`, and registered-card `free_slots`. When a single read-only review delegation has peer candidates (`review_agents` or `default_fallback`) and `review_quorum >= 2`, it automatically expands into a parallel review group on the same commit and records all worker tasks under one `group_id`. Conflicting stances or judge verdicts escalate to the delegator with each reviewer's `EVIDENCE:` lines (#95). Single delegations whose prompt contains multiple independent items (2+ checklists, 2+ distinct issue numbers, or 3+ list items) trigger `parallel_split` (`warn` by default, `enforce` to reject, `off` to skip). It records each admission or execution result and its task ID, so other workers' results remain available when one fails or pool capacity is exhausted. The monitor includes each grouped task's `group_id`. MCP offers `a2a_delegate_group`, `a2a_group_status`, `a2a_task_checkpoint`, and `a2a_restore_checkpoint`.
 
 Checkpoint a completed, failed or canceled worktree after its writers have stopped. The checkpoint is a local Git commit reachable from `refs/dok3/checkpoints/`. It captures tracked and non-ignored untracked files at their current working-tree contents, including deletions. Restore creates a fresh worktree and task record using that commit. The source task must stay on the board. Once cleanup records the shared Git directory, restore can locate the checkpoint after worktree removal. Git submodule contents, ignored untracked files, process state, and CLI conversation history are outside the file checkpoint.
 
@@ -218,6 +220,9 @@ Set `stall_timeout` in `jobs.json` to a positive duration such as `10m` (the def
 | `session_idle_ttl` | `"30m"` | Stops workers after the configured idle duration. `"0"` disables idle eviction. Active and queued ACP requests are protected. An evicted worker's session can be loaded again when the runtime supports it. |
 | `message_contract` | `"warn"` | Board message contract (#102). `delegate` needs goal, sources, ask, constraints and reply format labels. `review` and `reply` need a concrete `EVIDENCE:` block and an `UNVERIFIED:` line, must continue the asker's thread (`thread`), and need `DECISION:` when the question asked for one (`decision`). `warn` records `contract_missing` and returns `warnings`; `enforce` rejects those messages; `off` skips checks and scoring. `chat` and `sync` are never checked. |
 | `require_evidence` | `true` | See the `require_evidence` job option. |
+| `review_quorum` | `2` | Minimum distinct workers for automatic review groups, `a2a_delegate_group` default quorum, and parallel `judge` verification (#97). Set to `1` to allow single-reviewer mode. Conflicting verdicts/stances escalate to the delegator with `EVIDENCE:` lines. |
+| `review_agents` | `default_fallback` | Candidate reviewer order for automatic review groups (#97). Falls back to `default_fallback` when omitted. |
+| `parallel_split` | `"warn"` | Single-delegation guard for prompts containing multiple independent items (2+ checklists, 2+ distinct issues, or 3+ list items) (#97). `warn` attaches a warning and artifact recommending `a2a_delegate_group` with current free slots; `enforce` rejects the single delegation; `off` skips checks. |
 | `notify` | disabled | Sends job status notifications (`completed`, `failed`, `input-required`, `suspended`) via a registered backend (currently `notify_queue`). Delivery retries once on failure and logs errors without blocking job state transitions. Shutdown waits up to 5 seconds for pending notifications and cancels any remaining deliveries. |
 
 Example `jobs.json` notification configuration (`notify_queue` inserts into `doksamlabs.public.notify_queue` over `ssh pig` using base64-encoded values and routes to `discord:<project>` resolved from `git-common-dir` when `<project>` is a valid 1–32 character lowercase slug (`[a-z0-9_-]{1,32}`), falling back to `discord` otherwise; no webhook URLs or DB credentials are stored in `dok3orchestrator`):
@@ -282,7 +287,7 @@ When a writable job uses all its attempts and has a session, it enters `settling
 | :--- | :--- | :--- | :--- |
 | `a2a_discover_agents` | List agent cards (`executable`, `executor`), named sessions, recent tasks, and warnings | — | — |
 | `a2a_pool` | Inspect or set per-family concurrency bounds (`status` \| `set`) | `action` | `family`, `min`, `max`, `max_total` |
-| `a2a_coordinator_lease` | Manage coordinator lease (`status` \| `claim` \| `renew` \| `handoff`) | `action` | `agent_id`, `expected_term`, `ttl_seconds`, `force`, `reason`, `to_agent`, `active_agents` |
+| `a2a_coordinator_lease` | Manage coordinator lease & succession (`status` \| `assign` \| `claim` \| `renew` \| `heartbeat` \| `handoff` \| `set_deputy` \| `set_succession` \| `check_absence`) | `action` | `agent_id`, `expected_term`, `ttl_seconds`, `reason`, `to_agent`, `active_agents`, `succession`, `availability`, `resume_at`, `status_reason` |
 | `a2a_delegate_to_agent` | Delegate to any registered agent (`pi`, `hermes`, `codex`, `claude`, `agy`, etc.) | `agent_id`, `prompt` | `session_name`, `session_id`, `thread_id`, `sandbox`, `permission_mode`, `mode`, `model`, `async`, `cwd`, `from_agent` |
 | `acp_delegate_to_agy` | Delegate directly to AGY (`agy acp`) | `prompt` | `session_name`, `session_id`, `mode`, `model`, `async`, `cwd`, `from_agent` |
 | `a2a_delegate_to_codex` | Delegate directly to Codex (`codex exec`) | `prompt` | `agent`, `session_name`, `thread_id`, `sandbox`, `async`, `cwd`, `from_agent` |
