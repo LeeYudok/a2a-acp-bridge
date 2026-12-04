@@ -127,8 +127,8 @@ dok3orchestrator ask-claude -s review "최근 커밋의 에러 래핑 누락 여
 |---|---|---|
 | `close_session_on_done` | `true` | 작업이 `done`에 이르고 다른 요청에서 사용하지 않는 워커를 종료한다. 이름 있는 세션과 `resume=session` 세션은 다시 불러올 수 있게 두고, 작업 기록에는 세션 ID를 보존한다. |
 | `session_idle_ttl` | `"30m"` | 설정한 시간만큼 유휴 상태인 워커를 종료한다. `"0"`은 유휴 정리를 끈다. 실행 중이거나 대기 중인 ACP 요청이 있으면 워커를 유지한다. |
-| `message_contract` | `"warn"` | 보드 메시지 계약(#102). `delegate` 는 목표·근거 자료·물을 것·제약·답 형식 이름표, `review`·`reply` 는 구체 근거가 있는 `EVIDENCE:` 와 `UNVERIFIED:` 가 필요하다. `warn` 은 `contract_missing` 을 기록하고 `warnings` 로 알린다. `enforce` 는 그런 메시지를 거절한다. `off` 는 검사·채점을 하지 않는다. `chat`·`sync` 는 검사하지 않는다. |
-| `require_evidence` | `true` | `until_done` 작업의 최종 답에 `EVIDENCE:` 줄이 없으면 같은 세션에 근거(파일:줄·명령과 결과·커밋 SHA·URL)와 `UNVERIFIED:` 를 다시 요구한다(#95). 시도를 다 쓰면 `input-required` 다. 위임 인자 `require_evidence` 로 작업마다 바꾼다. |
+| `message_contract` | `"warn"` | 보드 메시지 계약(#102). `delegate` 는 목표·근거 자료·물을 것·제약·답 형식 이름표, `review`·`reply` 는 구체 근거가 있는 `EVIDENCE:` 와 `UNVERIFIED:` 가 필요하고, 질문한 쪽 스레드에 이어야 하며(`thread`), 질문이 결정을 요구했으면 `DECISION:` 이 필요하다(`decision`). `warn` 은 `contract_missing` 을 기록하고 `warnings` 로 알린다. `enforce` 는 그런 메시지를 거절한다. `off` 는 검사·채점을 하지 않는다. `chat`·`sync` 는 검사하지 않는다. |
+| `require_evidence` | `true` | 에이전트 작업(일회성 command 실행기 제외)의 최종 답에 `EVIDENCE:` 줄이 없으면 같은 세션에 근거(파일:줄·명령과 결과·커밋 SHA·URL)와 `UNVERIFIED:` 를 다시 요구한다(#95). 시도를 다 쓰면 `input-required` 다. `verify` 가 통과하면 그 명령을 근거 줄로 남겨 다시 묻지 않는다. 위임 인자 `require_evidence` 로 작업마다 바꾼다. |
 | `notify` | 비활성 | 작업 상태 변화(`completed`, `failed`, `input-required`, `suspended`)를 등록된 백엔드(현재 `notify_queue`)로 알린다. 실패 시 1회 재시도하고 오류는 로그에만 남겨 상태 전이를 막지 않는다. 종료 시 진행 중인 알림은 최대 5초까지 기다린 뒤 남은 전송을 취소한다. |
 
 `jobs.json` 알림 설정 예시(`notify_queue`는 `ssh pig` 경유로 `doksamlabs.public.notify_queue`에 base64 인코딩 insert를 수행하고 `git-common-dir` 기준 프로젝트명이 유효한 1–32자 소문자 슬러그(`[a-z0-9_-]{1,32}`)이면 `discord:<project>` 채널로, 유효하지 않으면 `discord`로 폴백해 라우팅한다. 오케스트레이터에 웹훅 URL·DB 비밀을 두지 않는다):
@@ -372,7 +372,7 @@ MCP 서버(`dok3orchestrator mcp`)는 아래 11개 도구를 노출한다.
 | `a2a_delegate_to_codex` | Codex(`codex exec`)에게 교차 코드 리뷰나 비대화형 작업을 맡길 때 | `prompt` | `session_name`, `thread_id`, `sandbox`, `async`, `cwd`, `from_agent` |
 | `a2a_delegate_to_claude` | Claude Code(`claude -p`)에게 교차 리뷰나 분석을 맡길 때 | `prompt` | `session_name`, `session_id`, `permission_mode`, `async`, `cwd`, `from_agent` |
 | `acp_session_control` | 상주 AGY 세션 상태를 보거나 실행 중 취소·모드 변경·모델 변경·종료할 때 | `action` | `session`, `mode`, `model`, `cwd` |
-| `a2a_send_message` | 에이전트 직접 실행 없이 공유 보드에 메시지·태스크만 남길 때 (`intent`: `delegate`/`review`/`reply`/`chat`/`sync`). `reply_to` 를 주면 원 메시지의 작업에 답을 잇고, 답은 4항목(같은 작업·`DECISION`·구체 `EVIDENCE`·`UNVERIFIED`)으로 채점해 `score` 에 남긴다. 끝난 작업에 남긴 메시지는 상태를 되돌리지 않는다 | `content` | `to_agent`, `from_agent`, `intent`, `task_id`, `reply_to` |
+| `a2a_send_message` | 에이전트 직접 실행 없이 공유 보드에 메시지·태스크만 남길 때 (`intent`: `delegate`/`review`/`reply`/`chat`/`sync`). `reply_to` 를 주면 원 메시지의 작업에 답을 잇는다. 답은 원 메시지의 수신자만 할 수 있고(운영자 `user` 는 어느 메시지에나 가능), 받는 사람은 원 발신자로 고정이다. 답은 4항목(같은 작업·`DECISION`·구체 `EVIDENCE`·`UNVERIFIED`)으로 채점해 `score` 에 남긴다. 끝난 작업에 남긴 메시지는 상태를 되돌리지 않는다 | `content` | `to_agent`, `from_agent`, `intent`, `task_id`, `reply_to` |
 | `a2a_receive_messages` | 특정 에이전트(내장·동적 에이전트 또는 `user`) 앞으로 온 메시지를 읽을 때. `mark_read: false` 면 읽음 처리하지 않는다 | `agent_id` | `unread_only`, `mark_read` |
 | `a2a_task_status` | 특정 `task_id`의 진행 상태와 대화 내역을 조회하거나 상태를 바꿀 때 (`state`: `submitted`/`working`/`input-required`/`completed`/`failed`) | 없음 | `task_id`, `state` |
 

@@ -134,6 +134,7 @@ func isAnswerIntent(intent string) bool { return intent == "review" || intent ==
 // CheckMessageContract 는 intent 에 맞는 필수 항목 가운데 빠진 것을 돌려준다.
 // delegate 는 질문 항목(goal·sources·ask·constraints·reply_format),
 // review·reply 는 답 항목(evidence·unverified)을 본다. chat·sync 는 권장만이라 검사하지 않는다.
+// 보드 맥락이 필요한 thread·decision 은 기록 시점의 contractMissing 이 더한다.
 func CheckMessageContract(intent, content string) []string {
 	var missing []string
 	switch {
@@ -178,17 +179,40 @@ func EvidenceLevel(content string) string {
 
 // annotateMessage 는 계약 모드에 따라 메시지에 근거 수준·누락 항목·답 점수를 기록한다.
 // st 는 아직 msg 를 담기 전 상태여야 한다(질문을 찾을 때 답 자신을 보지 않게).
-func annotateMessage(st *boardState, msg *Message) {
-	if MessageContract() == ContractOff {
+func annotateMessage(st *boardState, msg *Message, mode string) {
+	if mode == ContractOff {
 		return
 	}
-	msg.ContractMissing = CheckMessageContract(msg.Intent, msg.Content)
-	if !isAnswerIntent(msg.Intent) || (msg.Intent == "review" && looksLikeQuestion(msg.Content)) {
+	msg.ContractMissing = contractMissing(st.Messages, *msg)
+	if !isAnswer(*msg) {
 		return
 	}
 	msg.Evidence = EvidenceLevel(msg.Content)
 	s := scoreReply(st.Messages, *msg)
 	msg.Score = &s
+}
+
+// isAnswer 는 채점·스레드 검사를 받는 답인지 알려 준다. 질문 꼴 review(판단 요청)는 답이 아니다.
+func isAnswer(m Message) bool {
+	return isAnswerIntent(m.Intent) && !(m.Intent == "review" && looksLikeQuestion(m.Content))
+}
+
+// contractMissing 은 본문 검사(CheckMessageContract)에 보드 맥락이 필요한 답 항목을 더한다(#102·#118):
+// thread — 상대가 나에게 보낸 질문과 같은 작업(또는 reply_to)에 잇지 않았다.
+// decision — 질문이 DECISION 을 요구했는데 답에 DECISION 줄이 없다.
+func contractMissing(prev []Message, msg Message) []string {
+	missing := CheckMessageContract(msg.Intent, msg.Content)
+	if !isAnswer(msg) {
+		return missing
+	}
+	s := scoreReply(prev, msg)
+	if !s.Thread {
+		missing = append(missing, "thread")
+	}
+	if q, ok := findMessage(prev, s.Answers); ok && reDecision.MatchString(q.Content) && !s.Decision {
+		missing = append(missing, "decision")
+	}
+	return missing
 }
 
 // scoreReply 는 답을 #102 의 4항목으로 채점한다. 질문은 reply_to 가 있으면 그 메시지,
@@ -219,34 +243,4 @@ func scoreReply(prev []Message, reply Message) ReplyScore {
 		}
 	}
 	return s
-}
-
-// LookupMessage 는 message_id 로 메시지를 찾는다
-func (b *Board) LookupMessage(id string) (Message, error) {
-	var out Message
-	err := b.withLock(func() error {
-		st, err := b.load()
-		if err != nil {
-			return err
-		}
-		m, ok := findMessage(st.Messages, id)
-		if !ok {
-			return fmt.Errorf("%s: %w", id, ErrMessageNotFound)
-		}
-		out = m
-		return nil
-	})
-	return out, err
-}
-
-func findMessage(msgs []Message, id string) (Message, bool) {
-	if strings.TrimSpace(id) == "" {
-		return Message{}, false
-	}
-	for _, m := range msgs {
-		if m.MessageID == id {
-			return m, true
-		}
-	}
-	return Message{}, false
 }

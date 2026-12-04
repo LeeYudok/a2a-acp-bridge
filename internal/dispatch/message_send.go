@@ -3,6 +3,7 @@ package dispatch
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/LeeYudok/dok3orchestrator/internal/board"
@@ -19,48 +20,29 @@ func (d *Dispatcher) callSendMessage(ctx context.Context, args map[string]any) (
 	from := d.caller(args)
 	to := strArg(args, "to_agent", "")
 	content := strArg(args, "content", "")
-	intent := strArg(args, "intent", "delegate")
+	defaultIntent := "delegate"
 	taskID := strArg(args, "task_id", "")
 	replyTo := strArg(args, "reply_to", "")
 	if replyTo != "" {
-		orig, err := d.Board.LookupMessage(replyTo)
-		if err != nil {
-			return nil, err
-		}
-		if taskID != "" && taskID != orig.TaskID {
-			return nil, fmt.Errorf("a2a_send_message: task_id %s 와 reply_to %s 의 task_id %s 가 다릅니다", taskID, replyTo, orig.TaskID)
-		}
-		if to == "" {
-			to = orig.FromAgent
-		}
-	}
-	if to == "" {
+		defaultIntent = "reply"
+	} else if to == "" {
 		to = "codex"
 	}
-	if intent == "reply" && taskID == "" && replyTo == "" {
-		warnings = append(warnings, "reply 에 task_id·reply_to 가 없어 새 작업으로 기록됩니다. 원 메시지의 reply_to 를 주세요(#95)")
+	actor := d.PrivilegedActor(ctx)
+	if actor != "" {
+		from = actor
 	}
-	missing := board.CheckMessageContract(intent, content)
-	if len(missing) > 0 {
-		switch board.MessageContract() {
-		case board.ContractEnforce:
-			return nil, fmt.Errorf("a2a_send_message(%s): %w: %s — `dok3orchestrator msg-template` 로 틀을 받으세요", intent, board.ErrContractMissing, strings.Join(missing, ", "))
-		case board.ContractWarn:
-			warnings = append(warnings, "contract: missing "+strings.Join(missing, ", "))
-		}
-	}
-
-	var (
-		msg board.Message
-		err error
-	)
-	if replyTo != "" {
-		msg, err = d.Board.SendReplyContext(ctx, from, to, content, intent, replyTo)
-	} else {
-		msg, err = d.Board.SendMessageContext(ctx, from, to, content, intent, taskID)
-	}
+	msg, err := d.Board.SendContractMessage(ctx, board.Message{
+		FromAgent: from, ToAgent: to, Content: content, Intent: strArg(args, "intent", defaultIntent), TaskID: taskID, ReplyTo: replyTo,
+	}, actor == board.OperatorAgent)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("a2a_send_message: %w", err)
+	}
+	if len(msg.ContractMissing) > 0 {
+		warnings = append(warnings, "contract: missing "+strings.Join(msg.ContractMissing, ", "))
+		if slices.Contains(msg.ContractMissing, "thread") {
+			warnings = append(warnings, "답이 질문과 같은 작업에 이어지지 않았습니다. 원 메시지의 reply_to 를 주세요(#95)")
+		}
 	}
 	msg.Warnings = warnings
 	return msg, nil
