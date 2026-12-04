@@ -41,8 +41,11 @@ func judgeSpec(args map[string]any, cfg jobsConfig) (string, []string, error) {
 // judgeOrComplete 는 에이전트가 끝났다고 한 쓰기 작업을 다른 에이전트에게 판정받는다(#83).
 // 판정이 CONTINUE 면 남은 일을 붙여 같은 세션에서 잇고, DONE 이거나 판정할 수 없으면 완료로 닫는다.
 func (d *Dispatcher) judgeOrComplete(ctx context.Context, r *jobRun, job board.TaskJob, res jobTurn) turnOutcome {
-	if job.UntilDone && !job.SkipEvidence && board.EvidenceLevel(res.Response) == board.EvidenceMissing {
-		reason := fmt.Sprintf("최종 답에 EVIDENCE 가 없어 근거를 요구했지만 시도 %d/%d 회를 모두 씀", job.Attempts, job.MaxAttempts)
+	if oc, stopped := d.stopBeforeTurn(ctx, r, job, res); stopped {
+		return oc
+	}
+	if r.evidenceRequired(job) && board.EvidenceLevel(res.Response) != board.EvidencePresent {
+		reason := fmt.Sprintf("최종 답에 구체적인 EVIDENCE 가 없어 근거를 요구했지만 시도 %d/%d 회를 모두 씀", job.Attempts, job.MaxAttempts)
 		return d.continueOrStop(r, job, res, evidenceRetryPrompt(r.t.prompt), reason)
 	}
 	note, evidence := "", ""
@@ -129,7 +132,7 @@ func parseVerdict(resp string) (string, string, bool) {
 		verdict := strings.ToUpper(m[1] + m[2])
 		if verdict == verdictDone {
 			evidence := verdictEvidence(lines[:i])
-			if evidence == "" {
+			if board.EvidenceLevel("EVIDENCE: "+evidence) != board.EvidencePresent {
 				return verdictContinue, "완료를 확인할 실측 근거를 남겨야 함", true
 			}
 			return verdictDone, evidence, true
@@ -152,6 +155,21 @@ func verdictEvidence(lines []string) string {
 		}
 	}
 	return clip(strings.Join(evidence, "\n"))
+}
+
+// evidenceRequired 는 최종 답에 근거를 요구할 작업인지 알려 준다(#95·#118).
+// command 실행기는 완료 계약을 모르는 일회성 CLI 라 묻지 않는다. 나머지는 until_done 과 무관하게 적용한다.
+func (r *jobRun) evidenceRequired(job board.TaskJob) bool {
+	if _, isCommand := r.backend.(commandBackend); isCommand {
+		return false
+	}
+	return !job.SkipEvidence
+}
+
+// verifiedReply 는 verify 가 통과한 최종 답이다. 통과한 검증 명령을 EVIDENCE 줄로 남긴다(#118).
+// 검증 명령 종료 코드 0 은 실행기가 직접 확인한 근거라 작업자에게 근거를 다시 묻지 않는다.
+func verifiedReply(response, verify string) string {
+	return "EVIDENCE: `" + strings.NewReplacer("\r", "\\r", "\n", "\\n", "`", "\\x60").Replace(verify) + "` 종료 코드 0(오케스트레이터가 직접 실행)\n\n" + response
 }
 
 // evidenceRetryPrompt 는 근거 없이 끝낸 작업자에게 같은 세션에서 근거를 요구한다(#95 할 일 2)

@@ -230,10 +230,10 @@ func (b *Board) recordMessage(ctx context.Context, fromAgent, toAgent, content, 
 }
 
 func addMessage(st *boardState, from, to, content, intent, taskID, state, session string) (Message, error) {
-	return addMessageReply(st, from, to, content, intent, taskID, state, session, "")
+	return addMessageReply(st, from, to, content, intent, taskID, state, session, "", MessageContract())
 }
 
-func addMessageReply(st *boardState, from, to, content, intent, taskID, state, session, replyTo string) (Message, error) {
+func addMessageReply(st *boardState, from, to, content, intent, taskID, state, session, replyTo, mode string) (Message, error) {
 	now := nowSeconds()
 	// 끝난 작업에 남기는 메시지는 상태를 되돌리지 않는다. 상태는 a2a_task_status·작업 실행기만 바꾼다(#116)
 	if i := findTask(st.Tasks, taskID); i >= 0 && terminalState(st.Tasks[i].State) && !terminalState(state) {
@@ -251,7 +251,7 @@ func addMessageReply(st *boardState, from, to, content, intent, taskID, state, s
 		MessageID: id, TaskID: task.TaskID, FromAgent: from, ToAgent: to,
 		Intent: intent, Content: content, CreatedAt: now, ReplyTo: replyTo,
 	}
-	annotateMessage(st, &msg)
+	annotateMessage(st, &msg, mode)
 	st.Messages = append(st.Messages, msg)
 	return msg, nil
 }
