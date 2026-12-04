@@ -58,6 +58,8 @@ func (d *Dispatcher) runJob(ctx context.Context, r jobRun) (AgyDelegateResult, e
 	}
 	r.configureSessionPool()
 	out, err := d.runJobLoop(runCtx, &r)
+	// 작업 완료·실패·보류·확인필요로 슬롯이 비었으므로 대기 작업을 즉시 재평가한다(#108).
+	d.triggerSchedule()
 	// 프롬프트 계약·병렬 분해 경고(#97·#98)를 응답에 남긴다. 오류·대체 넘김 뒤 응답이라도 붙인다.
 	out.BoardWarning = joinWarnings(out.BoardWarning, joinWarnings(r.contract.Warning, r.extraWarning))
 	out.Agent, out.Protocol, out.recovered = r.agentID, r.backend.protocol(), r.recovered
