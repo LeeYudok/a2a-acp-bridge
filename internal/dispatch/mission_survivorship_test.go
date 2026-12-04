@@ -38,16 +38,28 @@ func TestMissionSurvivesKillAndQuotaToLastSurvivor(t *testing.T) {
 	if len(res.Tasks) != 3 {
 		t.Fatalf("tasks = %d, want 3", len(res.Tasks))
 	}
-	// codex-1 task should have failed over through codex-2 (quota) to agy-last on the SAME task_id
+	// Parallel mission execution may either hand off codex-1 -> codex-2 (429) -> agy-last
+	// or skip codex-2 directly to agy-last if member 1 already put codex-2 into cooldown.
+	// In both interleavings, every task completes on agy-last and codex-2 is cooled down.
+	for i, member := range res.Group.Members {
+		tk, err := d.Board.GetTask(member.TaskID)
+		if err != nil {
+			t.Fatalf("member %d GetTask: %v", i, err)
+		}
+		if tk.State != "completed" || tk.Assignee != "agy-last" || tk.Job.Agent != "agy-last" {
+			t.Fatalf("member %d (%s) task = %s/%s/%s, handoffs=%v", i, member.Agent, tk.State, tk.Assignee, tk.Job.Agent, tk.Job.Handoffs)
+		}
+	}
+	if d.Board.CooldownUntil("codex-2") <= 0 {
+		t.Fatal("expected codex-2 to be placed in cooldown after quota error")
+	}
 	firstTask, err := d.Board.GetTask(res.Group.Members[0].TaskID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if firstTask.State != "completed" || firstTask.Assignee != "agy-last" || firstTask.Job.Agent != "agy-last" {
-		t.Fatalf("first mission task = %s/%s/%s, handoffs=%v", firstTask.State, firstTask.Assignee, firstTask.Job.Agent, firstTask.Job.Handoffs)
-	}
-	if len(firstTask.Job.Handoffs) < 2 {
-		t.Fatalf("expected 2 handoffs (codex-1->codex-2->agy-last), got %v", firstTask.Job.Handoffs)
+	joined := strings.Join(firstTask.Job.Handoffs, " | ")
+	if len(firstTask.Job.Handoffs) == 0 || !strings.Contains(joined, "agy-last") || !strings.Contains(joined, "codex-2") {
+		t.Fatalf("expected handoff history through/skipping codex-2 to agy-last, got %v", firstTask.Job.Handoffs)
 	}
 }
 
