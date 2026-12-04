@@ -63,9 +63,11 @@ var methodTools = map[string]string{
 	"a2a/coord":              "a2a_coordinator_lease",
 	"a2a_coordinator_lease":  "a2a_coordinator_lease",
 	// 대화형 세션 레지스트리와 Long-Poll 대기(#91)
-	"a2a/session":  "a2a_register_session",
-	"a2a/sessions": "a2a_list_sessions",
-	"a2a/wait":     "a2a_wait_message",
+	"a2a/session":    "a2a_register_session",
+	"a2a/sessions":   "a2a_list_sessions",
+	"a2a/wait":       "a2a_wait_message",
+	"a2a/queue":      "a2a_task_queue",
+	"a2a_task_queue": "a2a_task_queue",
 }
 
 // NewMux 는 Go 1.22+ ServeMux 로 A2A HTTP 라우터를 만든다
@@ -122,6 +124,10 @@ func handlePost(d *dispatch.Dispatcher, w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, http.StatusForbidden, map[string]any{"jsonrpc": "2.0", "id": req.ID, "error": "task worktrees require operator authentication"})
 		return
 	}
+	if toolName == "a2a_task_queue" && actor == "" && queueNeedsOperator(req.Params) {
+		writeJSON(w, http.StatusForbidden, map[string]any{"jsonrpc": "2.0", "id": req.ID, "error": "queue approval requires operator authentication"})
+		return
+	}
 	var res any
 	var err error
 	if toolName == "a2a_pool" {
@@ -137,10 +143,18 @@ func handlePost(d *dispatch.Dispatcher, w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, status, map[string]any{"jsonrpc": "2.0", "id": req.ID, "error": err.Error()})
 		return
 	}
-	if (toolName == "a2a_task_status" || toolName == "a2a_group_status") && actor == "" {
+	if (toolName == "a2a_task_status" || toolName == "a2a_task_queue" || toolName == "a2a_group_status") && actor == "" {
 		res = hideWorktreePaths(res)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": res})
+}
+
+func queueNeedsOperator(params map[string]any) bool {
+	if action, _ := params["action"].(string); action == "approve" {
+		return true
+	}
+	approved, _ := params["approved"].(bool)
+	return approved
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {

@@ -65,8 +65,8 @@ func watchRecover(d *dispatch.Dispatcher, every time.Duration) {
 			fmt.Fprintf(os.Stderr, "%s 작업 복구 실패: %v\n", now, err)
 			return
 		}
-		if len(rep.Resumed)+len(rep.Interrupted) > 0 {
-			fmt.Fprintf(os.Stderr, "%s 작업 복구: 재개 %v, 확인 필요 %v\n", now, rep.Resumed, rep.Interrupted)
+		if len(rep.Resumed)+len(rep.Interrupted)+len(rep.Scheduled) > 0 {
+			fmt.Fprintf(os.Stderr, "%s 작업 감시: 재개 %v, 확인 필요 %v, 자동 배정 %v\n", now, rep.Resumed, rep.Interrupted, rep.Scheduled)
 		}
 	})
 }
