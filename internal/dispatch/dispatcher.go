@@ -149,7 +149,7 @@ func (d *Dispatcher) CallTool(ctx context.Context, name string, args map[string]
 	case "a2a_pool":
 		return d.CallPool(args, d.PoolActor)
 	case "a2a_coordinator_lease":
-		return d.callCoordinatorLease(args)
+		return d.callCoordinatorLease(ctx, args)
 	case "acp_delegate_to_agy":
 		return d.callDelegateAgy(ctx, args)
 	case "a2a_delegate_to_codex":

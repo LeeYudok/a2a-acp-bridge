@@ -106,11 +106,13 @@ scripts/check-agents-yaml.sh   # AGENTS.yaml 검증(python3 + PyYAML)
 - 바이너리를 바꾸면 각 에이전트의 MCP 서버(`dok3orchestrator mcp`)까지 모든 브리지 프로세스를 다시 띄운다. PR #16 이전 프로세스가 `a2a_board.json`을 덮어써도 `coord.json` 리스는 지워지지 않는다. 다만 그 프로세스는 새 리스 저장소를 읽지 못하므로 재시작이 필요하다(#20).
 - 할당량·토큰 한도에 걸리면 이슈 #8 이나 담당 이슈에 "언제까지 불가" 를 남긴다. 남은 에이전트는 그 사이 그 에이전트 담당 작업을 위 3절대로 처리한다.
 
-### 5. 오케스트레이터 지휘권 승계(Failover) 및 다중 에이전트(N-agent) 확장
+### 5. 오케스트레이터 지휘권 규칙·승계(Failover) 및 다중 에이전트(N-agent) 확장 (#105)
 
 - **N-에이전트 등록**: `agy`·`codex`·`claude` 외 에이전트를 `~/.local/share/dok3orchestrator/agents.json`(`A2A_AGENTS_FILE`)에 추가할 수 있다. ID는 소문자 slug(`^[a-z0-9][a-z0-9-]{0,23}$`)를 쓴다. 파일 파싱에 실패하면 내장 에이전트는 유지되고 `a2a_discover_agents.registry_warnings`에 오류가 나온다.
-- **단일 지휘 리스(Lease)**: 단 한 명만 `term` + `lease_until` 리스를 보유한다. 리스와 CAS는 같은 디렉터리의 `coord.json`과 그 전용 flock으로 처리한다. `dok3orchestrator coord <status|claim|renew|handoff>` 또는 MCP 도구 `a2a_coordinator_lease`를 쓴다. claim·renew·handoff에는 식별된 `agent_id`가 필요하다.
-- **승계·복귀**: 현 지휘자가 중단·오류·할당량 초과·리스 만료 상태면 남은 에이전트가 이어받는다. 이슈 #8 예고 후 `term + 1` 리스를 확정한다. 명령은 `dok3orchestrator coord claim -expected-term <N> [-force]`다. 복귀한 전임 지휘자는 `#8` 및 `coord.json`의 최신 `term`을 인정하고 일반 작업자/리뷰어로 합류한다.
+- **단일 지휘 리스(Lease)**: 단 한 명만 `term` + `lease_until` + `last_heartbeat` 리스를 보유한다. 리스와 정책(`deputy`·`approved_succession`)·CAS는 같은 디렉터리의 `coord.json`과 그 전용 flock으로 처리한다. `dok3orchestrator coord <status|assign|claim|renew|heartbeat|handoff|deputy|succession|check>` 또는 도구 `a2a_coordinator_lease`(HTTP `a2a/coord`)를 쓴다.
+- **부여로만 변경**: 지휘권은 현 지휘자의 `handoff`(권한 부여)로만 바뀐다. 비지휘자의 `claim`·`force` 요청은 거절한다. 공석·만료·박탈·개방 이양 상태에서는 아래 승계 규칙을 통과한 1순위 적격 후보의 `claim`만 허용한다.
+- **사용자 직접 지정**: 운영자(`A2A_PRIVILEGED_WRITE_TOKEN` 또는 CLI `coord assign --by user -to <agent> -reason "<사유>"`)가 지정하면 기존 리스를 즉시 끝내고 `term + 1`, `assigned_by: user`와 원문 사유를 `coord.json`과 보드 공지에 남긴다.
+- **3분 부재 박탈 및 승인 목록 승계**: 지휘자는 짧은 주기(권장 60초, `hold_lease` 작업 중 자동 갱신)로 `renew`/`heartbeat`를 보낸다. 마지막 heartbeat 뒤 `jobs.json`의 `coordinator_absent_after`(기본 `180s`)가 지나면 리스를 `revoked: absent`로 박탈하고 모든 등록 에이전트와 `user`에게 공지한다. 복귀한 전임 지휘자는 자동으로 되찾지 못하며 `handoff` 또는 운영자 `assign`으로만 복귀한다. 승계 순서는 ① 지정 부지휘자(`coord deputy`, 운영자 또는 활성 지휘자 지정)가 등록·가용(쿨다운 제외, 24시간 지난 수동 값은 `unknown`, `heartbeat` 가용성 반영)·`coordinator_capable=true`를 충족하면 1순위 승계, ② 불가 시 운영자가 승인한 우선순위 목록(`coord succession --by user` 또는 `jobs.json` `coordinator_succession`)의 첫 적격 등록 에이전트가 승계, ③ 적격 후보가 없으면 공석으로 기록하고 `user`에게 보드 공지·외부 알림(`input-required`)을 보내며 실행 중인 작업은 계속 진행한다.
 
 ### 대화형 세션 레지스트리와 Long-Poll 대기(#91)
 

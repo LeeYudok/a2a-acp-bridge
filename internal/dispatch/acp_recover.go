@@ -15,9 +15,6 @@ import (
 	"github.com/LeeYudok/dok3orchestrator/internal/claude"
 )
 
-// leaseRenewWindow 안으로 리스 만료가 다가오면 hold_lease 작업이 지휘자 리스를 갱신한다
-const leaseRenewWindow = 10 * time.Minute
-
 // RecoverReport 는 RecoverJobs 결과다
 type RecoverReport struct {
 	Resumed     []string `json:"resumed"`
@@ -190,11 +187,8 @@ func (d *Dispatcher) keepJobAlive(ctx context.Context, taskID, from string) func
 
 func (d *Dispatcher) renewLeaseFor(agentID string) {
 	lease, err := d.Board.GetCoordinator()
-	if err != nil || lease == nil || lease.Leader != agentID || lease.HandedOffTo != "" {
+	if err != nil || lease == nil || lease.Leader != agentID || board.CoordinatorStatus(lease, time.Now()) != "active" {
 		return
 	}
-	left := lease.LeaseUntil - float64(time.Now().UnixNano())/1e9
-	if left > 0 && left < leaseRenewWindow.Seconds() {
-		_, _ = d.Board.RenewCoordinator(agentID, lease.Term, board.DefaultLeaseTTL)
-	}
+	_, _ = d.Board.RenewCoordinator(agentID, lease.Term, board.DefaultLeaseTTL)
 }

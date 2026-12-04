@@ -369,7 +369,7 @@ MCP 서버(`dok3orchestrator mcp`)는 아래 11개 도구를 노출한다.
 | :--- | :--- | :--- | :--- |
 | `a2a_discover_agents` | 사용 가능한 에이전트 카드(내장 `agy`·`codex`·`claude` + `agents.json` 동적 에이전트), 열린 명명 세션, 최근 태스크 10건, 레지스트리 경고를 확인할 때 | 없음 | 없음 |
 | `a2a_pool` | 계열별 위임 풀 상태 조회 및 동시 실행 상한·하한 변경 (`action`: `status` \| `set`) | `action` | `family`, `min`, `max`, `max_total` |
-| `a2a_coordinator_lease` | 지휘권 리스를 조회·선점·갱신·이양할 때 (`action`: `status`/`claim`/`renew`/`handoff`) | `action`; 변경 시 `agent_id` | `expected_term`, `ttl_seconds`, `force`, `reason`, `to_agent`, `active_agents` |
+| `a2a_coordinator_lease` | 지휘권 리스·부지휘자·승인 승계 관리 (`action`: `status`/`assign`/`claim`/`renew`/`heartbeat`/`handoff`/`set_deputy`/`set_succession`/`check_absence`) | `action`; 변경 시 권한 주체 | `agent_id`, `expected_term`, `ttl_seconds`, `reason`, `to_agent`, `active_agents`, `succession`, `availability`, `resume_at`, `status_reason` |
 | `a2a_delegate_to_agent` | 등록된 Agent Card의 `executor`로 어느 에이전트(`pi`, `hermes`, `codex`, `claude`, `agy` 등)에든 위임할 때 (CLI: `ask-agent`) | `agent_id`, `prompt` | `session_name`, `session_id`, `thread_id`, `sandbox`, `permission_mode`, `mode`, `model`, `async`, `cwd`, `from_agent` |
 | `acp_delegate_to_agy` | AGY(`agy acp`)에게 코드 작성·분석·리팩터링을 맡길 때 | `prompt` | `session_name`, `session_id`, `mode`, `model`, `async`, `cwd`, `from_agent` |
 | `a2a_delegate_to_codex` | Codex(`codex exec`)에게 교차 코드 리뷰나 비대화형 작업을 맡길 때 | `prompt` | `session_name`, `thread_id`, `sandbox`, `async`, `cwd`, `from_agent` |
@@ -437,16 +437,18 @@ MCP 서버(`dok3orchestrator mcp`)는 아래 11개 도구를 노출한다.
 
 `async: true`이면 `async: true`, `task_id`와 빈 `response`를 즉시 돌려준다. 결과는 `a2a_task_status`나 호출자 수신함(`reply`)에서 읽는다. Codex 응답(`a2a_delegate_to_codex`)은 `session_id` 대신 `thread_id`를 주고, 모든 `agent_message`를 `all_messages`로 함께 준다.
 
-### 5.3 `a2a_coordinator_lease` 지휘권 리스
+### 5.3 `a2a_coordinator_lease` 지휘권 리스 (#105)
 
-여러 에이전트 중 한 명만 지휘자(오케스트레이터)를 맡도록 `coord.json`에 `term`·`lease_until` 리스를 둔다. 모든 변경은 `coord.json.lock` flock 아래에서 `expected_term`을 비교(CAS)한 뒤에만 반영된다. 새 보드 저장은 `a2a_board.json`에 리스를 기록하지 않는다.
+여러 에이전트 중 한 명만 지휘자(오케스트레이터)를 맡도록 `coord.json`에 `term`·`lease_until`·`last_heartbeat` 리스와 승계 정책(`deputy`·`approved_succession`)을 둔다. 모든 변경은 `coord.json.lock` flock 아래에서 처리하며, `claim`·`renew`·`handoff`는 `expected_term`을 비교(CAS)한다.
 
-- `status`: 현재 리스와 `vacant`, `active`, `expired`, `handed_off` 가운데 하나인 `status`를 돌려준다. 리스가 없으면 `coordinator: null`, `status: "vacant"`다.
-- `claim`: `expected_term` 이 현재 term 과 같을 때만 `term + 1` 로 선점한다. 활성 리스를 만료 전에 가져오려면 `force` 와 `reason` 이 함께 필요하다.
-- `renew`: 현재 지휘자만 `ttl_seconds`(CLI `-ttl`, 기본 60분)만큼 연장한다.
-- `handoff`: 현재 지휘자가 `to_agent` 에게 넘긴다. `to_agent` 를 비우면 누구나 claim 할 수 있는 개방 이양이 된다.
-- 변경에는 `agent_id`가 필요하다. `agent_id`가 없거나 `user`면 claim·renew·handoff를 거부한다. 식별되지 않은 여러 프로세스가 같은 `user`로 리스를 넘겨받는 문제를 막는다.
-- 실패 사유는 term 불일치, 활성 리스, 만료된 리스 갱신·이양이다. 개방 이양 재이양, 지휘자 아님, 사유 없는 force, 잘못된 ID, 익명 변경자도 거부한다.
+- `status`: 부재 검사 뒤 현재 리스, 상태(`vacant`, `active`, `expired`, `handed_off`, `revoked`), 승계 정책, `absent_after_seconds`를 돌려준다.
+- `assign`(운영자 전용): 운영자가 `A2A_PRIVILEGED_WRITE_TOKEN`(HTTP `a2a/coord`) 또는 CLI `coord assign --by user -to <agent> -reason "<사유>"`로 지휘자를 즉시 지정한다. 기존 리스는 즉시 끝나며 `assigned_by: "user"`와 원문 사유를 남긴다.
+- `handoff`: 현재 활성 지휘자만 `to_agent`에게 권한을 부여한다(`term + 1`, `assigned_by: "handoff"`). `to_agent`를 비우면 개방 이양(`*`) 상태가 된다.
+- `claim`: 공석·만료·박탈·개방 이양 상태에서 승계 규칙을 통과한 1순위 적격 후보만 `term + 1`로 승계한다. 활성 리스에 대한 `claim`, 비지휘자의 `force` 요청, 부재로 박탈된 전임 지휘자의 자동 복귀는 모두 거절한다.
+- `renew` / `heartbeat`: 현재 지휘자가 리스와 `last_heartbeat`를 연장한다(권장 60초 주기, `hold_lease` 작업 중 자동 갱신). `availability`·`resume_at`·`status_reason`을 실어 보내면 에이전트 가용성 상태도 갱신한다.
+- `set_deputy`(CLI `coord deputy`): 운영자(`user`) 또는 활성 지휘자가 지정 부지휘자를 설정·해제한다.
+- `set_succession`(CLI `coord succession --by user`): 운영자가 사전 승인 승계 우선순위 목록을 설정한다(`jobs.json` `coordinator_succession` 보조 지원).
+- **3분 부재 박탈 및 자동 승계**: 마지막 heartbeat 뒤 `jobs.json` `coordinator_absent_after`(기본 `180s`)가 지나면 `revoked: "absent"`로 박탈하고 모든 등록 에이전트와 `user`에게 공지한다. 지정 부지휘자 → 승인 우선순위 목록 순으로 등록·가용(쿨다운 제외, 24시간 지난 수동 값은 `unknown`)·`coordinator_capable=true`를 처음 충족하는 에이전트가 자동 승계하며, 적격 후보가 없으면 공석으로 기록하고 `user`에게 알린다(실행 중인 작업은 계속 진행).
 
 주의: #16 이전 바이너리가 `a2a_board.json`을 덮어써도 `coord.json` 리스는 유지된다(#20). 그 프로세스는 새 리스 저장소를 읽지 못한다. 바이너리를 바꾼 뒤 모든 브리지 프로세스를 다시 띄운다.
 
@@ -576,7 +578,7 @@ dok3orchestrator serve-a2a -addr 127.0.0.1:8765
 | `sessions`·`cancel`·`set-mode`·`set-model`·`close` | `-s`(또는 첫 위치 인자), `-mode`, `-model`, `-cwd`, `-timeout` |
 | `send` | `-from`, `-to`(기본 `codex`), `-intent`(기본 `delegate`), `-task-id` |
 | `inbox` | `-all`(읽은 메시지 포함), `-peek`(읽음 처리하지 않음), 위치 인자로 에이전트 ID 또는 `user` |
-| `coord` | 위치 인자 `status`·`claim`·`renew`·`handoff`, `-agent`(기본 `A2A_AGENT_ID`, 변경 시 필수), `-expected-term`(CAS 용 현재 term), `-ttl`(기본 60분), `-force`(만료 전 강제 승계, `-reason` 필요), `-reason`, `-to`(handoff 대상, 비우면 개방 이양), `-agents`(활성 에이전트 목록, 쉼표 구분) |
+| `coord` | 위치 인자 `status`·`assign`·`claim`·`renew`·`heartbeat`·`handoff`·`deputy`·`succession`·`check`, `-agent`, `-to`, `-by user`(운영자 지정·승인 목록), `-clear`(부지휘자 해제), `-expected-term`, `-ttl`(기본 60분), `-reason`, `-agents`, `-availability`, `-resume-at`, `-status-reason` |
 | `watch` | `-agent`(기본 `A2A_AGENT_ID` 또는 `user`), `-interval`(기본 `1s`), `-all`, `-timeout`(기본 `0`, 종료 시그널까지) |
 | `serve-a2a` | `-addr`(기본 `127.0.0.1:8765`) |
 

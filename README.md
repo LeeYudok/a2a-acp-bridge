@@ -47,11 +47,11 @@ Any AI agent (Codex, Claude Code, AGY, Hermes, etc.) can orchestrate other agent
 - Check `agents[]` for `executable: true` and `executor.type` (`acp` | `codex` | `claude` | `pi` | `command`).
 - Check `coordinator_lease` to see if a coordinator already holds the lease.
 
-### Step 2: Claim coordinator lease (`a2a_coordinator_lease`)
-Claim the single coordinator lease so multiple agents do not overwrite each other's work (`expected_term: 0` when `vacant`).
-```json
-{"action": "claim", "agent_id": "codex", "expected_term": 0}
-```
+### Step 2: Coordinator assignment, handoff & succession (`a2a_coordinator_lease`)
+Only one coordinator holds the `coord.json` lease at a time (#105):
+- **Operator direct assignment**: `dok3orchestrator coord assign --by user -to codex -reason "Lead this batch"` (or HTTP `a2a/coord` with `A2A_PRIVILEGED_WRITE_TOKEN`) immediately assigns leadership and records `assigned_by: "user"`.
+- **Grant-only handoff**: The active coordinator transfers leadership via `handoff` (`expected_term` CAS). Non-coordinator `claim`/`force` requests are rejected.
+- **180s absence revocation & succession**: The leader sends heartbeats (`renew`/`heartbeat`, recommended every 60s; `hold_lease` renews while delegating). If no heartbeat arrives for `coordinator_absent_after` in `jobs.json` (default `180s`), the lease is marked `revoked: "absent"`, announced to all registered agents and `user`, and succeeded by (1) the designated deputy (`coord deputy`) if registered, available (not on cooldown, heartbeat-fresh), and `coordinator_capable: true`, else (2) the first eligible agent in the operator-approved priority list (`coord succession --by user` or `jobs.json` `coordinator_succession`), else (3) left vacant with an operator alert while in-flight jobs continue. Returning absent leaders cannot reclaim automatically.
 
 ### Step 3: Delegate work (`a2a_delegate_to_agent`)
 Use `a2a_delegate_to_agent` for any registered agent. Isolate parallel tasks by giving each worker its own `cwd` (git worktree).
@@ -287,7 +287,7 @@ When a writable job uses all its attempts and has a session, it enters `settling
 | :--- | :--- | :--- | :--- |
 | `a2a_discover_agents` | List agent cards (`executable`, `executor`), named sessions, recent tasks, and warnings | — | — |
 | `a2a_pool` | Inspect or set per-family concurrency bounds (`status` \| `set`) | `action` | `family`, `min`, `max`, `max_total` |
-| `a2a_coordinator_lease` | Manage coordinator lease (`status` \| `claim` \| `renew` \| `handoff`) | `action` | `agent_id`, `expected_term`, `ttl_seconds`, `force`, `reason`, `to_agent`, `active_agents` |
+| `a2a_coordinator_lease` | Manage coordinator lease & succession (`status` \| `assign` \| `claim` \| `renew` \| `heartbeat` \| `handoff` \| `set_deputy` \| `set_succession` \| `check_absence`) | `action` | `agent_id`, `expected_term`, `ttl_seconds`, `reason`, `to_agent`, `active_agents`, `succession`, `availability`, `resume_at`, `status_reason` |
 | `a2a_delegate_to_agent` | Delegate to any registered agent (`pi`, `hermes`, `codex`, `claude`, `agy`, etc.) | `agent_id`, `prompt` | `session_name`, `session_id`, `thread_id`, `sandbox`, `permission_mode`, `mode`, `model`, `async`, `cwd`, `from_agent` |
 | `acp_delegate_to_agy` | Delegate directly to AGY (`agy acp`) | `prompt` | `session_name`, `session_id`, `mode`, `model`, `async`, `cwd`, `from_agent` |
 | `a2a_delegate_to_codex` | Delegate directly to Codex (`codex exec`) | `prompt` | `agent`, `session_name`, `thread_id`, `sandbox`, `async`, `cwd`, `from_agent` |
