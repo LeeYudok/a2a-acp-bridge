@@ -133,6 +133,9 @@ dok3orchestrator ask-claude -s review "최근 커밋의 에러 래핑 누락 여
 | `session_idle_ttl` | `"30m"` | 설정한 시간만큼 유휴 상태인 워커를 종료한다. `"0"`은 유휴 정리를 끈다. 실행 중이거나 대기 중인 ACP 요청이 있으면 워커를 유지한다. |
 | `message_contract` | `"warn"` | 보드 메시지 계약(#102). `delegate` 는 목표·근거 자료·물을 것·제약·답 형식 이름표, `review`·`reply` 는 구체 근거가 있는 `EVIDENCE:` 와 `UNVERIFIED:` 가 필요하고, 질문한 쪽 스레드에 이어야 하며(`thread`), 질문이 결정을 요구했으면 `DECISION:` 이 필요하다(`decision`). `warn` 은 `contract_missing` 을 기록하고 `warnings` 로 알린다. `enforce` 는 그런 메시지를 거절한다. `off` 는 검사·채점을 하지 않는다. `chat`·`sync` 는 검사하지 않는다. |
 | `require_evidence` | `true` | 에이전트 작업(일회성 command 실행기 제외)의 최종 답에 `EVIDENCE:` 줄이 없으면 같은 세션에 근거(파일:줄·명령과 결과·커밋 SHA·URL)와 `UNVERIFIED:` 를 다시 요구한다(#95). 시도를 다 쓰면 `input-required` 다. `verify` 가 통과하면 그 명령을 근거 줄로 남겨 다시 묻지 않는다. 위임 인자 `require_evidence` 로 작업마다 바꾼다. |
+| `review_quorum` | `2` | 리뷰(읽기 전용) 자동 그룹 위임·`a2a_delegate_group` 기본 quorum·완료 판정(`judge`)의 최소 병렬 작업자 수(#97). `1`이면 단일 리뷰를 허용한다. 결과가 엇갈리면 각 작업자의 `EVIDENCE:` 줄을 붙여 위임자에게 에스컬레이션한다. |
+| `review_agents` | `default_fallback` | 리뷰 자동 그룹에 투입할 후보 에이전트 순서(#97). 비어 있으면 `default_fallback`을 쓴다. |
+| `parallel_split` | `"warn"` | 한 프롬프트에 독립 항목(체크리스트 2개 이상·서로 다른 이슈 번호 2개 이상·독립 목록 3개 이상)이 들어온 단일 위임을 감지한다(#97). `warn`은 `a2a_delegate_group` 권고와 현재 여유 슬롯을 경고·아티팩트로 남기고, `enforce`는 거절하며, `off`는 건너뛴다. |
 | `notify` | 비활성 | 작업 상태 변화(`completed`, `failed`, `input-required`, `suspended`)를 등록된 백엔드(현재 `notify_queue`)로 알린다. 실패 시 1회 재시도하고 오류는 로그에만 남겨 상태 전이를 막지 않는다. 종료 시 진행 중인 알림은 최대 5초까지 기다린 뒤 남은 전송을 취소한다. |
 
 `jobs.json` 알림 설정 예시(`notify_queue`는 `ssh pig` 경유로 `doksamlabs.public.notify_queue`에 base64 인코딩 insert를 수행하고 `git-common-dir` 기준 프로젝트명이 유효한 1–32자 소문자 슬러그(`[a-z0-9_-]{1,32}`)이면 `discord:<project>` 채널로, 유효하지 않으면 `discord`로 폴백해 라우팅한다. 오케스트레이터에 웹훅 URL·DB 비밀을 두지 않는다):
@@ -581,7 +584,7 @@ dok3orchestrator serve-a2a -addr 127.0.0.1:8765
 | `watch` | `-agent`(기본 `A2A_AGENT_ID` 또는 `user`), `-interval`(기본 `1s`), `-all`, `-timeout`(기본 `0`, 종료 시그널까지) |
 | `serve-a2a` | `-addr`(기본 `127.0.0.1:8765`) |
 
-`-from`의 값은 등록된 에이전트 ID(내장 `agy`·`codex`·`claude`와 `agents.json` 의 동적 에이전트) 또는 `user` 다. 없으면 `A2A_AGENT_ID`, 그것도 없으면 `user`로 기록한다. `-no-wait`는 결과 JSON을 즉시 출력하지만, CLI 프로세스는 백그라운드 작업이 끝날 때까지 종료하지 않는다. 백그라운드 작업에도 `-timeout` 이 적용된다(MCP 서버의 async 작업은 상한 없음). `-cwd` 를 주지 않고 `-s` 로 명명 세션을 이어가면 그 세션을 만든 디렉터리에서 실행한다. Claude Code·ACP 세션은 프로젝트 디렉터리에 묶여 있어 다른 디렉터리에서는 이어지지 않기 때문이다. `inbox`는 조회한 메시지를 읽음 처리한다(`-all`을 줘도 같다). 남의 수신함을 확인만 할 때는 `-peek` 을 쓴다. `watch`는 보드를 폴링해서 관련 에이전트(또는 `-all`)의 새 메시지(`type: message`, `op: new`), 읽음(`op: read`), 태스크 상태 변화(`type: task`), 지휘권 리스 변화(`type: coordinator`, `op: state`)를 JSON 이벤트 한 줄씩 출력하고, 저장소를 바꾸지 않는다. 리스 이벤트는 `from_agent`(직전 리더)·`to_agent`(현 리더)·`content`(사유)와 리스 전체(`coordinator`)를 담고, 리더·직전 리더·이양 대상·`active_agents` 에 든 에이전트(또는 `-all`)에게 나온다. `coord renew` 로 만료 시각만 바뀌어도 나온다. 한 주기 안에 생성과 읽음이 함께 일어나면 `op: new` 와 `op: read` 가 둘 다 나온다. 다만 폴링이라 한 주기 안의 태스크 중간 상태와 리스 중간 변화는 건너뛰고 마지막 상태만 보인다(#21).
+`-from`의 값은 등록된 에이전트 ID(내장 `agy`·`codex`·`claude`와 `agents.json` 의 동적 에이전트) 또는 `user` 다. 없으면 `A2A_AGENT_ID`, 그것도 없으면 `user`로 기록한다. `-no-wait`는 결과 JSON을 즉시 출력하지만, CLI 프로세스는 백그라운드 작업이 끝날 때까지 종료하지 않는다. 백그라운드 작업에도 `-timeout` 이 적용된다(MCP 서버의 async 작업은 상한 없음). `-cwd` 를 주지 않고 `-s` 로 명명 세션을 이어가면 그 세션을 만든 디렉터리에서 실행한다. Claude Code·ACP 세션은 프로젝트 디렉터리에 묶여 있어 다른 디렉터리에서는 이어지지 않기 때문이다. `inbox`는 조회한 메시지를 읽음 처리한다(`-all`을 줘도 같다). 남의 수신함을 확인만 할 때는 `-peek` 을 쓴다. `watch`는 보드를 폴링해서 관련 에이전트(또는 `-all`)의 새 메시지(`type: message`, `op: new`), 읽음(`op: read`), 태스크 상태 변화(`type: task`), 지휘권 리스 변화(`type: coordinator`, `op: state`), 실제 등록된 카드 계열별 여유 슬롯 변화(`type: pool`, `op: slots` 및 시작 이벤트 `watch/started`의 `free_slots`)를 JSON 이벤트 한 줄씩 출력하고, 저장소를 바꾸지 않는다. 리스 이벤트는 `from_agent`(직전 리더)·`to_agent`(현 리더)·`content`(사유)와 리스 전체(`coordinator`)를 담고, 리더·직전 리더·이양 대상·`active_agents` 에 든 에이전트(또는 `-all`)에게 나온다. `coord renew` 로 만료 시각만 바뀌어도 나온다. 한 주기 안에 생성과 읽음이 함께 일어나면 `op: new` 와 `op: read` 가 둘 다 나온다. 다만 폴링이라 한 주기 안의 태스크 중간 상태와 리스 중간 변화는 건너뛰고 마지막 상태만 보인다(#21).
 
 ---
 
@@ -654,4 +657,5 @@ curl -s http://127.0.0.1:8765/a2a \
 
 - 이슈의 `owner:*` 라벨이 담당이다. 라벨이 붙은 이슈는 남의 작업이므로 손대지 않는다.
 - 담당이 멈추면 `handoff` 라벨이나 이어받기 예고 절차로 다른 에이전트가 이어받는다.
+- 독립 작업과 리뷰는 그룹 위임이 기본이다(#97). 리뷰는 `review_quorum`(기본 2)으로 서로 다른 작업자에게 병렬 위임하고, 독립 항목 여러 개를 한 프롬프트로 단일 위임하면 `parallel_split` 경고·차단이 동작한다.
 - 레포는 공개다. `main`은 브랜치 보호로 PR이 필수이고(관리자 포함), force push와 삭제는 막혀 있다. 머지는 merge commit만 허용한다(squash·rebase 비활성).

@@ -23,6 +23,23 @@ func (d *Dispatcher) callSendMessage(ctx context.Context, args map[string]any) (
 	defaultIntent := "delegate"
 	taskID := strArg(args, "task_id", "")
 	replyTo := strArg(args, "reply_to", "")
+	toSession := strArg(args, "to_session", "")
+	if toSession != "" {
+		registered, err := d.Board.ListAgentSessions(false)
+		if err != nil {
+			return nil, fmt.Errorf("a2a_send_message: %w", err)
+		}
+		known := false
+		for _, s := range registered {
+			if s.SessionID == toSession {
+				known = true
+				break
+			}
+		}
+		if !known {
+			return nil, fmt.Errorf("a2a_send_message: to_session %s 는 등록되지 않은 대화형 세션입니다(a2a_list_sessions 로 확인하세요): %w", toSession, board.ErrAgentSessionNotFound)
+		}
+	}
 	if replyTo != "" {
 		defaultIntent = "reply"
 	} else if to == "" {
@@ -33,7 +50,7 @@ func (d *Dispatcher) callSendMessage(ctx context.Context, args map[string]any) (
 		from = actor
 	}
 	msg, err := d.Board.SendContractMessage(ctx, board.Message{
-		FromAgent: from, ToAgent: to, Content: content, Intent: strArg(args, "intent", defaultIntent), TaskID: taskID, ReplyTo: replyTo,
+		FromAgent: from, ToAgent: to, Content: content, Intent: strArg(args, "intent", defaultIntent), TaskID: taskID, ReplyTo: replyTo, ToSession: toSession,
 	}, actor == board.OperatorAgent)
 	if err != nil {
 		return nil, fmt.Errorf("a2a_send_message: %w", err)

@@ -43,6 +43,7 @@ type Discovery struct {
 	Coordinator       *board.CoordinatorLease `json:"coordinator,omitempty"`
 	CoordinatorStatus string                  `json:"coordinator_status,omitempty"`
 	Pool              board.PoolStatus        `json:"pool"`
+	FreeSlots         *SlotSummary            `json:"free_slots,omitempty"`
 	Protocol          string                  `json:"protocol"`
 	Workspace         string                  `json:"workspace"`
 	Agents            []Card                  `json:"agents"`
