@@ -8,6 +8,7 @@ type Snapshot struct {
 	Messages    []Message            `json:"messages"`
 	Sessions    []NamedSession       `json:"sessions"`
 	Roles       map[string]AgentRole `json:"-"`
+	Policy      *CoordinatorPolicy   `json:"-"`
 	Coordinator *CoordinatorLease    `json:"coordinator,omitempty"`
 }
 
@@ -59,12 +60,13 @@ func (b *Board) snapshot(readPool func([]Task) error) (Snapshot, error) {
 	if err != nil {
 		return out, err
 	}
-	lease, exists, err := b.loadCoordFile()
+	cst, exists, err := b.loadCoordState()
 	if err != nil {
 		return out, err
 	}
 	if exists {
-		out.Coordinator = lease
+		out.Coordinator = cst.Coordinator
+		out.Policy = cst.Policy
 	} else {
 		out.Coordinator = legacy
 	}

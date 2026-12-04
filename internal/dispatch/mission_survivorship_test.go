@@ -192,7 +192,10 @@ func TestCoordinatorReceivesCompletionWhenDelegatorChanges(t *testing.T) {
 	writeJobsOffContract(t, `{}`)
 	d := newTestDispatcher(t, nil)
 	// agy holds the active coordinator lease while claude delegated the task
-	if _, err := d.Board.ClaimCoordinator("agy", 0, time.Hour, "failover", nil, false); err != nil {
+	eligible := map[string]board.AgentEligibility{
+		"agy": {Registered: true, Available: true, CoordinatorCapable: true},
+	}
+	if _, err := d.Board.ClaimCoordinator("agy", 0, time.Hour, "failover", nil, false, eligible, []string{"agy"}); err != nil {
 		t.Fatal(err)
 	}
 	task := delegateCard(t, d, map[string]any{
