@@ -10,6 +10,7 @@ import (
 	"github.com/LeeYudok/dok3orchestrator/internal/acp"
 	"github.com/LeeYudok/dok3orchestrator/internal/agents"
 	"github.com/LeeYudok/dok3orchestrator/internal/board"
+	"github.com/LeeYudok/dok3orchestrator/internal/claude"
 )
 
 // delegateACP 는 ACP 에이전트 위임을 시작한다(#60)
@@ -47,6 +48,21 @@ func (d *Dispatcher) startJob(ctx context.Context, args map[string]any, agentID 
 	if spec.Fallback, _, err = d.fallbackFor(agentID, args, cfg); err != nil {
 		return AgyDelegateResult{}, err
 	}
+	if t.sid == "" && d.Board.CooldownUntil(agentID) > 0 {
+		for i, cand := range spec.Fallback {
+			if d.Board.CooldownUntil(cand) > 0 {
+				continue
+			}
+			if candBackend, _, berr := d.backendFor(cand, spec); berr == nil {
+				orig := agentID
+				agentID = cand
+				backend = candBackend
+				spec.Fallback = append(slices.Clone(spec.Fallback[:i]), spec.Fallback[i+1:]...)
+				spec.Handoffs = append(spec.Handoffs, fmt.Sprintf("%s→%s: %s 사용량 한도(쿨다운) 중 자동 우회", orig, cand, orig))
+				break
+			}
+		}
+	}
 	if spec.Judge, spec.JudgeAgents, err = judgeSpec(args, cfg); err != nil {
 		return AgyDelegateResult{}, err
 	}
@@ -78,11 +94,24 @@ func (d *Dispatcher) startJob(ctx context.Context, args map[string]any, agentID 
 		}
 		reviewWarn = warn
 	}
+	var claudeSession string
+	if _, ok := backend.(claudeBackend); ok && t.sid == "" {
+		claudeSession, err = claude.NewSessionID()
+		if err != nil {
+			return AgyDelegateResult{}, err
+		}
+	}
 	msg, err := d.startDelegation(ctx, args, &t.cwd, t.from, agentID, t.prompt, t.sid)
 	if err != nil {
 		return AgyDelegateResult{}, err
 	}
 	t.taskID = msg.TaskID
+	if claudeSession != "" {
+		t.sid, t.newSession = claudeSession, true
+		if t.sessionName != "" {
+			_, _ = d.Board.UpsertSession(t.sessionName, agentID, t.sid, t.cwd, t.mode, t.model)
+		}
+	}
 	if extra.piSession && t.sid == "" {
 		t.sid = deterministicPiSessionID(agentID, t.sessionName, t.cwd, t.taskID)
 		if t.sessionName != "" {

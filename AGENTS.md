@@ -22,7 +22,7 @@
 | `internal/board` | 공유 보드(태스크·메시지·명명 세션)와 `coord.json` 지휘권 리스, 파일별 flock + 임시 파일 원자 저장 |
 | `internal/agents` | Agent Card, 내장·동적(`agents.json`) 에이전트 레지스트리, MCP clientInfo 추정 |
 | `internal/monitor` | 공유 보드와 지휘권 리스에서 본문·제목·`cwd`·세션 ID를 뺀 읽기 전용 모니터링 스냅샷을 만든다 |
-| `internal/notify` | 작업 상태 알림(`Notifier` 인터페이스·백엔드 레지스트리·`notify_queue` ssh→pig PG 백엔드) |
+| `internal/notify` | 작업 상태 알림(`Notifier` 인터페이스·백엔드 레지스트리·`notify_queue`·`discord`·`telegram`·`kakao`·`webhook`·`command` 백엔드, env/0600 비밀 파일 해석·비노출 마스킹) |
 | `internal/mcp`, `internal/a2a` | MCP stdio 동시 요청·취소 처리, A2A HTTP 서버 |
 | `internal/datadir` | 데이터 폴더(`~/.local/share/dok3orchestrator`) 위치, 옛 `dok3-orchestrator` 폴더 이동(심링크 없음) |
 | `internal/jsonrpc`, `internal/gate` | 공용 JSON-RPC 요청 타입, 개인 게이트 감지 |
@@ -112,6 +112,14 @@ scripts/check-agents-yaml.sh   # AGENTS.yaml 검증(python3 + PyYAML)
 - **단일 지휘 리스(Lease)**: 단 한 명만 `term` + `lease_until` 리스를 보유한다. 리스와 CAS는 같은 디렉터리의 `coord.json`과 그 전용 flock으로 처리한다. `dok3orchestrator coord <status|claim|renew|handoff>` 또는 MCP 도구 `a2a_coordinator_lease`를 쓴다. claim·renew·handoff에는 식별된 `agent_id`가 필요하다.
 - **승계·복귀**: 현 지휘자가 중단·오류·할당량 초과·리스 만료 상태면 남은 에이전트가 이어받는다. 이슈 #8 예고 후 `term + 1` 리스를 확정한다. 명령은 `dok3orchestrator coord claim -expected-term <N> [-force]`다. 복귀한 전임 지휘자는 `#8` 및 `coord.json`의 최신 `term`을 인정하고 일반 작업자/리뷰어로 합류한다.
 
+### 대화형 세션 레지스트리와 Long-Poll 대기(#91)
+
+- 사용자가 열어 둔 대화형 창은 `a2a_register_session`(CLI `dialog register`)으로 보드에 등록한다. 기록은 보드 파일(`agent_sessions`)에 남고 `session_id`·`agent_id`·`workspace`만 쓴다.
+- 등록한 창은 `a2a_wait_message`(CLI `wait -session <id> [-timeout 5m]`)를 백그라운드 태스크로 한 번 띄워 둔다. 대상 앞으로 메시지가 오면 태스크가 끝나며 사용자 입력 없이 깨어난다(Reactive Wakeup).
+- 같은 에이전트의 여러 창을 구분하려면 `a2a_send_message`(CLI `send -to-session <id>`)에 `to_session`을 준다. `to_session`이 없는 메시지는 예전처럼 `to_agent` 단위로 모든 창이 받는다.
+- 대기는 보드 파일 폴링(200ms)이라 메시지 도착 즉시가 아니라 다음 주기에 깨고, 상한은 10분이다. 시간이 지나면 `timed_out: true`로 돌아오므로 창은 다시 대기 태스크를 띄운다.
+- `a2a_list_sessions`/`a2a_close_session`(CLI `dialog list`·`dialog close`)으로 대기 창을 확인·정리한다. 모니터 스냅샷에는 세션 ID를 싣지 않는다.
+
 ### 모니터 가용성
 
 - `agents.json` 카드와 `/monitor/snapshot`의 `agents[]`는 `availability`, `resume_at`, `status_reason`, `availability_updated_at`, `coordinator_capable`을 지원한다. 시각은 RFC3339로 쓰고 사유에는 민감정보를 넣지 않는다. 누락·빈 값·유효하지 않은 가용성은 `unknown`이다. 유효하지 않은 값은 레지스트리 경고에 남긴다. 재개 시각이 지나도 가용성은 운영자가 갱신한다.
@@ -153,11 +161,11 @@ scripts/check-agents-yaml.sh   # AGENTS.yaml 검증(python3 + PyYAML)
 - `fallback`(대체 에이전트 목록)이 있으면 시도를 다 쓰거나 세션에 다시 붙지 못할 때 같은 작업 ID 로 다음 에이전트에 넘기고 `job.handoffs` 에 남긴다(#68). command 실행기는 `until_done` 기본값이 false 다.
 - 기본값은 `jobs.json`(데이터 폴더, 재정의 `A2A_JOBS_FILE`): `default_fallback`·`max_attempts`·`judge`·`judge_agents`(#81·#83). 사용량 한도 오류는 시도를 쓰지 않고 30분 쉬게 한 뒤 넘기고, 넘길 곳이 없으면 `job.not_before` 까지 보류한다(#82). verify 없는 쓰기 작업은 다른 에이전트가 읽기 전용으로 완료를 판정하고 CONTINUE 면 같은 세션에서 잇는다(#83). 테스트는 `A2A_JOBS_FILE` 을 격리한다.
 - `jobs.json`의 `stall_timeout`(기본 `10m`)은 ACP·Codex·Pi의 진행 이벤트 간격과 Claude의 턴 전체 시간 상한이다. 턴이 이 시간에 걸리면 런타임 오류로 처리한다(#87).
-- 위임 프롬프트 계약(#98): 쓰기 위임은 목표·근거 자료·범위·금지 구역·검증·보고 형식을, 리뷰(읽기 전용) 위임은 대상 커밋·관점을 프롬프트에 적어야 한다. `## 목표` 제목이나 `목표:` 줄머리로 인식하고, 빈 틀은 `dok3orchestrator prompt-template task|review|investigate` 로 본다. `jobs.json`의 `prompt_contract` 는 `enforce`(기본, 부족하면 거절하고 목록을 알림)·`warn`(경고만 남기고 통과)·`off` 다. 오케스트레이터는 작업자 프롬프트 뒤에 검증 명령과 EVIDENCE/UNVERIFIED 보고 계약 문구를 붙이고, 점검 결과는 작업 아티팩트(`contract`)로 남는다.
+- 위임 프롬프트 계약(#98·#114): 쓰기 위임은 목표·근거 자료·범위·금지 구역·검증·보고 형식을, 리뷰(읽기 전용) 위임은 대상 커밋·관점을 프롬프트에 적어야 한다. `## 목표` 제목이나 `목표:` 줄머리로 인식하고, 빈 틀은 `dok3orchestrator prompt-template task|review|investigate` 로 본다. `jobs.json`의 `prompt_contract` 는 `enforce`(기본, 부족하면 거절하고 목록을 알림)·`warn`(경고만 남기고 통과)·`off` 다. 오케스트레이터는 작업자 프롬프트 뒤에 자율 실행 원칙(#114, `LeeYudok/skills#304`: 1. 사용자 되묻기 금지 — 착수 여부를 묻지 말고 즉시 실행·검증·회신, 2. 질의는 지휘자 경유 — 범위·결정 모호 시 현 지휘자에게 `a2a_send_message` 로 질의, 3. 예외 — 승인 등급 C 등 사용자가 직접 결정·실행해야 하는 사안만 에스컬레이션)과 검증 명령·EVIDENCE/UNVERIFIED 보고 계약 문구를 붙이고, 점검 결과는 작업 아티팩트(`contract`)로 남는다.
 - 쓰기 작업이 시도를 다 쓰고 세션이 남아 있으면 `settling`에서 별도 예산(최대 2턴, 턴당 90초)으로 진행 기록을 쓴다. `resume=session`은 중단된 마무리를 다시 이어가며, 이미 저장한 기록을 사용한다. 판정에 실측 근거(`EVIDENCE:`)가 빠진 `DONE`은 `CONTINUE`로 처리한다(#86).
 - 작업은 끝나기 전에 멈추지 않는다(#67): `until_done`(기본 true)은 에이전트가 마지막 줄에 `DOK3_DONE` 을 쓸 때까지 같은 세션에서 계속하게 하고, 런타임 오류는 시도가 남았으면 백오프 후 재시도하며, 실행 시간 상한은 취소가 아니라 보류(`suspended`, 상태 `working`)다. `resume` 기본값은 `session` 이다.
 - 상주 실행(#76): `scripts/launchd-serve-a2a.sh install` 이 launchd 사용자 에이전트(`com.doksam.dok3orchestrator.serve-a2a`, RunAtLoad·KeepAlive)로 `serve-a2a` 를 127.0.0.1:8765 에 띄운다. 토큰은 `~/.local/share/dok3orchestrator/serve-a2a.token`(600), 로그는 `~/Library/Logs/dok3orchestrator/serve-a2a.log`, 상태 확인은 토큰 없는 `GET /healthz`. 바이너리를 바꾸면 `launchctl kickstart -k gui/$(id -u)/com.doksam.dok3orchestrator.serve-a2a` 로 다시 띄운다.
-- `serve-a2a` 는 시작할 때와 그 뒤 `-recover-interval`(기본 30초)마다, MCP 서버는 `A2A_RECOVER_JOBS=1` 일 때 주인 잃은 작업을 넘겨받는다. `resume=session` 이고 세션에 다시 붙으면 같은 작업 ID 로 잇고, 아니면 `input-required`·`interrupted` 로 두고 사유를 `job.last_error` 에 남긴다. 수동 복구는 `dok3orchestrator recover` 다.
+- `serve-a2a` 는 시작할 때와 그 뒤 `-recover-interval`(기본 30초)마다, MCP 서버는 `A2A_RECOVER_JOBS=1` 일 때 주인 잃은 작업을 넘겨받는다. `resume=session` 이고 세션에 다시 붙으면 같은 작업 ID 로 잇고, 아니면 `input-required`·`interrupted` 로 두고 사유를 `job.last_error` 에 남긴다. Claude 위임은 첫 턴 전에 `--session-id` 를 미리 만들어 작업에 저장하므로 첫 턴 중에 끊겨도 `--resume` 으로 잇는다(#99). 세션 ID 없이 끊겼어도 작업 checkout 에 커밋하지 않은 변경이 있으면 이어받기용 요약(`.dok3-resume-<task-id>.md`)을 남기고 시도 횟수 안에서 같은 checkout 의 새 세션으로 다시 시작하며, 남은 것도 없으면 `input-required` 로 둔다. 수동 복구는 `dok3orchestrator recover` 다.
 
 ### 6. 계열별 위임 풀
 

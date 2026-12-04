@@ -109,8 +109,9 @@ func TestPromptContractReviewNeedsCommitAndPerspective(t *testing.T) {
 	}
 }
 
-// TestPromptTemplateCLI 는 CLI 빈 틀 출력과 종류 검증을 본다(#98).
+// TestPromptTemplateCLI 는 CLI 빈 틀 출력과 종류 검증을 본다(#98·#114).
 func TestPromptTemplateCLI(t *testing.T) {
+	wantAutonomous := []string{"자율 실행 원칙", "사용자 되묻기 금지", "a2a_send_message", "승인 등급 C", "에스컬레이션"}
 	for _, kind := range []string{"task", "review", "investigate"} {
 		tpl, err := PromptTemplate(kind)
 		if err != nil {
@@ -120,24 +121,49 @@ func TestPromptTemplateCLI(t *testing.T) {
 		if rep, cerr := contractCheck("enforce", tpl, kind, ""); cerr != nil || rep.Warning != "" {
 			t.Fatalf("%s 틀이 자기 계약을 통과하지 못한다: %v", kind, cerr)
 		}
+		for _, want := range wantAutonomous {
+			if !strings.Contains(tpl, want) {
+				t.Errorf("%s 틀에 자율 실행 원칙 문구 %q 가 없다", kind, want)
+			}
+		}
+	}
+	if _, err := contractCheck("enforce", "## 자율 실행 원칙\n"+autonomousExecutionBody, "task", ""); err == nil {
+		t.Fatal("자율 실행 원칙만 있는 프롬프트가 필수 항목 검사를 통과했다")
 	}
 	if _, err := PromptTemplate("nope"); err == nil {
 		t.Fatal("없는 종류가 통과됐다")
 	}
 }
 
-// TestContractAppendixReachesWorker 는 작업자 프롬프트에 검증·보고 문구가 붙는지 본다(#98).
+// TestContractAppendixReachesWorker 는 작업자 프롬프트에 자율 실행 원칙·검증·보고 문구가 붙는지 본다(#98·#114).
 func TestContractAppendixReachesWorker(t *testing.T) {
-	logs := filepath.Join(t.TempDir(), "tools.log")
-	prompts := filepath.Join(t.TempDir(), "prompts.log")
-	acptest.LogMethods(t, logs)
-	acptest.LogPrompts(t, prompts)
-	d := newTestDispatcher(t, newMockPool(t))
-	writeJobsConfig(t, `{}`)
-	delegateAgy(t, d, map[string]any{"prompt": writePrompt + " 검증해라", "verify": "echo 개수검증", "until_done": false})
-	raw, _ := os.ReadFile(prompts)
-	if !strings.Contains(string(raw), "보고 계약") || !strings.Contains(string(raw), "echo 개수검증") || !strings.Contains(string(raw), "EVIDENCE:") {
-		t.Fatalf("작업자 프롬프트에 계약 문구가 없다\n%s", raw)
+	wantPhrases := []string{"자율 실행 원칙(#114)", "사용자 되묻기 금지", "a2a_send_message", "승인 등급 C", "에스컬레이션", "보고 계약", "echo 개수검증", "EVIDENCE:"}
+	for _, tc := range []struct {
+		name      string
+		untilDone bool
+	}{
+		{name: "until_done_false", untilDone: false},
+		{name: "until_done_true", untilDone: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logs := filepath.Join(t.TempDir(), "tools.log")
+			prompts := filepath.Join(t.TempDir(), "prompts.log")
+			acptest.LogMethods(t, logs)
+			acptest.LogPrompts(t, prompts)
+			d := newTestDispatcher(t, newMockPool(t))
+			writeJobsConfig(t, `{}`)
+			delegateAgy(t, d, map[string]any{"prompt": writePrompt + " 검증해라", "verify": "echo 개수검증", "until_done": tc.untilDone})
+			raw, err := os.ReadFile(prompts)
+			if err != nil {
+				t.Fatalf("프롬프트 로그 읽기 실패: %v", err)
+			}
+			got := string(raw)
+			for _, want := range wantPhrases {
+				if !strings.Contains(got, want) {
+					t.Errorf("%s: 작업자 프롬프트에 %q 가 없다\n%s", tc.name, want, got)
+				}
+			}
+		})
 	}
 }
 
