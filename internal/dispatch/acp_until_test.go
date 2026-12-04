@@ -68,7 +68,7 @@ func TestVerifyWaitsForDoneMarker(t *testing.T) {
 
 func TestVerifyDeadlineKeepsVerifyingPhase(t *testing.T) {
 	d := newTestDispatcher(t, newMockPool(t))
-	d.AsyncTimeout = time.Second
+	d.AsyncTimeout = 1200 * time.Millisecond
 	task := delegateAgy(t, d, map[string]any{"prompt": "검증 오래", "verify": "sleep 5", "max_attempts": float64(2), "async": true})
 	if task.State != "working" || task.Job.Phase != board.JobVerifying || task.Job.Runner != "" || task.Job.Attempts != 1 {
 		t.Fatalf("검증 중 시간 상한 = %s/%s/%q/%d, 원하는 값 working/verifying/빈 runner/1", task.State, task.Job.Phase, task.Job.Runner, task.Job.Attempts)
@@ -98,7 +98,7 @@ func TestDeadlineWithManualResumeNeedsReview(t *testing.T) {
 
 func TestDeadlineSuspendsAndRecoveryResumes(t *testing.T) {
 	d := newTestDispatcher(t, newMockPool(t))
-	d.AsyncTimeout = time.Second
+	d.AsyncTimeout = 800 * time.Millisecond
 	task := delegateAgy(t, d, map[string]any{"prompt": "오래 " + acptest.HoldPrompt, "async": true})
 	if task.State != "working" || task.Job.Phase != board.JobSuspended {
 		t.Fatalf("시간 상한 뒤 = %s/%s, 원하는 값 working/suspended", task.State, task.Job.Phase)

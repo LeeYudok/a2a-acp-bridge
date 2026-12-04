@@ -166,7 +166,7 @@ func (b *Board) ClaimOrphanJobs(runner string, pid int, orphan func(Task) bool) 
 		}
 		for i := range st.Tasks {
 			t := &st.Tasks[i]
-			if t.Job == nil || t.State != "working" || t.Job.Runner == runner || !orphan(*t) {
+			if t.Job == nil || t.State != "working" || !orphan(*t) {
 				continue
 			}
 			t.Job.Runner, t.Job.RunnerPID = runner, pid
@@ -179,6 +179,42 @@ func (b *Board) ClaimOrphanJobs(runner string, pid int, orphan func(Task) bool) 
 		return b.save(st)
 	})
 	return claimed, err
+}
+
+// ReapStaleTasksWithoutJob 은 작업 명세(Job)가 없는 stale working 태스크를 input-required 로 전이하고
+// 유령 작업이 풀에 쌓이지 않게 정리한다(#100).
+func (b *Board) ReapStaleTasksWithoutJob(cutoff float64, reason string) ([]Task, error) {
+	var reaped []Task
+	err := b.withLock(func() error {
+		st, err := b.load()
+		if err != nil {
+			return err
+		}
+		now := nowSeconds()
+		for i := range st.Tasks {
+			t := &st.Tasks[i]
+			if t.Job != nil || t.State != "working" || t.UpdatedAt > cutoff {
+				continue
+			}
+			t.State = "input-required"
+			t.UpdatedAt = now
+			from := t.Assignee
+			if from == "" {
+				from = "user"
+			}
+			to := t.Creator
+			if to == "" {
+				to = "user"
+			}
+			_, _ = addMessage(&st, from, to, reason, "sync", t.TaskID, "", "")
+			reaped = append(reaped, attachMessages(*t, st.Messages))
+		}
+		if len(reaped) == 0 {
+			return nil
+		}
+		return b.save(st)
+	})
+	return reaped, err
 }
 
 func findTask(tasks []Task, taskID string) int {
@@ -226,4 +262,19 @@ func (b *Board) CooldownUntil(agent string) float64 {
 		return nil
 	})
 	return until
+}
+
+// ClearCooldown 은 복귀한 에이전트의 한도 대기를 해제한다(#108).
+func (b *Board) ClearCooldown(agent string) error {
+	return b.withLock(func() error {
+		st, err := b.load()
+		if err != nil {
+			return err
+		}
+		if _, ok := st.Cooldowns[agent]; !ok {
+			return nil
+		}
+		delete(st.Cooldowns, agent)
+		return b.save(st)
+	})
 }

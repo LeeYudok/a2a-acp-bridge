@@ -55,6 +55,7 @@ type Task struct {
 	GroupID    string        `json:"group_id,omitempty"`
 	Worktree   *TaskWorktree `json:"worktree,omitempty"`
 	Job        *TaskJob      `json:"job,omitempty"`
+	Queue      *TaskQueue    `json:"queue,omitempty"`
 	TaskID     string        `json:"task_id"`
 	Creator    string        `json:"creator"`
 	Assignee   string        `json:"assignee"`
@@ -92,6 +93,10 @@ type boardState struct {
 	AgentSessions []AgentSession `json:"agent_sessions,omitempty"`
 	// Cooldowns 는 사용량 한도에 걸린 에이전트가 다시 쓰일 수 있는 시각(Unix 초)이다(#82)
 	Cooldowns map[string]float64 `json:"cooldowns,omitempty"`
+	// Scheduler 는 자동 배정 스케줄러(#108)의 최근 평가 상태다
+	Scheduler *SchedulerState `json:"scheduler,omitempty"`
+	// ReportedScopes 는 완료 보고를 마친 사용자 범위(scope -> Unix 초)다(#108)
+	ReportedScopes map[string]float64 `json:"reported_scopes,omitempty"`
 
 	// Coordinator 는 #20 이전 보드에 남은 리스를 읽기 위한 필드다. save 는 이 값을 쓰지 않는다.
 	Coordinator *CoordinatorLease `json:"coordinator,omitempty"`
