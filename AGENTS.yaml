@@ -34,17 +34,17 @@ nodes:
 - {id: cli, type: go-package, label: 'Subcommands and flags, watch, coord, recover', path: internal/cli}
 - {id: mcp, type: go-package, label: 'MCP stdio server with concurrent tools and request cancellation', path: internal/mcp}
 - {id: a2a, type: go-package, label: 'A2A HTTP server (serve-a2a), Bearer token auth, monitor snapshot', path: internal/a2a}
-- {id: dispatch, type: go-package, label: 'Tool schemas and routing, interactive session registry and wait tool, job loop (until_done, verify, retry, suspend, fallback, recovery)', path: internal/dispatch}
+- {id: dispatch, type: go-package, label: 'Tool schemas and routing, job loop (until_done, verify, retry, suspend, fallback, recovery, review_quorum, parallel_split)', path: internal/dispatch}
 - {id: acp, type: go-package, label: 'ACP protocol, resident worker pool, session/list', path: internal/acp}
 - {id: acptest, type: go-package, label: 'Mock ACP agent for tests', path: internal/acp/acptest}
 - {id: turnwatch, type: go-package, label: "Progress watchdog and streaming JSONL observation", path: internal/turnwatch}
 - {id: codex, type: go-package, label: 'codex exec runner', path: internal/codex}
 - {id: claude, type: go-package, label: 'claude -p runner', path: internal/claude}
 - {id: pi, type: go-package, label: 'pi -p runner', path: internal/pi}
-- {id: board, type: go-package, label: 'Shared file board (tasks, messages, named sessions, interactive sessions, jobs), coord.json lease, pool limits, long-poll wait', path: internal/board}
+- {id: board, type: go-package, label: 'Shared file board (tasks, messages, sessions, jobs), coord.json lease, pool limits', path: internal/board}
 - {id: agents, type: go-package, label: 'Agent cards, built-in and agents.json registry', path: internal/agents}
 - {id: monitor, type: go-package, label: 'Read-only monitor snapshot without bodies, titles, cwd or session IDs', path: internal/monitor}
-- {id: notify, type: go-package, label: 'Job status notification interface, backend registry and notify_queue/discord/telegram/kakao/webhook/command backends', path: internal/notify}
+- {id: notify, type: go-package, label: 'Job status notification interface, backend registry and notify_queue (ssh->pig PG) backend', path: internal/notify}
 - {id: datadir, type: go-package, label: 'Data folder location and legacy dok3-orchestrator folder move (no symlink)', path: internal/datadir}
 - {id: jsonrpc, type: go-package, label: 'Shared JSON-RPC request types', path: internal/jsonrpc}
 - {id: gate, type: go-package, label: 'Personal gate detection', path: internal/gate}
@@ -125,9 +125,6 @@ commands:
     recover: 'dok3orchestrator recover'
     cleanup_merged_worktrees: 'dok3orchestrator cleanup-worktree --merged'
     ask_agy: 'dok3orchestrator ask-agy -from claude "<prompt>"'
-    dialog_register: 'dok3orchestrator dialog register -agent agy -workspace <dir>'
-    wait_message: 'dok3orchestrator wait -session <session_id> -timeout 5m'
-    dialog_list: 'dok3orchestrator dialog list'
   checks:
     agents_yaml: scripts/check-agents-yaml.sh
     commit_msg_hook: scripts/commit-msg.sh

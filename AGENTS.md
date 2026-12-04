@@ -100,7 +100,7 @@ scripts/check-agents-yaml.sh   # AGENTS.yaml 검증(python3 + PyYAML)
 - 발신자를 밝힌다: `A2A_AGENT_ID=<나>` 를 두거나 `-from <나>` 를 준다. 없으면 보드에 `user` 로 기록된다.
 - 받는 쪽 수신함: `dok3orchestrator inbox [-peek] <agy|codex|claude|user|<agent_id>>` (`-peek` 은 읽음 표시 없이 조회한다).
 - 서로 다른 `CODEX_HOME` 을 쓰는 Codex끼리는 `A2A_CODEX_HOME` 으로 대상 Codex 홈을 고정한다. 이 값은 브리지가 실행하는 `codex exec` 자식에만 적용된다.
-- 실시간 변화 감시: `dok3orchestrator watch`(기본 1초 폴링, `-interval`·`-agent`·`-all`·`-timeout`). 새 메시지·읽음·태스크 상태·지휘권 리스 변화를 JSON 이벤트 한 줄로 출력한다. 폴링이라 한 주기 안의 중간 상태는 건너뛴다.
+- 실시간 변화 감시: `dok3orchestrator watch`(기본 1초 폴링, `-interval`·`-agent`·`-all`·`-timeout`). 새 메시지·읽음·태스크 상태·지휘권 리스·등록 카드 계열별 여유 슬롯 변화(`pool/slots` 및 시작 이벤트 `free_slots`)를 JSON 이벤트 한 줄로 출력한다. 폴링이라 한 주기 안의 중간 상태는 건너뛴다.
 - 서로에게 일을 맡길 때: `ask-agy`·`ask-codex`·`ask-claude`(Claude 는 기본 `-permission-mode plan`, 수정까지 맡길 땐 `acceptEdits`). 응답은 발신자 수신함에도 남는다.
 - 브리지 프로세스를 여러 개 동시에 띄울 때는 PR #6 이후 바이너리를 쓴다. 그 이전 바이너리는 보드 `.tmp` 경로가 고정이라 동시에 쓰면 rename 이 실패한다.
 - 바이너리를 바꾸면 각 에이전트의 MCP 서버(`dok3orchestrator mcp`)까지 모든 브리지 프로세스를 다시 띄운다. PR #16 이전 프로세스가 `a2a_board.json`을 덮어써도 `coord.json` 리스는 지워지지 않는다. 다만 그 프로세스는 새 리스 저장소를 읽지 못하므로 재시작이 필요하다(#20).
@@ -132,9 +132,11 @@ scripts/check-agents-yaml.sh   # AGENTS.yaml 검증(python3 + PyYAML)
 
 - 위임에 `worktree_base`(CLI `-worktree`)를 주면 지정한 Git 리비전을 커밋으로 해석하고 보드 파일 옆 `worktrees/`에 전용 checkout을 만든다. 워커는 그 루트에서 시작한다. 태스크 상세에는 기준 커밋과 경로를, 공개 모니터에는 기준 커밋을 표시한다. 명명 세션을 이어갈 때는 이 옵션을 생략한다. 완료한 checkout은 변경 검토가 끝날 때까지 남는다.
 
-### 그룹 위임과 파일 체크포인트
+### 그룹 위임·병렬 위임 반강제(#97)와 파일 체크포인트
 
-- `ask-group`은 하나의 기준 커밋을 고정하고 워커별로 전용 checkout을 만들어 병렬 위임한다. `group`에서 성공과 실패를 함께 조회한다.
+- **독립 작업·리뷰는 그룹 위임이 기본이다(#97).** `ask-group`/`a2a_delegate_group`은 하나의 기준 커밋을 고정하고 워커별로 전용 checkout을 만들어 병렬 위임한다. `quorum` 기본값은 `jobs.json` `review_quorum`(기본 `2`)이며, `group` 조회에 성공·실패·대기·quorum 충족·불일치 에스컬레이션·여유 슬롯이 함께 나온다.
+- 읽기 전용 리뷰 단일 위임은 `review_agents`(또는 `default_fallback`) 후보가 있고 `review_quorum >= 2`면 자동으로 서로 다른 작업자 `review_quorum`명 그룹으로 실행해 같은 커밋의 두 결과를 모두 기록한다. 완료 판정(`judge`)도 후보가 2명 이상이면 `review_quorum`만큼 병렬 판정한다. 리뷰어·판정자 의견이 엇갈리면 각자의 `EVIDENCE:`(#95)를 붙여 위임자에게 올린다.
+- 한 프롬프트에 독립 항목(체크리스트 2개 이상, 서로 다른 이슈 번호 2개 이상, 독립 목록 3개 이상)을 넣어 단일 위임하면 `jobs.json` `parallel_split`(`warn` 기본·`enforce`·`off`)이 `a2a_delegate_group` 분해를 권고하거나 거절한다.
 - `checkpoint`는 작업이 끝나고 쓰기가 멈춘 checkout의 Git 파일 상태를 로컬 ref로 저장한다. `restore`는 새 checkout에 파일을 복원한다. 실행 프로세스와 CLI 대화는 각 실행기의 세션 기능에서 관리한다.
 
 ### 머지 후 worktree 정리
@@ -167,7 +169,8 @@ scripts/check-agents-yaml.sh   # AGENTS.yaml 검증(python3 + PyYAML)
 
 ### 6. 계열별 위임 풀
 
-- `pool.json`(기본 `~/.local/share/dok3orchestrator/pool.json`, 재정의 `A2A_POOL_FILE`) 설정 예시는 `{"max_total":15,"default":{"min":0,"max":2},"families":{"codex-glm":{"min":1,"max":3}}}`이다. 파일이 없으면 상한은 무제한이고 하한은 0이다.
+- `pool.json`(기본 `~/.local/share/dok3orchestrator/pool.json`, 재정의 `A2A_POOL_FILE`) 설정 예시는 `{"max_total":15,"default":{"min":0,"max":2},"families":{"codex":{"min":1,"max":3}}}`이다. 파일이 없으면 상한은 무제한이고 하한은 0이다.
+- `a2a_discover_agents`(`free_slots`)와 `watch`(`watch/started`·`pool/slots`)는 실제 등록된 카드(`agents.json` + 내장) 기준으로만 계열별 여유 슬롯을 표시한다(#97).
 - `agents.json` 카드의 `family`를 계열로 쓰고, 생략하면 ID를 쓴다. 별도 Codex 라우트는 브리지 프로세스의 `A2A_CODEX_AGENT_ID`로 대상 카드를 정한다.
 - 세 위임 도구는 보드 flock 안에서 최근 `working` 태스크를 세고 새 태스크를 기록한다. 실행 중에는 60초마다 갱신한다. 기본 300초 동안 갱신이 없으면 슬롯을 비우고 `stale`로 표시한다. 같은 풀을 쓰는 프로세스에 같은 보드·풀 설정·에이전트 등록 경로를 지정한다. 하한은 표시와 경고에만 쓰며 에이전트 시작은 운영자가 맡는다.
 - `pool status`나 `a2a_pool`의 `status`로 상태를 본다. 설정 변경 권한과 명령 예시는 [README의 계열별 위임 풀](README.md#55-계열별-위임-풀)을 따른다.
