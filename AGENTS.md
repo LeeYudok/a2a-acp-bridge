@@ -156,6 +156,7 @@ scripts/check-agents-yaml.sh   # AGENTS.yaml 검증(python3 + PyYAML)
 - 작업은 끝나기 전에 멈추지 않는다(#67): `until_done`(기본 true)은 에이전트가 마지막 줄에 `DOK3_DONE` 을 쓸 때까지 같은 세션에서 계속하게 하고, 런타임 오류는 시도가 남았으면 백오프 후 재시도하며, 실행 시간 상한은 취소가 아니라 보류(`suspended`, 상태 `working`)다. `resume` 기본값은 `session` 이다.
 - 상주 실행(#76): `scripts/launchd-serve-a2a.sh install` 이 launchd 사용자 에이전트(`com.doksam.dok3orchestrator.serve-a2a`, RunAtLoad·KeepAlive)로 `serve-a2a` 를 127.0.0.1:8765 에 띄운다. 토큰은 `~/.local/share/dok3orchestrator/serve-a2a.token`(600), 로그는 `~/Library/Logs/dok3orchestrator/serve-a2a.log`, 상태 확인은 토큰 없는 `GET /healthz`. 바이너리를 바꾸면 `launchctl kickstart -k gui/$(id -u)/com.doksam.dok3orchestrator.serve-a2a` 로 다시 띄운다.
 - `serve-a2a` 는 시작할 때와 그 뒤 `-recover-interval`(기본 30초)마다, MCP 서버는 `A2A_RECOVER_JOBS=1` 일 때 주인 잃은 작업을 넘겨받는다. `resume=session` 이고 세션에 다시 붙으면 같은 작업 ID 로 잇고, 아니면 `input-required`·`interrupted` 로 두고 사유를 `job.last_error` 에 남긴다. 수동 복구는 `dok3orchestrator recover` 다.
+- 사전 한도 인계(#106): Codex `token_count`(스트림·세션 로그)에서 컨텍스트 잔량과 계정 사용 한도를 관측해 `jobs.json` `handoff_thresholds`(`context_remaining_percent` 기본 20, `account_used_percent` 기본 85)에 도달하면 실제 한도 오류 전에 인계한다. 사용량을 조회할 수 없는 세션(Claude 등)은 지표를 `unknown` 으로 기록하고 기존 오류 복구를 따른다. 인계 기록(이슈·완료/남은 일·브랜치/커밋·미커밋 체크포인트·PR·검증·다음 명령·근거·미확인)을 보드와 `.dok3-handoff-<task-id>.md` 에 저장하고, 같은 한도 그룹(`quota_group`·`family`)·제한 후보를 건너뛰어 수신 확인 뒤 넘긴다. 발신자가 현 지휘자면 `expected_term` 으로 리스를 인계하고 `coord status` 로 재확인한 뒤 참여 에이전트에 공지한다. 도구 `a2a_handoff` / CLI `handoff <status|initiate|respond>` 로 조회·제안·응답한다.
 
 ### 6. 계열별 위임 풀
 

@@ -24,6 +24,7 @@ type Result struct {
 	ThreadID    string
 	Response    string
 	AllMessages []string
+	Usage       *Usage
 }
 
 // maxJSONLLine 은 JSONL 한 줄의 최대 크기다 (agent_message 하나가 길 수 있다)
@@ -32,8 +33,14 @@ const maxJSONLLine = 4 * 1024 * 1024
 // ParseJSONL 은 `codex exec --json` 의 JSONL 출력에서 thread_id 와 agent_message 텍스트를 추출한다.
 // 빈 줄은 건너뛰고, JSON 이 아닌 줄이나 너무 긴 줄은 오류로 돌려준다.
 func ParseJSONL(stdout, initialThreadID string) (string, []string, error) {
+	tid, msgs, _, err := parseJSONLWithUsage(stdout, initialThreadID)
+	return tid, msgs, err
+}
+
+func parseJSONLWithUsage(stdout, initialThreadID string) (string, []string, *Usage, error) {
 	threadID := initialThreadID
 	msgs := []string{}
+	var usage *Usage
 	sc := bufio.NewScanner(strings.NewReader(stdout))
 	sc.Buffer(make([]byte, 64*1024), maxJSONLLine)
 	lineNumber := 0
@@ -52,7 +59,10 @@ func ParseJSONL(stdout, initialThreadID string) (string, []string, error) {
 			} `json:"item"`
 		}
 		if err := json.Unmarshal(line, &evt); err != nil {
-			return "", nil, fmt.Errorf("codex JSONL line %d: %w", lineNumber, err)
+			return "", nil, nil, fmt.Errorf("codex JSONL line %d: %w", lineNumber, err)
+		}
+		if u, ok := ParseUsageLine(line); ok {
+			usage = mergeUsage(usage, u)
 		}
 		switch evt.Type {
 		case "thread.started":
@@ -66,9 +76,9 @@ func ParseJSONL(stdout, initialThreadID string) (string, []string, error) {
 		}
 	}
 	if err := sc.Err(); err != nil {
-		return "", nil, fmt.Errorf("scan codex JSONL line %d: %w", lineNumber+1, err)
+		return "", nil, nil, fmt.Errorf("scan codex JSONL line %d: %w", lineNumber+1, err)
 	}
-	return threadID, msgs, nil
+	return threadID, msgs, usage, nil
 }
 
 // Run 은 Codex 에 프롬프트를 보낸다. threadID 가 있으면 그 스레드를 이어간다.
@@ -80,21 +90,25 @@ func Run(ctx context.Context, cwd, sandbox, promptText, threadID string) (Result
 // RunAgent starts or resumes a worker using the registered command and identity.
 func RunAgent(ctx context.Context, cwd, sandbox, promptText, threadID, agentID string, command []string) (Result, error) {
 	sandbox = EffectiveSandbox(sandbox, threadID)
-	tid, msgs, err := runOnce(ctx, cwd, sandbox, promptText, threadID, agentID, command)
+	tid, msgs, usage, err := runOnceWithUsage(ctx, cwd, sandbox, promptText, threadID, agentID, command)
 	if err != nil {
 		return Result{}, err
 	}
 	last := lastMessage(msgs)
 	if user := gate.ActiveUser(cwd); user != "" && tid != "" && gate.NeedsReply(last) {
-		tid2, msgs2, err := runOnce(ctx, cwd, sandbox, gate.Followup(user, promptText), tid, agentID, command)
+		tid2, msgs2, usage2, err := runOnceWithUsage(ctx, cwd, sandbox, gate.Followup(user, promptText), tid, agentID, command)
 		if err != nil {
 			return Result{}, err
 		}
+		usage = mergeUsage(usage, usage2)
 		if len(msgs2) > 0 {
 			tid, msgs, last = tid2, msgs2, lastMessage(msgs2)
 		}
 	}
-	return Result{ThreadID: tid, Response: last, AllMessages: msgs}, nil
+	if usage == nil || usage.ContextUsedPercent == nil || usage.AccountUsedPercent == nil {
+		usage = mergeUsage(usage, ReadSessionUsage(tid))
+	}
+	return Result{ThreadID: tid, Response: last, AllMessages: msgs, Usage: usage}, nil
 }
 
 func lastMessage(msgs []string) string {
@@ -105,6 +119,11 @@ func lastMessage(msgs []string) string {
 }
 
 func runOnce(ctx context.Context, cwd, sandbox, promptText, threadID, agentID string, command []string) (string, []string, error) {
+	tid, msgs, _, err := runOnceWithUsage(ctx, cwd, sandbox, promptText, threadID, agentID, command)
+	return tid, msgs, err
+}
+
+func runOnceWithUsage(ctx context.Context, cwd, sandbox, promptText, threadID, agentID string, command []string) (string, []string, *Usage, error) {
 	sandbox = EffectiveSandbox(sandbox, threadID)
 	if len(command) == 0 {
 		command = strings.Fields(os.Getenv("A2A_CODEX_COMMAND"))
@@ -117,7 +136,7 @@ func runOnce(ctx context.Context, cwd, sandbox, promptText, threadID, agentID st
 	if agentID != "" {
 		bridge, err := os.Executable()
 		if err != nil {
-			return "", nil, fmt.Errorf("resolve orchestrator executable: %w", err)
+			return "", nil, nil, fmt.Errorf("resolve orchestrator executable: %w", err)
 		}
 		args = append(args,
 			"-c", "mcp_servers.dok3orchestrator.command="+strconv.Quote(bridge),
@@ -152,19 +171,19 @@ func runOnce(ctx context.Context, cwd, sandbox, promptText, threadID, agentID st
 	cmd.Stderr = &stderr
 	runErr := cmd.Run()
 	if err := ctx.Err(); err != nil {
-		return "", nil, outputError("codex exec", err, stderr.String())
+		return "", nil, nil, outputError("codex exec", err, stderr.String())
 	}
 	if runErr != nil {
-		return "", nil, outputError("codex exec", runErr, stderr.String())
+		return "", nil, nil, outputError("codex exec", runErr, stderr.String())
 	}
-	tid, msgs, err := ParseJSONL(stdout.Buffer.String(), threadID)
+	tid, msgs, usage, err := parseJSONLWithUsage(stdout.Buffer.String(), threadID)
 	if err != nil {
-		return "", nil, outputError("parse codex exec stdout", err, stderr.String())
+		return "", nil, nil, outputError("parse codex exec stdout", err, stderr.String())
 	}
 	if tid == "" && len(msgs) == 0 {
-		return "", nil, outputError("parse codex exec stdout", errors.New("no thread ID or agent messages"), stderr.String())
+		return "", nil, nil, outputError("parse codex exec stdout", errors.New("no thread ID or agent messages"), stderr.String())
 	}
-	return tid, msgs, nil
+	return tid, msgs, usage, nil
 }
 
 // EffectiveSandbox 는 생략된 샌드박스 정책을 정한다. Codex 0.170.0의 resume은

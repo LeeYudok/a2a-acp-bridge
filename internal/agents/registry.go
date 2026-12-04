@@ -252,3 +252,15 @@ func Families(cards []Card) map[string]string {
 	}
 	return families
 }
+
+// QuotaGroupOf returns the shared quota group identifier for an agent card.
+// Explicit quota_group takes precedence, falling back to family and then agent ID.
+func QuotaGroupOf(card Card) string {
+	if g := strings.TrimSpace(card.QuotaGroup); g != "" {
+		return g
+	}
+	if f := strings.TrimSpace(card.Family); f != "" {
+		return f
+	}
+	return strings.TrimSpace(card.ID)
+}

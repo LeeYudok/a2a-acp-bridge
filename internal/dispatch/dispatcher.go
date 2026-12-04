@@ -48,16 +48,19 @@ type Dispatcher struct {
 	// AsyncTimeout 은 async(--no-wait) 작업의 실행 시간 상한이다. 0 이면 상한이 없다(MCP 서버 기본).
 	AsyncTimeout time.Duration
 	// Notifier 는 알림 백엔드를 직접 주입할 때 쓴다. nil 이면 jobs.json 의 notify 설정으로 만든다.
-	Notifier     notify.Notifier
-	asyncWG      sync.WaitGroup
-	notifyWG     sync.WaitGroup
-	notifyMu     sync.Mutex
-	notifyCtx    context.Context
-	notifyCancel context.CancelFunc
-	extraPoolsMu sync.Mutex
-	extraPools   map[string]*acp.SessionPool
-	watchMu      sync.Mutex
-	watchStop    func()
+	Notifier notify.Notifier
+	// HandoffAcceptor 는 사전 인계 제안에 대한 후보 에이전트의 인수 의사를 확인한다(#106).
+	// nil 이면 실행 가능하고 살아 있는 후보가 자동 인수한다.
+	HandoffAcceptor func(ctx context.Context, offer HandoffOffer) (accepted bool, reason string)
+	asyncWG         sync.WaitGroup
+	notifyWG        sync.WaitGroup
+	notifyMu        sync.Mutex
+	notifyCtx       context.Context
+	notifyCancel    context.CancelFunc
+	extraPoolsMu    sync.Mutex
+	extraPools      map[string]*acp.SessionPool
+	watchMu         sync.Mutex
+	watchStop       func()
 }
 
 var notifyWaitTimeout = 5 * time.Second
@@ -143,6 +146,8 @@ func (d *Dispatcher) CallTool(ctx context.Context, name string, args map[string]
 		return d.CallPool(args, d.PoolActor)
 	case "a2a_coordinator_lease":
 		return d.callCoordinatorLease(args)
+	case "a2a_handoff":
+		return d.callHandoff(ctx, args)
 	case "acp_delegate_to_agy":
 		return d.callDelegateAgy(ctx, args)
 	case "a2a_delegate_to_codex":
