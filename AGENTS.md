@@ -137,7 +137,7 @@ scripts/check-agents-yaml.sh   # AGENTS.yaml 검증(python3 + PyYAML)
 
 ### 작업별 Git worktree
 
-- 위임에 `worktree_base`(CLI `-worktree`)를 주면 지정한 Git 리비전을 커밋으로 해석하고 보드 파일 옆 `worktrees/`에 전용 checkout을 만든다. 워커는 그 루트에서 시작한다. 태스크 상세에는 기준 커밋과 경로를, 공개 모니터에는 기준 커밋을 표시한다. 명명 세션을 이어갈 때는 이 옵션을 생략한다. 완료한 checkout은 변경 검토가 끝날 때까지 남는다.
+- 위임에 `worktree_base`(CLI `-worktree`)를 주면 지정한 Git 리비전을 커밋으로 해석하고 보드 파일 옆 `worktrees/`에 전용 checkout을 만든다. 워커는 그 루트에서 시작한다. 태스크 상세에는 기준 커밋과 경로를, 공개 모니터에는 기준 커밋을 표시한다. 명명 세션을 이어갈 때는 이 옵션을 생략한다. 완료한 checkout은 변경 검토가 끝날 때까지 남는다. 같은 저장소에서 checkout 생성·삭제는 저장소(공용 git 디렉터리)별 락으로 직렬화하고 경쟁 실패는 짧게 재시도한다(동시 `git worktree add` 가 `.git/worktrees/<id>/commondir` 를 못 읽어 실패하는 경쟁 방지).
 
 ### 그룹 위임·병렬 위임 반강제(#97)와 파일 체크포인트
 
