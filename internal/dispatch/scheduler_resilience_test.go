@@ -74,7 +74,11 @@ func TestAutoDispatchNoDuplicateAcrossRestartAndCoordinatorFailover(t *testing.T
 	defer d1.Close()
 
 	// Coordinator term 1: agy
-	if _, err := b1.ClaimCoordinator("agy", 0, time.Hour, "init", []string{"agy", "codex"}, false); err != nil {
+	eligible := map[string]board.AgentEligibility{
+		"agy":   {Registered: true, Available: true, CoordinatorCapable: true},
+		"codex": {Registered: true, Available: true, CoordinatorCapable: true},
+	}
+	if _, err := b1.ClaimCoordinator("agy", 0, time.Hour, "init", []string{"agy", "codex"}, false, eligible, []string{"agy", "codex"}); err != nil {
 		t.Fatal(err)
 	}
 	res, err := d1.CallTool(context.Background(), "a2a_task_queue", map[string]any{

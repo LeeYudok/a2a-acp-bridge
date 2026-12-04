@@ -36,12 +36,27 @@ type jobsConfig struct {
 	MessageContract string `json:"message_contract,omitempty"`
 	// RequireEvidence 는 위임 작업의 최종 답에 EVIDENCE 가 없을 때 같은 세션에 되물을지다. 기본 true(#95)
 	RequireEvidence *bool `json:"require_evidence,omitempty"`
+	// CoordinatorAbsentAfter 는 지휘자 마지막 heartbeat 이후 부재 박탈까지 기다리는 시간이다. 기본 180s(#105)
+	CoordinatorAbsentAfter string `json:"coordinator_absent_after,omitempty"`
+	// CoordinatorSuccession 은 coord.json 승인 목록이 비어 있을 때 보조로 쓰는 사전 승인 승계 우선순위 목록이다(#105)
+	CoordinatorSuccession []string `json:"coordinator_succession,omitempty"`
 	// ReviewQuorum 은 리뷰 위임·완료 판정의 최소 작업자 수다(#97). 비어 있으면 2. 1 이면 단일 리뷰 허용.
 	ReviewQuorum *int `json:"review_quorum,omitempty"`
 	// ReviewAgents 는 리뷰 기본 그룹 후보 순서다(#97). 비어 있으면 DefaultFallback 을 쓴다.
 	ReviewAgents []string `json:"review_agents,omitempty"`
 	// ParallelSplit 은 한 프롬프트에 독립 항목이 여러 개일 때 단일 위임 경고/차단 모드다(#97): warn(기본)·enforce·off.
 	ParallelSplit string `json:"parallel_split,omitempty"`
+}
+
+func (c jobsConfig) coordinatorAbsentAfter() (time.Duration, error) {
+	if c.CoordinatorAbsentAfter == "" {
+		return board.DefaultCoordinatorAbsentAfter, nil
+	}
+	d, err := time.ParseDuration(c.CoordinatorAbsentAfter)
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("jobs.json coordinator_absent_after must be a positive duration: %q", c.CoordinatorAbsentAfter)
+	}
+	return d, nil
 }
 
 const defaultReviewQuorum = 2
@@ -120,6 +135,9 @@ func loadJobsConfig() (jobsConfig, error) {
 		}
 	}
 	if _, err := cfg.idleTTL(); err != nil {
+		return jobsConfig{}, err
+	}
+	if _, err := cfg.coordinatorAbsentAfter(); err != nil {
 		return jobsConfig{}, err
 	}
 	switch cfg.PromptContract {
