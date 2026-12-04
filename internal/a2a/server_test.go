@@ -262,3 +262,79 @@ func TestQueueHTTPEndpointAndMonitorExposure(t *testing.T) {
 		}
 	}
 }
+
+func TestDaemonRoutesAgentDelegationGroupAndStatusMine(t *testing.T) {
+	t.Setenv("A2A_PRIVILEGED_WRITE_TOKEN", "op-key")
+	t.Setenv("A2A_JOBS_FILE", filepath.Join(t.TempDir(), "jobs.json"))
+	agentsPath := filepath.Join(t.TempDir(), "agents.json")
+	if err := os.WriteFile(agentsPath, []byte(`[{"id":"echoer","executor":{"type":"command","command":["sh","-c","cat >/dev/null; echo ok"],"prompt_mode":"stdin"}}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("A2A_AGENTS_FILE", agentsPath)
+	store := board.New(filepath.Join(t.TempDir(), "board.json"))
+	mux := NewMux(&dispatch.Dispatcher{Board: store, DefaultCwd: t.TempDir()})
+
+	// 1. a2a_delegate_to_agent works via HTTP
+	req := httptest.NewRequest(http.MethodPost, "/a2a", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"a2a_delegate_to_agent","params":{"agent_id":"echoer","from_agent":"claude","prompt":"목표: 테스트\n근거 자료: a.go\n범위: 확인\n금지 구역: 없음\n검증: true\n보고 형식: EVIDENCE/UNVERIFIED"}}`))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"task_id"`) {
+		t.Fatalf("a2a_delegate_to_agent status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// 2. a2a_task_status with mine=true returns summary for claude
+	req = httptest.NewRequest(http.MethodPost, "/a2a", strings.NewReader(`{"jsonrpc":"2.0","id":2,"method":"a2a_task_status","params":{"mine":true,"from_agent":"claude"}}`))
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"completed":1`) {
+		t.Fatalf("a2a_task_status mine status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// 3. a2a_delegate_group requires operator auth (403 without token)
+	req = httptest.NewRequest(http.MethodPost, "/a2a", strings.NewReader(`{"jsonrpc":"2.0","id":3,"method":"a2a_delegate_group","params":{"agents":["echoer","echoer"],"prompt":"x"}}`))
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("a2a_delegate_group without auth = %d, want 403 (%s)", rec.Code, rec.Body.String())
+	}
+}
+
+func TestCoordinatorAssignAndSuccessionHTTPAuth(t *testing.T) {
+	dir := t.TempDir()
+	agentsPath := filepath.Join(dir, "agents.json")
+	if err := os.WriteFile(agentsPath, []byte(`[{"id":"agy","availability":"available","coordinator_capable":true},{"id":"codex","availability":"available","coordinator_capable":true}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("A2A_AGENTS_FILE", agentsPath)
+	t.Setenv("A2A_JOBS_FILE", filepath.Join(dir, "jobs.json"))
+	t.Setenv("A2A_PRIVILEGED_WRITE_TOKEN", "test-coord-op-key")
+
+	store := board.New(filepath.Join(dir, "board.json"))
+	mux := NewMux(&dispatch.Dispatcher{Board: store, PoolActor: "user"})
+
+	cases := []struct {
+		name   string
+		body   string
+		bearer string
+		want   int
+	}{
+		{"토큰 없는 assign 거절", `{"jsonrpc":"2.0","id":1,"method":"a2a/coord","params":{"action":"assign","to_agent":"agy","reason":"지휘자는 너야"}}`, "", http.StatusForbidden},
+		{"운영자 토큰 assign 허용", `{"jsonrpc":"2.0","id":2,"method":"a2a/coord","params":{"action":"assign","to_agent":"agy","reason":"지휘자는 너야"}}`, "Bearer test-coord-op-key", http.StatusOK},
+		{"토큰 없는 set_succession 거절", `{"jsonrpc":"2.0","id":3,"method":"a2a/coord","params":{"action":"set_succession","succession":["agy","codex"]}}`, "", http.StatusForbidden},
+		{"운영자 토큰 set_succession 허용", `{"jsonrpc":"2.0","id":4,"method":"a2a/coord","params":{"action":"set_succession","succession":["agy","codex"]}}`, "Bearer test-coord-op-key", http.StatusOK},
+		{"비지휘자 force claim 거절", `{"jsonrpc":"2.0","id":5,"method":"a2a/coord","params":{"action":"claim","agent_id":"codex","expected_term":1,"force":true,"reason":"탈취"}}`, "", http.StatusForbidden},
+	}
+	for _, tc := range cases {
+		req := httptest.NewRequest(http.MethodPost, "/a2a", strings.NewReader(tc.body))
+		req.Header.Set("Authorization", tc.bearer)
+		resp := httptest.NewRecorder()
+		mux.ServeHTTP(resp, req)
+		if resp.Code != tc.want {
+			t.Errorf("%s: status = %d, want %d, body = %s", tc.name, resp.Code, tc.want, resp.Body)
+		}
+	}
+	lease, err := store.GetCoordinator()
+	if err != nil || lease == nil || lease.Leader != "agy" || lease.AssignedBy != "user" || lease.Reason != "지휘자는 너야" {
+		t.Fatalf("저장된 리스 불일치: %+v, err=%v", lease, err)
+	}
+}

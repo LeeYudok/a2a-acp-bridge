@@ -6,6 +6,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -54,5 +57,24 @@ func TestCanceledCommandStopsToolSubprocess(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	if _, err := os.Stat(filepath.Join(dir, "late-write")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("tool subprocess could still write: %v", err)
+	}
+}
+
+func TestIsolateCommandUsesSetsid(t *testing.T) {
+	cmd := exec.CommandContext(context.Background(), "sh", "-c", `echo $$`)
+	IsolateCommand(cmd)
+	if cmd.SysProcAttr == nil || !cmd.SysProcAttr.Setsid {
+		t.Fatalf("IsolateCommand SysProcAttr = %+v, want Setsid=true", cmd.SysProcAttr)
+	}
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("cmd.Output failed: %v", err)
+	}
+	childPID, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil || childPID <= 0 {
+		t.Fatalf("invalid child pid: %q (%v)", string(out), err)
+	}
+	if childPID == syscall.Getpgrp() {
+		t.Fatalf("child pid %d unexpectedly matched parent pgrp", childPID)
 	}
 }

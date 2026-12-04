@@ -58,7 +58,7 @@ func (d *Dispatcher) ScheduleTasksContext(ctx context.Context) (ScheduleReport, 
 			WorktreeBase: ct.Queue.WorktreeBase,
 		})
 		taskCopy := ct
-		d.goAsync(func(actx context.Context) { d.runClaimedTask(actx, taskCopy, cfg) })
+		d.goAsyncJob(ct.TaskID, func(actx context.Context) { d.runClaimedTask(actx, taskCopy, cfg) })
 	}
 	for _, done := range res.CompletedScopes {
 		d.reportCompletedScope(done, cfg)
@@ -71,7 +71,8 @@ func (d *Dispatcher) triggerSchedule() {
 	if d.Board == nil || d.closing.Load() || !d.Board.HasQueuedWork() {
 		return
 	}
-	d.goAsync(func(ctx context.Context) {
+	// taskID 가 없는 스케줄 재평가라 취소 핸들은 등록하지 않는다(goAsyncJob 은 빈 taskID 를 무시한다).
+	d.goAsyncJob("", func(ctx context.Context) {
 		_, _ = d.ScheduleTasksContext(ctx)
 	})
 }

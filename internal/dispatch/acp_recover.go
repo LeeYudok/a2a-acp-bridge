@@ -25,42 +25,115 @@ type RecoverReport struct {
 	Scheduled   []string `json:"scheduled,omitempty"`
 }
 
-// RecoverJobs 는 실행 프로세스가 사라진 ACP 작업을 넘겨받는다. resume=session 이면 백그라운드에서
-// 같은 세션에 다시 붙어 같은 작업 ID 로 잇고(검증 단계에서 멈췄으면 검증부터), 이어갈 수 없으면
-// input-required 로 두고 사유를 남긴다(#60). 재연결은 백그라운드에서 하므로 서버 기동을 막지 않는다.
+// RecoverJobs 는 실행 프로세스가 사라졌거나 stale 상태인 작업을 넘겨받는다(#60·#100).
+// resume=session 이면 백그라운드에서 같은 세션에 다시 붙어 같은 작업 ID 로 잇고(검증 단계에서 멈췄으면 검증부터),
+// 현재 에이전트가 쿨다운 중이면 생존 대체 에이전트로 넘기거나 가장 빠른 쿨다운 해제 시각까지 보류한다.
+// 이어갈 수 없으면 input-required 로 두고 사유를 남기며 알림을 보낸다.
 func (d *Dispatcher) RecoverJobs() (RecoverReport, error) {
 	rep := RecoverReport{Resumed: []string{}, Interrupted: []string{}}
-	claimed, err := d.Board.ClaimOrphanJobs(runnerID, os.Getpid(), orphanJob)
+	staleCutoff, _ := d.Board.StaleCutoff()
+	claimed, err := d.Board.ClaimOrphanJobs(runnerID, os.Getpid(), func(t board.Task) bool {
+		return d.isOrphanOrStale(t, staleCutoff)
+	})
 	if err != nil {
 		return rep, err
 	}
 	for _, t := range claimed {
-		if reason := d.resumeJob(t); reason != "" {
-			if d.recoverByFallback(t, "실행 프로세스가 중단됨. "+reason) {
-				rep.Resumed = append(rep.Resumed, t.TaskID)
-				continue
-			}
-			d.interruptJob(t.TaskID, "실행 프로세스가 중단됨. "+reason)
-			rep.Interrupted = append(rep.Interrupted, t.TaskID)
-			continue
-		}
-		rep.Resumed = append(rep.Resumed, t.TaskID)
+		d.recoverClaimedTask(t, &rep)
 	}
+	d.reapStaleJobless(staleCutoff, &rep)
 	return rep, nil
 }
 
-// orphanJob 은 작업을 실행하던 프로세스가 사라졌는지 본다. 살아 있는 프로세스의 작업은 하트비트가
-// 늦어도 넘겨받지 않는다. 같은 PID 인데 runner 가 다르면 재시작 전 프로세스다.
-func orphanJob(t board.Task) bool {
+func (d *Dispatcher) recoverClaimedTask(t board.Task, rep *RecoverReport) {
+	j := t.Job
+	if d.Board.CooldownUntil(j.Agent) > 0 && len(j.Fallback) > 0 {
+		if d.recoverByFallback(t, j.Agent+" 사용량 한도(쿨다운) 중 — 생존 에이전트로 재개") {
+			rep.Resumed = append(rep.Resumed, t.TaskID)
+			return
+		}
+		if d.resuspendForCooldown(t, j.Agent+" 및 대체 에이전트가 모두 사용량 한도 대기 중") {
+			return
+		}
+	}
+	reason := d.resumeJob(t)
+	if reason == "" {
+		rep.Resumed = append(rep.Resumed, t.TaskID)
+		return
+	}
+	if d.recoverByFallback(t, "실행 프로세스가 중단됨. "+reason) {
+		rep.Resumed = append(rep.Resumed, t.TaskID)
+		return
+	}
+	if j.Resume == board.ResumeSession && d.resuspendForCooldown(t, "실행 프로세스가 중단됨. "+reason) {
+		return
+	}
+	d.interruptJob(t.TaskID, "실행 프로세스가 중단됨. "+reason)
+	rep.Interrupted = append(rep.Interrupted, t.TaskID)
+}
+
+func (d *Dispatcher) reapStaleJobless(staleCutoff float64, rep *RecoverReport) {
+	reason := "하트비트 없이 stale 상태가 지속되어 복구 불가로 확인 필요(input-required) 전이됨(#100)"
+	reaped, err := d.Board.ReapStaleTasksWithoutJob(staleCutoff, reason)
+	if err != nil {
+		return
+	}
+	for _, t := range reaped {
+		d.notifyCoordinatorOnFinish(t.TaskID, t.Assignee, t.Creator, "input-required", reason)
+		d.notifyTask(nil, t, "input-required", reason)
+		rep.Interrupted = append(rep.Interrupted, t.TaskID)
+	}
+}
+
+// isOrphanOrStale 은 작업을 실행하던 프로세스가 사라졌거나 하트비트가 끊겨 stale 이 됐는지 본다(#60·#100).
+// 이 프로세스에서 현재 실행 중인 작업(isActiveJob)과 아직 쿨다운 대기 중인 작업(NotBefore)은 넘겨받지 않는다.
+func (d *Dispatcher) isOrphanOrStale(t board.Task, staleCutoff float64) bool {
+	if d.isActiveJob(t.TaskID) {
+		return false
+	}
 	if t.Job.NotBefore > float64(time.Now().UnixNano())/1e9 {
 		return false // 사용량 한도가 풀릴 때까지 기다린다(#82)
 	}
-	pid := t.Job.RunnerPID
-	if pid <= 0 || pid == os.Getpid() {
+	if t.Job.Runner == "" || t.Job.RunnerPID <= 0 {
 		return true
 	}
-	err := syscall.Kill(pid, 0)
-	return err != nil && !errors.Is(err, syscall.EPERM)
+	if t.Job.Runner == runnerID {
+		return t.UpdatedAt <= staleCutoff
+	}
+	if t.Job.RunnerPID == os.Getpid() {
+		return true
+	}
+	err := syscall.Kill(t.Job.RunnerPID, 0)
+	if err != nil && !errors.Is(err, syscall.EPERM) {
+		return true
+	}
+	return t.UpdatedAt <= staleCutoff
+}
+
+// resuspendForCooldown 은 남은 후보가 모두 쿨다운 중이면 가장 빠른 해제 시각까지 작업을 보류한다(#100).
+func (d *Dispatcher) resuspendForCooldown(t board.Task, reason string) bool {
+	j := t.Job
+	if j == nil || j.Resume != board.ResumeSession || j.QuotaWaits >= maxQuotaWaits {
+		return false
+	}
+	until := d.earliestCandidateCooldown(j.Agent, j.Fallback)
+	if until <= 0 {
+		return false
+	}
+	task, err := d.Board.UpdateOwnedJob(t.TaskID, runnerID, func(task *board.Task) error {
+		task.Job.Phase = board.JobSuspended
+		task.Job.NotBefore = until
+		task.Job.FreshResume = task.SessionRef == ""
+		task.Job.QuotaWaits++
+		task.Job.Runner, task.Job.RunnerPID = "", 0
+		task.Job.LastError = "보류: " + reason + " — " + time.Unix(int64(until), 0).Format("2006-01-02 15:04:05") + " 이후 다시 시도"
+		return nil
+	})
+	if err != nil {
+		return false
+	}
+	d.notifyTask(nil, task, "suspended", task.Job.LastError)
+	return true
 }
 
 // resumeJob 은 재개를 백그라운드로 시작하고, 시작할 수 없으면 그 사유를 돌려준다
@@ -116,7 +189,7 @@ func (d *Dispatcher) resumeJob(t board.Task) string {
 			sessionName: j.SessionName, mode: mode, model: j.Model, taskID: t.TaskID,
 		},
 	}
-	d.goAsync(func(ctx context.Context) { _, _ = d.runJob(ctx, r) })
+	d.goAsyncJob(t.TaskID, func(ctx context.Context) { _, _ = d.runJob(ctx, r) })
 	return ""
 }
 
@@ -166,6 +239,7 @@ func (d *Dispatcher) interruptJob(taskID, reason string) {
 		return nil
 	})
 	if err == nil {
+		d.notifyCoordinatorOnFinish(task.TaskID, task.Assignee, task.Creator, "input-required", reason)
 		d.notifyTask(nil, task, "input-required", reason)
 		d.triggerSchedule()
 	}
@@ -192,11 +266,8 @@ func (d *Dispatcher) keepJobAlive(ctx context.Context, taskID, from string) func
 
 func (d *Dispatcher) renewLeaseFor(agentID string) {
 	lease, err := d.Board.GetCoordinator()
-	if err != nil || lease == nil || lease.Leader != agentID || lease.HandedOffTo != "" {
+	if err != nil || lease == nil || lease.Leader != agentID || board.CoordinatorStatus(lease, time.Now()) != "active" {
 		return
 	}
-	left := lease.LeaseUntil - float64(time.Now().UnixNano())/1e9
-	if left > 0 && left < leaseRenewWindow.Seconds() {
-		_, _ = d.Board.RenewCoordinator(agentID, lease.Term, board.DefaultLeaseTTL)
-	}
+	_, _ = d.Board.RenewCoordinator(agentID, lease.Term, board.DefaultLeaseTTL)
 }

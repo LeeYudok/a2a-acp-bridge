@@ -139,7 +139,7 @@ func TestRecoverJobsSkipsLiveRunner(t *testing.T) {
 
 func TestHoldLeaseRenewsCoordinatorBeforeExpiry(t *testing.T) {
 	d := newTestDispatcher(t, nil)
-	lease, err := d.Board.ClaimCoordinator("claude", 0, 2*time.Minute, "test", nil, false)
+	lease, err := d.Board.AssignCoordinator("user", "claude", "test", 2*time.Minute, nil)
 	if err != nil {
 		t.Fatalf("리스 확보 실패: %v", err)
 	}
