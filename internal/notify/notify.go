@@ -21,6 +21,7 @@ const (
 	StateFailed        = "failed"
 	StateInputRequired = "input-required"
 	StateSuspended     = "suspended"
+	StateCoordinator   = "coordinator"
 
 	DefaultBackend      = "notify_queue"
 	DefaultSummaryLimit = 200
@@ -102,7 +103,7 @@ func lookupBackend(name string) (Factory, bool) {
 // IsValidState 는 알림 대상으로 허용된 작업 상태인지 알려 준다.
 func IsValidState(state string) bool {
 	switch state {
-	case StateCompleted, StateFailed, StateInputRequired, StateSuspended:
+	case StateCompleted, StateFailed, StateInputRequired, StateSuspended, StateCoordinator:
 		return true
 	default:
 		return false
@@ -113,7 +114,7 @@ func IsValidState(state string) bool {
 func (c Config) Validate() error {
 	for _, st := range c.States {
 		if !IsValidState(st) {
-			return fmt.Errorf("허용되지 않은 상태 %q (completed|failed|input-required|suspended 중 선택)", st)
+			return fmt.Errorf("허용되지 않은 상태 %q (completed|failed|input-required|suspended|coordinator 중 선택)", st)
 		}
 	}
 	if c.Host != "" && (strings.HasPrefix(c.Host, "-") || !hostPattern.MatchString(c.Host)) {

@@ -40,14 +40,15 @@ type Card struct {
 
 // Discovery 는 a2a_discover_agents 도구와 /.well-known/agent.json 의 응답이다
 type Discovery struct {
-	Pool             board.PoolStatus        `json:"pool"`
-	Protocol         string                  `json:"protocol"`
-	Workspace        string                  `json:"workspace"`
-	Agents           []Card                  `json:"agents"`
-	Sessions         []board.NamedSession    `json:"sessions"`
-	RecentTasks      []board.Task            `json:"recent_tasks"`
-	Coordinator      *board.CoordinatorLease `json:"coordinator,omitempty"`
-	RegistryWarnings []RegistryWarning       `json:"registry_warnings,omitempty"`
+	Coordinator       *board.CoordinatorLease `json:"coordinator,omitempty"`
+	CoordinatorStatus string                  `json:"coordinator_status,omitempty"`
+	Pool              board.PoolStatus        `json:"pool"`
+	Protocol          string                  `json:"protocol"`
+	Workspace         string                  `json:"workspace"`
+	Agents            []Card                  `json:"agents"`
+	Sessions          []board.NamedSession    `json:"sessions"`
+	RecentTasks       []board.Task            `json:"recent_tasks"`
+	RegistryWarnings  []RegistryWarning       `json:"registry_warnings,omitempty"`
 }
 
 // Discover 는 Agent Card 목록에 열린 명명 세션과 최근 태스크를 붙여 반환한다

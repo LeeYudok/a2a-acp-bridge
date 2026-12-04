@@ -17,7 +17,7 @@ func TestConfigValidateAndStateFilter(t *testing.T) {
 		if err := cfg.Validate(); err != nil {
 			t.Fatalf("유효한 기본 설정 거부: %v", err)
 		}
-		for _, st := range []string{StateCompleted, StateFailed, StateInputRequired, StateSuspended} {
+		for _, st := range []string{StateCompleted, StateFailed, StateInputRequired, StateSuspended, StateCoordinator} {
 			if !cfg.AllowsState(st) {
 				t.Errorf("상태 %q 허용 = false, 원하는 값 true", st)
 			}

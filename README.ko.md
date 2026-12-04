@@ -42,10 +42,14 @@ dok3orchestrator ask-claude -s review "최근 커밋의 에러 래핑 누락 여
 {}
 ```
 - `agents[]`에서 `executable: true`인 에이전트와 `executor.type`(`acp` | `codex` | `claude` | `pi` | `command`)을 확인한다.
-- `coordinator_lease`로 현재 지휘자 유무를 확인한다.
+- 응답 맨 위의 `coordinator`·`coordinator_status` 또는 `dok3orchestrator coord status`로 현재 지휘자를 확인한다. **지휘자는 `coord.json`이 유일한 출처이며 확인 명령은 `dok3orchestrator coord status`다(#103).**
 
 ### 2단계: 지휘권 선점 (`a2a_coordinator_lease`)
 여러 에이전트가 동시에 작업을 덮어쓰지 않도록 지휘권을 먼저 잡는다(`vacant`이면 `expected_term: 0` 또는 현재 `term`).
+- 모든 위임 프롬프트에는 현재 지휘자(`leader`, `term`, 기한)와 결과 보고 대상(`from_agent`)이 자동으로 덧붙는다.
+- `claim`·`handoff`·만료 시 등록된 모든 에이전트 받은편지함에 `sync` 공지가 자동 기록되고, `notify` 알림 훅(#93)으로도 `coordinator` 이벤트가 전달된다.
+- `active_agents`가 비어 있으면 실행 가능한 카드 전체로 자동 채우고, 일부만 지정하면 빠진 실행 가능 에이전트를 경고한다.
+- `coordinator_capable`이 `false`인 카드로의 `claim`·직접 `handoff`는 거절되며, 운영자 명시(`force: true` + `reason`)일 때만 허용하고 `coord.json`(`coordinator_capable_override`)과 공지에 기록한다.
 ```json
 {"action": "claim", "agent_id": "codex", "expected_term": 0}
 ```
@@ -364,9 +368,9 @@ MCP 서버(`dok3orchestrator mcp`)는 아래 11개 도구를 노출한다.
 
 | 도구 이름 | 언제 쓰나 | 필수 인자 | 선택 인자 |
 | :--- | :--- | :--- | :--- |
-| `a2a_discover_agents` | 사용 가능한 에이전트 카드(내장 `agy`·`codex`·`claude` + `agents.json` 동적 에이전트), 열린 명명 세션, 최근 태스크 10건, 레지스트리 경고를 확인할 때 | 없음 | 없음 |
+| `a2a_discover_agents` | 맨 위에 현재 지휘자(`coordinator`·`coordinator_status`), 사용 가능한 에이전트 카드(내장 `agy`·`codex`·`claude` + `agents.json` 동적 에이전트), 열린 명명 세션, 최근 태스크 10건, 레지스트리 경고를 확인할 때 | 없음 | 없음 |
 | `a2a_pool` | 계열별 위임 풀 상태 조회 및 동시 실행 상한·하한 변경 (`action`: `status` \| `set`) | `action` | `family`, `min`, `max`, `max_total` |
-| `a2a_coordinator_lease` | 지휘권 리스를 조회·선점·갱신·이양할 때 (`action`: `status`/`claim`/`renew`/`handoff`) | `action`; 변경 시 `agent_id` | `expected_term`, `ttl_seconds`, `force`, `reason`, `to_agent`, `active_agents` |
+| `a2a_coordinator_lease` | 지휘권 리스를 조회·선점·갱신·이양할 때 (`action`: `status`/`claim`/`renew`/`handoff`). 단일 출처는 `coord.json`, 확인 명령은 `dok3orchestrator coord status`. 변경·만료 시 전체 `sync` 공지·알림 발송, `active_agents` 자동 채움/경고, `coordinator_capable` 강제(#103) | `action`; 변경 시 `agent_id` | `expected_term`, `ttl_seconds`, `force`, `reason`, `to_agent`, `active_agents` |
 | `a2a_delegate_to_agent` | 등록된 Agent Card의 `executor`로 어느 에이전트(`pi`, `hermes`, `codex`, `claude`, `agy` 등)에든 위임할 때 (CLI: `ask-agent`) | `agent_id`, `prompt` | `session_name`, `session_id`, `thread_id`, `sandbox`, `permission_mode`, `mode`, `model`, `async`, `cwd`, `from_agent` |
 | `acp_delegate_to_agy` | AGY(`agy acp`)에게 코드 작성·분석·리팩터링을 맡길 때 | `prompt` | `session_name`, `session_id`, `mode`, `model`, `async`, `cwd`, `from_agent` |
 | `a2a_delegate_to_codex` | Codex(`codex exec`)에게 교차 코드 리뷰나 비대화형 작업을 맡길 때 | `prompt` | `session_name`, `thread_id`, `sandbox`, `async`, `cwd`, `from_agent` |

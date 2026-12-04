@@ -7,10 +7,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 )
 
 type coordState struct {
-	Coordinator *CoordinatorLease `json:"coordinator,omitempty"`
+	Coordinator         *CoordinatorLease `json:"coordinator,omitempty"`
+	ExpiredNotifiedTerm uint64            `json:"expired_notified_term,omitempty"`
 }
 
 func (b *Board) coordPath() string {
@@ -30,26 +32,73 @@ func (b *Board) withCoordLock(fn func() error) error {
 	return fn()
 }
 
-func (b *Board) loadCoordFile() (*CoordinatorLease, bool, error) {
+func (b *Board) loadCoordState() (coordState, bool, error) {
 	raw, err := os.ReadFile(b.coordPath())
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, false, nil
+		return coordState{}, false, nil
 	}
 	if err != nil {
-		return nil, false, fmt.Errorf("coord 파일 읽기 실패: %w", err)
+		return coordState{}, false, fmt.Errorf("coord 파일 읽기 실패: %w", err)
 	}
 	if len(raw) == 0 {
-		return nil, true, nil
+		return coordState{}, true, nil
 	}
 	var st coordState
 	if err := json.Unmarshal(raw, &st); err != nil {
-		return nil, true, fmt.Errorf("coord JSON 파싱 실패: %w", err)
+		return coordState{}, true, fmt.Errorf("coord JSON 파싱 실패: %w", err)
 	}
-	return cloneCoordinator(st.Coordinator), true, nil
+	st.Coordinator = cloneCoordinator(st.Coordinator)
+	return st, true, nil
+}
+
+func (b *Board) loadCoordFile() (*CoordinatorLease, bool, error) {
+	st, exists, err := b.loadCoordState()
+	if err != nil || !exists {
+		return nil, exists, err
+	}
+	return st.Coordinator, true, nil
 }
 
 func (b *Board) saveCoordFile(lease *CoordinatorLease) error {
-	return writeAtomicJSON(b.coordPath(), coordState{Coordinator: cloneCoordinator(lease)}, "coord")
+	return b.saveCoordState(coordState{Coordinator: lease})
+}
+
+func (b *Board) saveCoordState(st coordState) error {
+	copied := cloneCoordinator(st.Coordinator)
+	if copied != nil {
+		copied.Warnings = nil
+	}
+	return writeAtomicJSON(b.coordPath(), coordState{
+		Coordinator:         copied,
+		ExpiredNotifiedTerm: st.ExpiredNotifiedTerm,
+	}, "coord")
+}
+
+// MarkCoordinatorExpiredNotified 는 만료된 현재 임기의 공지 기록을 원자적으로 1회 선점한다(#103).
+// 아직 만료 공지를 보내지 않은 만료 리스면 true 와 해당 리스를 돌려준다.
+func (b *Board) MarkCoordinatorExpiredNotified(now time.Time) (*CoordinatorLease, bool, error) {
+	if err := b.ensureCoordMigrated(); err != nil {
+		return nil, false, err
+	}
+	var expired *CoordinatorLease
+	var marked bool
+	err := b.withCoordLock(func() error {
+		st, _, err := b.loadCoordState()
+		if err != nil || st.Coordinator == nil {
+			return err
+		}
+		if CoordinatorStatus(st.Coordinator, now) != "expired" || st.ExpiredNotifiedTerm == st.Coordinator.Term {
+			return nil
+		}
+		st.ExpiredNotifiedTerm = st.Coordinator.Term
+		if err := b.saveCoordState(st); err != nil {
+			return err
+		}
+		expired = cloneCoordinator(st.Coordinator)
+		marked = true
+		return nil
+	})
+	return expired, marked, err
 }
 
 // ensureCoordMigrated 는 #20 이전 보드의 리스를 coord.json 으로 한 번만 옮긴다.
@@ -88,5 +137,6 @@ func cloneCoordinator(lease *CoordinatorLease) *CoordinatorLease {
 	}
 	copied := *lease
 	copied.ActiveAgents = slices.Clone(lease.ActiveAgents)
+	copied.Warnings = slices.Clone(lease.Warnings)
 	return &copied
 }

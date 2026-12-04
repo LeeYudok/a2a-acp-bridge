@@ -212,3 +212,35 @@ func TestCoordinatorMigratesLegacyBoardLease(t *testing.T) {
 		t.Fatalf("새 보드 저장이 coordinator 필드를 다시 기록함: %s", rewritten)
 	}
 }
+
+func TestBroadcastSyncAndExpiredNoticeOnce(t *testing.T) {
+	b := New(filepath.Join(t.TempDir(), "board.json"))
+
+	sent, err := b.BroadcastSync("codex", []string{"agy", "hermes", "pi", "agy", " "}, "지휘 공지")
+	if err != nil {
+		t.Fatalf("BroadcastSync 실패: %v", err)
+	}
+	if len(sent) != 3 {
+		t.Fatalf("전송 건수 = %d, 원하는 값 3", len(sent))
+	}
+	tasks, err := b.ListTasks(10)
+	if err != nil || len(tasks) != 0 {
+		t.Fatalf("BroadcastSync 가 태스크를 만들면 안 됨: tasks=%+v, err=%v", tasks, err)
+	}
+
+	if _, err := b.ClaimCoordinator("codex", 0, time.Hour, "활성", nil, false); err != nil {
+		t.Fatalf("ClaimCoordinator 실패: %v", err)
+	}
+	now := time.Now()
+	if expired, ok, err := b.MarkCoordinatorExpiredNotified(now); err != nil || ok || expired != nil {
+		t.Fatalf("활성 리스는 만료 공지 대상이 아님: expired=%+v, ok=%v, err=%v", expired, ok, err)
+	}
+	future := now.Add(2 * time.Hour)
+	expired, ok, err := b.MarkCoordinatorExpiredNotified(future)
+	if err != nil || !ok || expired == nil || expired.Term != 1 {
+		t.Fatalf("첫 만료 공지 선점 실패: expired=%+v, ok=%v, err=%v", expired, ok, err)
+	}
+	if again, ok2, err := b.MarkCoordinatorExpiredNotified(future); err != nil || ok2 || again != nil {
+		t.Fatalf("같은 임기 중복 만료 공지 차단 실패: again=%+v, ok=%v, err=%v", again, ok2, err)
+	}
+}

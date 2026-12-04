@@ -67,16 +67,16 @@ func Tools() []ToolSchema {
 		},
 		{
 			Name:        "a2a_coordinator_lease",
-			Description: "N-에이전트 오케스트레이터 지휘권 리스(status | claim | renew | handoff)를 coord.json 전용 flock과 expected_term CAS로 처리합니다. status는 vacant/active/expired/handed_off를 함께 반환합니다. claim·renew·handoff에는 식별된 agent_id가 필요합니다.",
+			Description: "N-에이전트 오케스트레이터 지휘권 리스(status | claim | renew | handoff)를 coord.json 전용 flock과 expected_term CAS로 처리합니다. 지휘자의 유일한 출처는 coord.json이며, claim·handoff·만료 시 등록된 모든 에이전트 받은편지함에 sync 공지와 notify 이벤트를 남깁니다(#103). coordinator_capable=false 카드로의 claim·handoff는 force=true+reason이 필요합니다.",
 			InputSchema: objectSchema(map[string]any{
 				"action":        enumProp([]string{"status", "claim", "renew", "handoff"}),
 				"agent_id":      strProp("실행 주체 에이전트 slug (status는 생략 가능, claim/renew/handoff는 필수)"),
 				"to_agent":      strProp("이양 대상 에이전트 slug (handoff 전용, 생략 시 개방 이양 *)"),
 				"expected_term": map[string]any{"type": "integer", "description": "CAS 검증용 현재 term 번호 (claim/renew/handoff 모두 필수)"},
 				"ttl_seconds":   map[string]any{"type": "integer", "description": "리스 유효 시간(초, 기본 3600)"},
-				"reason":        strProp("선점·페일오버·이양 사유 (활성 리스 force 시 필수)"),
-				"active_agents": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "현재 활성 에이전트 풀"},
-				"force":         map[string]any{"type": "boolean", "description": "만료 전 장애 페일오버 강제 승계 허용"},
+				"reason":        strProp("선점·페일오버·이양 사유 (활성 리스 force 및 coordinator_capable=false 우회 시 필수)"),
+				"active_agents": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "현재 활성 에이전트 풀 (비우면 실행 가능한 카드 전체로 자동 채움, 일부 누락 시 경고)"},
+				"force":         map[string]any{"type": "boolean", "description": "만료 전 장애 페일오버 또는 coordinator_capable=false 강제 허용 (reason 필수)"},
 			}, "action"),
 		},
 		{

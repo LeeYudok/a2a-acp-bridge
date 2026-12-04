@@ -164,11 +164,7 @@ func (d *Dispatcher) jobSnapshot(taskID string) (board.TaskJob, error) {
 // runJobTurn 은 턴 하나를 실행하고 다음 행동(종료·검증·다음 턴)을 정한다(#67)
 func (d *Dispatcher) runJobTurn(ctx context.Context, r *jobRun, job board.TaskJob) (jobTurn, turnOutcome) {
 	t := &r.t
-	prompt := r.prompt
-	if job.UntilDone {
-		prompt = withDoneContract(prompt)
-	}
-	prompt = withContractAppendix(prompt, job.Verify) // 검증·보고 형식은 자동으로 붙인다(#98)
+	prompt := d.prepareTurnPrompt(r.prompt, job, t.from)
 	res, err := runWatchedTurn(ctx, r.backend, t, job, prompt, func(sid string) {
 		// 턴 시작 전에 세션 ID 를 기록해, 실행 중에도 작업 ID 로 ACP 세션을 찾을 수 있게 한다(#58).
 		// 첫 턴이 오류로 끊겨도 재시도가 같은 세션에 다시 붙도록 여기서 바로 기억한다(#67).

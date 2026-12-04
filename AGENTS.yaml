@@ -9,7 +9,7 @@ meta:
   description: 'Single Go binary that connects agy (ACP), Codex, Claude Code, Pi and CLI agents over MCP stdio, A2A HTTP and a CLI, with a shared file board, coordinator lease and managed jobs'
   owner: LeeYudok
   license: 'Apache-2.0'
-  updated: '2026-12-02'
+  updated: '2026-12-05'
   repo_url: 'https://github.com/LeeYudok/dok3orchestrator'
   tracker: github
   issue_tracker_url: 'https://github.com/LeeYudok/dok3orchestrator/issues'
