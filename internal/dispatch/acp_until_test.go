@@ -68,7 +68,9 @@ func TestVerifyWaitsForDoneMarker(t *testing.T) {
 
 func TestVerifyDeadlineKeepsVerifyingPhase(t *testing.T) {
 	d := newTestDispatcher(t, newMockPool(t))
-	d.AsyncTimeout = 1200 * time.Millisecond
+	// 턴은 끝나고 검증(sleep 5) 중에 상한이 와야 한다. 모의 ACP 기동은 race 빌드에서 수백 ms~1s 가
+	// 걸리고, 상한이 그 전에 걸리면 세션 기록 전이라 보류 대신 interrupted 가 된다. 기동을 넉넉히 덮는다.
+	d.AsyncTimeout = 3 * time.Second
 	task := delegateAgy(t, d, map[string]any{"prompt": "검증 오래", "verify": "sleep 5", "max_attempts": float64(2), "async": true})
 	if task.State != "working" || task.Job.Phase != board.JobVerifying || task.Job.Runner != "" || task.Job.Attempts != 1 {
 		t.Fatalf("검증 중 시간 상한 = %s/%s/%q/%d, 원하는 값 working/verifying/빈 runner/1", task.State, task.Job.Phase, task.Job.Runner, task.Job.Attempts)
@@ -89,7 +91,9 @@ func TestVerifyDeadlineKeepsVerifyingPhase(t *testing.T) {
 
 func TestDeadlineWithManualResumeNeedsReview(t *testing.T) {
 	d := newTestDispatcher(t, newMockPool(t))
-	d.AsyncTimeout = 300 * time.Millisecond
+	// 기동 중에 상한이 걸려도 기대값(interrupted)이 같아 경쟁이 드러나지 않는다. 재개 정책 manual 로
+	// 보류되는 경로를 실제로 타도록 기동 시간을 덮는 상한을 준다(PR #142 코드 리뷰 지적 3).
+	d.AsyncTimeout = 3 * time.Second
 	task := delegateAgy(t, d, map[string]any{"prompt": "오래 " + acptest.HoldPrompt, "resume": "manual", "async": true})
 	if task.State != "input-required" || task.Job.Phase != board.JobInterrupted {
 		t.Fatalf("manual 보류 = %s/%s, 원하는 값 input-required/interrupted", task.State, task.Job.Phase)
@@ -98,7 +102,9 @@ func TestDeadlineWithManualResumeNeedsReview(t *testing.T) {
 
 func TestDeadlineSuspendsAndRecoveryResumes(t *testing.T) {
 	d := newTestDispatcher(t, newMockPool(t))
-	d.AsyncTimeout = 800 * time.Millisecond
+	// 시간 상한은 세션이 기록된 뒤에 와야 보류(suspended)로 갈 수 있다. 모의 ACP 프로세스 기동은
+	// race 빌드에서 수백 ms~1s 가 걸리므로 짧은 상한은 기동과 경쟁해 간헐적으로 interrupted 가 됐다.
+	d.AsyncTimeout = 3 * time.Second
 	task := delegateAgy(t, d, map[string]any{"prompt": "오래 " + acptest.HoldPrompt, "async": true})
 	if task.State != "working" || task.Job.Phase != board.JobSuspended {
 		t.Fatalf("시간 상한 뒤 = %s/%s, 원하는 값 working/suspended", task.State, task.Job.Phase)
