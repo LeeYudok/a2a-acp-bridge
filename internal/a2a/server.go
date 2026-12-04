@@ -39,16 +39,27 @@ func (c *monitorCache) capture(d *dispatch.Dispatcher, now time.Time) (monitor.S
 
 // methodTools 는 A2A JSON-RPC 메서드를 Dispatcher 도구 이름으로 잇는다
 var methodTools = map[string]string{
-	"tasks/send":     "a2a_send_message",
-	"tasks/get":      "a2a_task_status",
-	"acp/agy":        "acp_delegate_to_agy",
-	"acp/control":    "acp_session_control",
-	"a2a/codex":      "a2a_delegate_to_codex",
-	"a2a/claude":     "a2a_delegate_to_claude",
-	"a2a/pool":       "a2a_pool",
-	"a2a_pool":       "a2a_pool",
-	"a2a/role":       "a2a_agent_role",
-	"a2a_agent_role": "a2a_agent_role",
+	"tasks/send":             "a2a_send_message",
+	"tasks/get":              "a2a_task_status",
+	"a2a_task_status":        "a2a_task_status",
+	"acp/agy":                "acp_delegate_to_agy",
+	"acp_delegate_to_agy":    "acp_delegate_to_agy",
+	"acp/control":            "acp_session_control",
+	"acp_session_control":    "acp_session_control",
+	"a2a/codex":              "a2a_delegate_to_codex",
+	"a2a_delegate_to_codex":  "a2a_delegate_to_codex",
+	"a2a/claude":             "a2a_delegate_to_claude",
+	"a2a_delegate_to_claude": "a2a_delegate_to_claude",
+	"a2a/agent":              "a2a_delegate_to_agent",
+	"a2a_delegate_to_agent":  "a2a_delegate_to_agent",
+	"a2a/group":              "a2a_delegate_group",
+	"a2a_delegate_group":     "a2a_delegate_group",
+	"a2a/group_status":       "a2a_group_status",
+	"a2a_group_status":       "a2a_group_status",
+	"a2a/pool":               "a2a_pool",
+	"a2a_pool":               "a2a_pool",
+	"a2a/role":               "a2a_agent_role",
+	"a2a_agent_role":         "a2a_agent_role",
 }
 
 // NewMux 는 Go 1.22+ ServeMux 로 A2A HTTP 라우터를 만든다
@@ -101,7 +112,7 @@ func handlePost(d *dispatch.Dispatcher, w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	actor := operatorActor(r, "A2A_PRIVILEGED_WRITE_TOKEN")
-	if base, _ := req.Params["worktree_base"].(string); base != "" && actor == "" {
+	if base, _ := req.Params["worktree_base"].(string); (base != "" || toolName == "a2a_delegate_group") && actor == "" {
 		writeJSON(w, http.StatusForbidden, map[string]any{"jsonrpc": "2.0", "id": req.ID, "error": "task worktrees require operator authentication"})
 		return
 	}
@@ -120,7 +131,7 @@ func handlePost(d *dispatch.Dispatcher, w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, status, map[string]any{"jsonrpc": "2.0", "id": req.ID, "error": err.Error()})
 		return
 	}
-	if toolName == "a2a_task_status" && actor == "" {
+	if (toolName == "a2a_task_status" || toolName == "a2a_group_status") && actor == "" {
 		res = hideWorktreePaths(res)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": res})

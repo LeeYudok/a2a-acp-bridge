@@ -16,7 +16,11 @@ func runGroupCmd(ctx context.Context, d *dispatch.Dispatcher, cwd string, rest [
 	sandbox := fs.String("sandbox", "", "Sandbox mode for Codex or Pi")
 	permissionMode := fs.String("permission-mode", "", "Claude permission mode")
 	mode := fs.String("mode", "", "ACP execution mode")
+	noWait := fs.Bool("no-wait", false, "Queue group member jobs asynchronously")
+	mission := fs.Bool("mission", false, "Enable surviving group members to take over failed/rate-limited tasks (#100)")
+	from := fs.String("from", "", "Sender agent recorded on the board")
 	timeout := fs.Duration("timeout", defaultCommandTimeout, "Group execution timeout")
+	job := addJobFlags(fs)
 	if err := fs.Parse(rest); err != nil {
 		return err
 	}
@@ -28,10 +32,12 @@ func runGroupCmd(ctx context.Context, d *dispatch.Dispatcher, cwd string, rest [
 		return err
 	}
 	defer cancel()
-	result, err := d.CallTool(ctx, "a2a_delegate_group", map[string]any{
+	d.AsyncTimeout = *timeout
+	result, err := d.CallTool(ctx, "a2a_delegate_group", job.apply(fs, map[string]any{
 		"agents": *agents, "worktree_base": *base, "cwd": *source, "prompt": fs.Arg(0),
 		"sandbox": *sandbox, "permission_mode": *permissionMode, "mode": *mode,
-	})
+		"async": *noWait, "mission": *mission, "from_agent": *from,
+	}))
 	return printResult(result, err)
 }
 
