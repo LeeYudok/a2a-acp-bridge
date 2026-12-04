@@ -70,7 +70,7 @@ func callTool(ctx context.Context, d *dispatch.Dispatcher, reqID any, params map
 	}
 	if name == "a2a_coordinator_lease" {
 		action, _ := args["action"].(string)
-		if action != "" && action != "status" {
+		if action != "" && action != "status" && action != "check_absence" {
 			actor := d.PrivilegedActor(ctx)
 			requested, _ := args["agent_id"].(string)
 			if actor == "" || actor == "user" || (requested != "" && actor != requested) {
