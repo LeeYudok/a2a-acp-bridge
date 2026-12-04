@@ -1,0 +1,574 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Multi-Agent Mission Control · dok3orchestrator</title>
+<style>
+  :root {
+    --bg: #070a10;
+    --panel: #0c1018;
+    --card: #111724;
+    --card-hover: #171f30;
+    --border: #1e2738;
+    --border-hi: #2d3a54;
+    --text: #e8eef9;
+    --muted: #8b98b0;
+    --dim: #546178;
+    --yellow: #eab308;
+    --yellow-glow: rgba(234, 179, 8, 0.28);
+    --blue: #38bdf8;
+    --blue-glow: rgba(56, 189, 248, 0.28);
+    --green: #22c55e;
+    --green-glow: rgba(34, 197, 94, 0.26);
+    --red: #ef4444;
+    --red-glow: rgba(239, 68, 68, 0.28);
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: var(--bg); color: var(--text);
+    font-family: var(--sans); font-size: 12.5px; line-height: 1.45;
+  }
+  .mono { font-family: var(--mono); font-size: 11.5px; }
+  .muted { color: var(--muted); }
+  .hidden { display: none !important; }
+
+  /* Top Command Bar */
+  header {
+    position: sticky; top: 0; z-index: 40;
+    background: rgba(10, 14, 22, 0.92); backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 18px;
+    display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .brand-title { font-size: 16px; font-weight: 750; letter-spacing: -0.02em; }
+  .prog-pill {
+    display: flex; align-items: center; gap: 10px;
+    background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+    padding: 5px 12px; min-width: 190px;
+  }
+  .prog-bar { flex: 1; height: 6px; background: #1a2232; border-radius: 999px; overflow: hidden; }
+  .prog-fill { height: 100%; background: linear-gradient(90deg, var(--blue), var(--green)); transition: width 0.3s; }
+  .stat-pill {
+    display: inline-flex; align-items: center; gap: 7px;
+    background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+    padding: 5px 11px; font-weight: 600; font-size: 12px;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
+  .dot.live { background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .dot.err { background: var(--red); box-shadow: 0 0 8px var(--red); }
+
+  .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  button, select, input {
+    font: inherit; color: var(--text); background: var(--card);
+    border: 1px solid var(--border); border-radius: 7px; padding: 5px 10px; outline: none;
+  }
+  button { cursor: pointer; font-weight: 600; }
+  button:hover { background: var(--card-hover); border-color: var(--border-hi); }
+  .kill-btn {
+    background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(239, 68, 68, 0.65);
+    color: #fecaca; padding: 6px 13px; border-radius: 8px; font-weight: 700;
+    box-shadow: 0 0 14px rgba(239, 68, 68, 0.22);
+    display: inline-flex; align-items: center; gap: 7px;
+  }
+  .kill-btn:hover { background: rgba(239, 68, 68, 0.28); }
+  .kill-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--red); box-shadow: 0 0 8px var(--red); }
+
+  .token-bar { background: var(--panel); border-bottom: 1px solid var(--border); padding: 8px 18px; display: flex; align-items: center; gap: 8px; }
+  .token-bar input { width: 280px; font-family: var(--mono); }
+  .error-banner { margin: 10px 18px 0; padding: 8px 12px; border-radius: 8px; background: rgba(239,68,68,0.12); border: 1px solid var(--red); color: #fca5a5; display: none; }
+
+  /* Main Layout */
+  .shell {
+    display: grid; grid-template-columns: minmax(0, 1fr) 390px; gap: 14px;
+    padding: 14px 18px 22px; max-width: 1760px; margin: 0 auto;
+  }
+  @media (max-width: 1120px) { .shell { grid-template-columns: 1fr; } }
+
+  .left-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .panel {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+    overflow: hidden; display: flex; flex-direction: column;
+  }
+  .panel-head {
+    padding: 9px 14px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    background: rgba(17, 23, 36, 0.7);
+  }
+  .panel-title { font-size: 12px; font-weight: 700; color: var(--muted); letter-spacing: 0.03em; }
+
+  /* Dot Grid Canvas */
+  .canvas {
+    position: relative; padding: 24px 18px 22px; min-height: 310px;
+    background-image: radial-gradient(rgba(148, 163, 184, 0.14) 1px, transparent 1px);
+    background-size: 18px 18px;
+    display: flex; flex-direction: column; align-items: center; gap: 38px;
+  }
+  svg.wires {
+    position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1;
+  }
+  .wire-path { fill: none; stroke-width: 2; stroke-dasharray: 5 5; opacity: 0.85; }
+  .wire-anim { animation: dash 1.2s linear infinite; }
+  @keyframes dash { to { stroke-dashoffset: -20; } }
+
+  /* Nodes */
+  .orch-node {
+    position: relative; z-index: 2; width: 280px;
+    background: rgba(17, 23, 36, 0.95); border: 1.5px solid var(--yellow);
+    border-radius: 10px; padding: 12px 14px;
+    box-shadow: 0 0 22px var(--yellow-glow);
+  }
+  .node-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .node-title { font-weight: 700; font-size: 13.5px; }
+  .node-badge {
+    display: inline-block; margin-top: 5px; padding: 2px 8px; border-radius: 5px;
+    font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
+  }
+  .node-prog { margin-top: 10px; display: flex; align-items: center; gap: 8px; }
+  .node-bar { flex: 1; height: 5px; background: #1c2538; border-radius: 999px; overflow: hidden; }
+  .node-fill { height: 100%; border-radius: 999px; transition: width 0.3s; }
+
+  .workers-grid {
+    position: relative; z-index: 2; width: 100%;
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px;
+  }
+  .worker-node {
+    background: rgba(17, 23, 36, 0.95); border: 1.5px solid var(--border-hi);
+    border-radius: 10px; padding: 11px 12px; cursor: pointer;
+    transition: transform 0.12s, box-shadow 0.15s;
+  }
+  .worker-node:hover { transform: translateY(-2px); }
+  .worker-node.selected { outline: 2px solid #fff; outline-offset: 1px; }
+
+  .st-working { border-color: var(--blue); animation: pulse-blue 1.8s ease-in-out infinite; }
+  .st-working .node-badge { background: rgba(56,189,248,0.18); color: var(--blue); }
+  .st-working .node-bar { position: relative; }
+  .st-working .node-fill {
+    position: absolute; top: 0; bottom: 0; width: 42% !important;
+    background: linear-gradient(90deg, transparent, var(--blue), #7dd3fc, transparent);
+    animation: slide-indet 1.25s ease-in-out infinite;
+  }
+  @keyframes slide-indet {
+    0% { left: -42%; }
+    100% { left: 100%; }
+  }
+
+  .st-submitted { border-color: var(--yellow); animation: pulse-yellow 2.1s ease-in-out infinite; }
+  .st-submitted .node-badge { background: rgba(234,179,8,0.18); color: var(--yellow); }
+  .st-submitted .node-fill { background: var(--yellow); }
+
+  @keyframes pulse-blue {
+    0%, 100% { box-shadow: 0 0 12px rgba(56, 189, 248, 0.22); }
+    50% { box-shadow: 0 0 26px rgba(56, 189, 248, 0.58); }
+  }
+  @keyframes pulse-yellow {
+    0%, 100% { box-shadow: 0 0 10px rgba(234, 179, 8, 0.18); }
+    50% { box-shadow: 0 0 22px rgba(234, 179, 8, 0.48); }
+  }
+  @keyframes stripes {
+    0% { background-position: 0 0; }
+    100% { background-position: 22.6px 0; }
+  }
+
+  .st-completed { border-color: var(--green); box-shadow: 0 0 18px var(--green-glow); }
+  .st-completed .node-badge { background: rgba(34,197,94,0.16); color: var(--green); }
+  .st-completed .node-fill { background: var(--green); }
+
+  .st-failed, .st-canceled { border-color: var(--red); box-shadow: 0 0 18px var(--red-glow); }
+  .st-failed .node-badge, .st-canceled .node-badge { background: rgba(239,68,68,0.16); color: var(--red); }
+  .st-failed .node-fill, .st-canceled .node-fill { background: var(--red); }
+
+  /* Parallel Execution Gantt */
+  .gantt { padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; position: relative; }
+  .gantt-row { display: grid; grid-template-columns: 150px 1fr 64px; align-items: center; gap: 10px; cursor: pointer; padding: 3px 4px; border-radius: 6px; }
+  .gantt-row:hover { background: var(--card-hover); }
+  .gantt-row.selected { background: rgba(56,189,248,0.1); }
+  .gantt-track { position: relative; height: 14px; background: #101622; border-radius: 5px; border: 1px solid var(--border); overflow: hidden; }
+  .gantt-bar { position: absolute; top: 2px; bottom: 2px; border-radius: 4px; min-width: 6px; }
+
+  /* Right Inspector Sidebar */
+  .sidebar {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+    display: flex; flex-direction: column; max-height: calc(100vh - 84px); position: sticky; top: 68px;
+  }
+  .side-body { padding: 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+  .sec-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin-bottom: 4px; }
+  .kv { display: grid; grid-template-columns: 88px 1fr; gap: 5px 10px; font-size: 12px; }
+  pre {
+    margin: 0; padding: 9px 11px; border-radius: 8px; background: #070a10; border: 1px solid var(--border);
+    font-family: var(--mono); font-size: 11.5px; white-space: pre-wrap; word-break: break-word; max-height: 210px; overflow-y: auto;
+  }
+  .msg-item { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: var(--card); margin-top: 6px; }
+  .msg-head { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--muted); margin-bottom: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span class="brand-title">Multi-Agent Mission Control</span>
+    <div class="prog-pill">
+      <span id="pctText" class="mono" style="font-weight:700;">0% Completed</span>
+      <div class="prog-bar"><div id="pctFill" class="prog-fill" style="width:0%"></div></div>
+    </div>
+    <div class="stat-pill"><span id="liveDot" class="dot"></span><span id="activeAgentsText">0 Active Agents</span></div>
+    <div class="stat-pill"><span class="muted">Pool</span><span id="poolText" class="mono">0/0</span></div>
+  </div>
+  <div class="controls">
+    <select id="stateFilter">
+      <option value="">All Tasks</option>
+      <option value="working">working</option>
+      <option value="completed">completed</option>
+      <option value="failed">failed</option>
+    </select>
+    <label class="muted" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" id="autoToggle" checked />Auto 3s</label>
+    <button id="refreshBtn">Refresh</button>
+    <button id="tokenToggleBtn">Token</button>
+    <button id="killBtn" class="kill-btn"><span class="kill-dot"></span>Kill Switch</button>
+  </div>
+</header>
+
+<div id="tokenBar" class="token-bar hidden">
+  <span class="muted">Bearer Token:</span>
+  <input id="tokenInput" type="password" placeholder="Paste A2A_SERVER_TOKEN" />
+  <button id="saveTokenBtn">Save</button>
+  <button id="clearTokenBtn">Clear</button>
+</div>
+<div id="errorBanner" class="error-banner"></div>
+
+<main class="shell">
+  <div class="left-col">
+    <!-- Main Canvas -->
+    <section class="panel">
+      <div class="panel-head">
+        <span class="panel-title">Main Orchestration Canvas</span>
+        <span id="generatedAt" class="mono muted">-</span>
+      </div>
+      <div id="canvas" class="canvas">
+        <svg id="wiresSvg" class="wires"></svg>
+        <div id="orchNode" class="orch-node">
+          <div class="node-row">
+            <span class="node-title">Orchestrator Agent</span>
+            <span class="mono muted" id="orchLeader">-</span>
+          </div>
+          <span class="node-badge" id="orchState" style="background:rgba(234,179,8,0.16);color:var(--yellow);">IDLE</span>
+          <div class="node-prog">
+            <div class="node-bar"><div id="orchFill" class="node-fill" style="width:0%;background:var(--yellow);"></div></div>
+            <span id="orchPct" class="mono">0%</span>
+          </div>
+        </div>
+        <div id="workersGrid" class="workers-grid"></div>
+      </div>
+    </section>
+
+    <!-- Parallel Execution Gantt -->
+    <section class="panel">
+      <div class="panel-head">
+        <span class="panel-title">Parallel Execution</span>
+        <span id="ganttSpan" class="mono muted">Timeline</span>
+      </div>
+      <div id="ganttBox" class="gantt"></div>
+    </section>
+  </div>
+
+  <!-- Right Web Inspector Sidebar -->
+  <aside class="sidebar">
+    <div class="panel-head">
+      <span class="panel-title">Web Inspector Sidebar</span>
+      <span id="detailTitle" class="mono muted">Select a node</span>
+    </div>
+    <div id="detailBox" class="side-body">
+      <div class="muted" style="padding:20px;text-align:center;">Click any agent card or timeline bar to inspect</div>
+    </div>
+  </aside>
+</main>
+
+<script>
+(() => {
+  const TOKEN_KEY = "dok3_a2a_token";
+  const $ = (id) => document.getElementById(id);
+  let snapshot = null;
+  let selectedTaskId = "";
+  let timer = null;
+
+  const savedToken = localStorage.getItem(TOKEN_KEY) || "";
+  $("tokenInput").value = savedToken;
+  if (!savedToken) $("tokenBar").classList.remove("hidden");
+  $("tokenToggleBtn").onclick = () => $("tokenBar").classList.toggle("hidden");
+  $("saveTokenBtn").onclick = () => {
+    const v = $("tokenInput").value.trim();
+    if (v) { localStorage.setItem(TOKEN_KEY, v); $("tokenBar").classList.add("hidden"); }
+    else localStorage.removeItem(TOKEN_KEY);
+    refresh();
+  };
+  $("clearTokenBtn").onclick = () => {
+    localStorage.removeItem(TOKEN_KEY);
+    $("tokenInput").value = "";
+    $("tokenBar").classList.remove("hidden");
+    refresh();
+  };
+
+  function authHeaders() {
+    const t = localStorage.getItem(TOKEN_KEY) || "";
+    return t ? { "Authorization": "Bearer " + t } : {};
+  }
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+  function toMs(ts) {
+    if (!ts) return 0;
+    if (typeof ts === "number") return ts < 1e12 ? ts * 1000 : ts;
+    const d = new Date(ts).getTime();
+    return isNaN(d) ? 0 : d;
+  }
+  function shortTime(ts) {
+    const ms = toMs(ts);
+    return ms ? new Date(ms).toLocaleTimeString() : "-";
+  }
+  function showError(msg) {
+    const el = $("errorBanner");
+    el.style.display = msg ? "block" : "none";
+    el.textContent = msg || "";
+  }
+  function fmtDur(ms) {
+    const s = Math.max(0, Math.floor(ms / 1000));
+    const m = Math.floor(s / 60);
+    return m > 0 ? `${m}m ${s % 60}s` : `${s}s`;
+  }
+  function stateLabel(t) {
+    if (t.state === "completed") return "100%";
+    if (t.state === "working") {
+      const s = toMs(t.created_at);
+      return s ? fmtDur(Date.now() - s) : "RUN";
+    }
+    if (t.state === "submitted") return "QUEUED";
+    return (t.state || "-").toUpperCase();
+  }
+  function stateColor(st) {
+    if (st === "working") return "#38bdf8";
+    if (st === "submitted") return "#eab308";
+    if (st === "completed") return "#22c55e";
+    return "#ef4444";
+  }
+
+  async function refresh() {
+    try {
+      const res = await fetch("/monitor/snapshot", { headers: authHeaders() });
+      if (res.status === 401) $("tokenBar").classList.remove("hidden");
+      if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`);
+      snapshot = await res.json();
+      showError("");
+      $("liveDot").className = "dot live";
+      const tasks = snapshot.tasks || [];
+      if (!selectedTaskId && tasks.length > 0) selectedTaskId = tasks[0].task_id;
+      render();
+      if (selectedTaskId) loadTaskDetail(selectedTaskId);
+    } catch (e) {
+      $("liveDot").className = "dot err";
+      showError("Snapshot fetch failed: " + e.message);
+    }
+  }
+
+  function render() {
+    if (!snapshot) return;
+    $("generatedAt").textContent = shortTime(snapshot.generated_at);
+    const allTasks = snapshot.tasks || [];
+    const done = allTasks.filter((t) => t.state === "completed").length;
+    const pct = allTasks.length ? Math.round((done / allTasks.length) * 100) : 0;
+    $("pctText").textContent = `${done}/${allTasks.length} (${pct}%)`;
+    $("pctFill").style.width = `${pct}%`;
+
+    const agents = snapshot.agents || [];
+    const activeAgents = agents.filter((a) => a.state === "working" || a.availability === "online").length;
+    $("activeAgentsText").textContent = `${activeAgents} Active Agents`;
+    const p = snapshot.pool || {};
+    $("poolText").textContent = `${p.total_working ?? 0}/${p.max_total || "∞"}`;
+
+    const c = snapshot.coordinator || {};
+    $("orchLeader").textContent = c.leader || "none";
+    $("orchState").textContent = (c.status || "ACTIVE").toUpperCase();
+    $("orchFill").style.width = `${pct}%`;
+    $("orchPct").textContent = `${pct}%`;
+
+    const sf = $("stateFilter").value;
+    const visible = allTasks.filter((t) => !sf || t.state === sf).slice(0, 8);
+
+    $("workersGrid").innerHTML = visible.map((t) => {
+      const st = t.state || "unknown";
+      const tp = st === "completed" || st === "failed" || st === "canceled" ? 100 : st === "submitted" ? 18 : 42;
+      return `
+        <div class="worker-node st-${esc(st)} ${t.task_id === selectedTaskId ? "selected" : ""}" data-id="${esc(t.task_id)}">
+          <div class="node-row">
+            <span class="node-title mono">${esc(t.assignee || "agent")}</span>
+            <span class="mono muted">${esc(t.task_id)}</span>
+          </div>
+          <span class="node-badge">${esc(st)}</span>
+          <div class="node-prog">
+            <div class="node-bar"><div class="node-fill" style="width:${tp}%"></div></div>
+            <span class="mono elapsed-lbl" data-created="${esc(t.created_at || "")}" data-state="${esc(st)}">${esc(stateLabel(t))}</span>
+          </div>
+        </div>`;
+    }).join("") || `<div class="muted" style="grid-column:1/-1;text-align:center;padding:20px;">No tasks</div>`;
+
+    document.querySelectorAll(".worker-node[data-id]").forEach((el) => {
+      el.onclick = () => {
+        selectedTaskId = el.getAttribute("data-id");
+        render();
+        loadTaskDetail(selectedTaskId);
+      };
+    });
+
+    requestAnimationFrame(drawWires);
+    renderGantt(visible);
+  }
+
+  function drawWires() {
+    const svg = $("wiresSvg");
+    const canvas = $("canvas");
+    const orch = $("orchNode");
+    if (!svg || !canvas || !orch) return;
+    const cRect = canvas.getBoundingClientRect();
+    const oRect = orch.getBoundingClientRect();
+    const ox = oRect.left - cRect.left + oRect.width / 2;
+    const oy = oRect.bottom - cRect.top;
+
+    const paths = [];
+    document.querySelectorAll(".worker-node[data-id]").forEach((w) => {
+      const wRect = w.getBoundingClientRect();
+      const wx = wRect.left - cRect.left + wRect.width / 2;
+      const wy = wRect.top - cRect.top;
+      const midY = (oy + wy) / 2;
+      const isWorking = w.classList.contains("st-working");
+      const color = isWorking ? "#38bdf8" : w.classList.contains("st-completed") ? "#22c55e" : w.classList.contains("st-submitted") ? "#eab308" : "#ef4444";
+      paths.push(`<path class="wire-path ${isWorking ? "wire-anim" : ""}" d="M ${ox} ${oy} C ${ox} ${midY}, ${wx} ${midY}, ${wx} ${wy}" stroke="${color}" />`);
+    });
+    svg.innerHTML = paths.join("");
+  }
+
+  function renderGantt(tasks) {
+    if (!tasks.length) { $("ganttBox").innerHTML = `<div class="muted">No timeline data</div>`; return; }
+    const now = Date.now();
+    const times = tasks.map((t) => ({
+      t,
+      s: toMs(t.created_at) || now - 60000,
+      e: t.state === "working" ? now : (toMs(t.updated_at) || now)
+    }));
+    const minS = Math.min(...times.map((x) => x.s));
+    const maxE = Math.max(...times.map((x) => x.e), minS + 1000);
+    const span = maxE - minS;
+    $("ganttSpan").textContent = `${Math.round(span / 1000)}s window`;
+
+    $("ganttBox").innerHTML = times.map(({ t, s, e }) => {
+      const left = ((s - minS) / span) * 100;
+      const width = Math.max(2, ((e - s) / span) * 100);
+      const dur = Math.max(1, Math.round((e - s) / 1000));
+      const color = stateColor(t.state);
+      return `
+        <div class="gantt-row ${t.task_id === selectedTaskId ? "selected" : ""}" data-id="${esc(t.task_id)}">
+          <span class="mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(t.task_id)}</span>
+          <div class="gantt-track"><div class="gantt-bar" style="left:${left}%;width:${width}%;background:${color};opacity:0.85;"></div></div>
+          <span class="mono muted" style="text-align:right;">${dur}s</span>
+        </div>`;
+    }).join("");
+
+    document.querySelectorAll(".gantt-row[data-id]").forEach((el) => {
+      el.onclick = () => {
+        selectedTaskId = el.getAttribute("data-id");
+        render();
+        loadTaskDetail(selectedTaskId);
+      };
+    });
+  }
+
+  async function loadTaskDetail(taskId) {
+    $("detailTitle").textContent = taskId;
+    try {
+      const res = await fetch("/a2a", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders() },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tasks/get", params: { task_id: taskId } })
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
+      const r = data.result || {};
+      const t = r.task || r;
+      const job = t.job || {};
+      const msgs = r.messages || t.messages || [];
+      const replyMsg = [...msgs].reverse().find((m) => m.intent === "reply") || (msgs.length > 1 ? msgs[msgs.length - 1] : null);
+      const replyText = replyMsg ? (replyMsg.content || replyMsg.body || "") : "";
+
+      $("detailBox").innerHTML = `
+        <div>
+          <div class="sec-label">Mission (임무)</div>
+          <div style="font-weight:700;margin-bottom:6px;">${esc(t.title || "-")}</div>
+          ${job.prompt ? `<pre>${esc(job.prompt)}</pre>` : ""}
+        </div>
+        ${replyText ? `
+        <div>
+          <div class="sec-label">Completion Report (완료 보고)</div>
+          <pre>${esc(replyText)}</pre>
+        </div>` : ""}
+        <div class="kv">
+          <span class="muted">State</span><span class="mono" style="color:${stateColor(t.state)};font-weight:700;">${esc(t.state)}</span>
+          <span class="muted">Session</span><span class="mono">${esc(job.session_name || t.session_name || "-")}</span>
+          <span class="muted">Phase</span><span class="mono">${esc(job.phase || "-")}</span>
+          <span class="muted">Attempts</span><span class="mono">${esc(job.attempts ?? "-")} / ${esc(job.max_attempts ?? "-")}</span>
+          <span class="muted">Verdict</span><span>${esc(job.verdict || "-")}</span>
+        </div>
+        ${(job.evidence || job.last_error) ? `
+        <div>
+          <div class="sec-label">Evidence / Error</div>
+          <pre>${esc(job.evidence || job.last_error)}</pre>
+        </div>` : ""}
+        <div>
+          <div class="sec-label">Messages (${msgs.length})</div>
+          ${msgs.map((m) => `
+            <div class="msg-item">
+              <div class="msg-head"><span class="mono">${esc(m.from_agent || m.from || "-")} → ${esc(m.to_agent || m.to || "-")} (${esc(m.intent || "msg")})</span><span>${esc(shortTime(m.created_at))}</span></div>
+              <pre>${esc(m.content || m.body || "")}</pre>
+            </div>
+          `).join("") || `<div class="muted">No messages</div>`}
+        </div>
+      `;
+    } catch (e) {
+      $("detailBox").innerHTML = `<div class="muted">Failed to load: ${esc(e.message)}</div>`;
+    }
+  }
+
+  $("killBtn").onclick = async () => {
+    const active = (snapshot?.tasks || []).filter((t) => t.state === "working" || t.state === "submitted");
+    if (!active.length) return alert("진행 중인 태스크가 없습니다.");
+    if (!confirm(`진행 중인 태스크 ${active.length}건을 모두 취소(cancel)할까요?`)) return;
+    await Promise.all(active.map((t) => fetch("/a2a", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...authHeaders() },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tasks/cancel", params: { task_id: t.task_id } })
+    })));
+    refresh();
+  };
+
+  window.addEventListener("resize", drawWires);
+  $("stateFilter").onchange = render;
+  $("refreshBtn").onclick = refresh;
+
+  function resetTimer() {
+    if (timer) clearInterval(timer);
+    timer = $("autoToggle").checked ? setInterval(refresh, 3000) : null;
+  }
+  $("autoToggle").onchange = resetTimer;
+
+  refresh();
+  resetTimer();
+  setInterval(() => {
+    document.querySelectorAll(".elapsed-lbl[data-state='working']").forEach((el) => {
+      const s = toMs(el.getAttribute("data-created"));
+      if (s) el.textContent = fmtDur(Date.now() - s);
+    });
+  }, 1000);
+})();
+</script>
+</body>
+</html>
