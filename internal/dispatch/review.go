@@ -2,6 +2,7 @@ package dispatch
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -30,7 +31,7 @@ import (
 // reviewEvidenceLimit 은 리뷰 프롬프트에 붙이는 검증 출력의 최대 길이(바이트)다.
 const reviewEvidenceLimit = 6000
 
-// reviewScratch 는 리뷰 작업의 임시 폴더를 만든다. 보드 옆 review/ 아래 작업별로 둔다.
+// reviewScratch 는 리뷰 작업의 임시 폴더와 공유 GOCACHE 폴더를 만든다. 보드 옆 review/ 아래 둔다.
 func (d *Dispatcher) reviewScratch(taskID string) (string, error) {
 	root, err := d.reviewRoot()
 	if err != nil {
@@ -39,6 +40,10 @@ func (d *Dispatcher) reviewScratch(taskID string) (string, error) {
 	dir := filepath.Join(root, taskID)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", fmt.Errorf("리뷰 임시 폴더 생성 실패(%s): %w", dir, err)
+	}
+	cache := filepath.Join(root, "gocache")
+	if err := os.MkdirAll(cache, 0o700); err != nil {
+		return "", fmt.Errorf("리뷰 캐시 폴더 생성 실패(%s): %w", cache, err)
 	}
 	return dir, nil
 }
@@ -52,11 +57,12 @@ func (d *Dispatcher) reviewRoot() (string, error) {
 }
 
 // reviewEnv 는 리뷰 자식 프로세스에 넘길 임시 폴더 환경변수다. 작업 폴더는 건드리지 않는다.
+// GOCACHE 는 review/gocache 로 공유해 리뷰마다 콜드 빌드가 나지 않게 한다.
 func reviewEnv(dir string) []string {
 	return []string{
 		"TMPDIR=" + dir,
 		"GOTMPDIR=" + dir,
-		"GOCACHE=" + filepath.Join(dir, "gocache"),
+		"GOCACHE=" + filepath.Join(filepath.Dir(dir), "gocache"),
 	}
 }
 
@@ -113,9 +119,32 @@ func (d *Dispatcher) prepareReviewTurn(ctx context.Context, r *jobRun, job board
 		return
 	}
 	r.reviewEvidence = reviewEvidenceBlock(job.Verify, out, err)
-	if err != nil {
-		r.reviewErr = "검증 명령 실패: " + err.Error()
+	if reason := evidenceCollectionFailure(out, err); reason != "" {
+		r.reviewErr = reason
 	}
+}
+
+// evidenceCollectionFailure 는 검증 명령의 오류가 "근거 수집 실패"인지 판별한다.
+// 테스트가 실패해 출력을 남긴 경우(종료 코드 1 등)는 그 출력 자체가 리뷰 근거이므로 빈 문자열을 돌려준다.
+// 실행 불가(비-ExitError·126·127), 시간 초과, 출력 없는 실패만 근거 수집 실패로 본다(#96).
+func evidenceCollectionFailure(out string, err error) string {
+	if err == nil {
+		return ""
+	}
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return "검증 명령 중단: " + err.Error()
+	}
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) {
+		return "검증 명령 실행 불가: " + err.Error()
+	}
+	if code := exitErr.ExitCode(); code == 126 || code == 127 {
+		return "검증 명령 실행 불가: " + err.Error()
+	}
+	if strings.TrimSpace(out) == "" {
+		return "검증 명령 실패(출력 없음): " + err.Error()
+	}
+	return ""
 }
 
 // runEvidenceCommand 는 리뷰 근거로 쓸 검증 명령을 실행한다. 보드 상태(단계·횟수)는 건드리지 않는다.

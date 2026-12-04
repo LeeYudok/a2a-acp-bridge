@@ -74,12 +74,16 @@ func TestReviewDelegationOpensScratchDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	scratch := filepath.Join("review", task.TaskID)
+	sharedCache := filepath.Join("review", "gocache")
 	line := string(env)
-	if !strings.Contains(line, scratch) || !strings.Contains(line, "TMPWRITE=ok") {
+	if !strings.Contains(line, scratch) || !strings.Contains(line, sharedCache) || !strings.Contains(line, "TMPWRITE=ok") {
 		t.Fatalf("임시 폴더 환경이 아니다:\n%s", line)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "review", task.TaskID)); err != nil {
 		t.Fatalf("리뷰 임시 폴더가 없다: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "review", "gocache")); err != nil {
+		t.Fatalf("리뷰 공유 캐시 폴더가 없다: %v", err)
 	}
 }
 
@@ -197,5 +201,56 @@ func TestReviewDelegationEvidenceReachesAgyPrompt(t *testing.T) {
 	}
 	if !strings.Contains(string(prompts), "ACP_REVIEW_EVIDENCE") {
 		t.Fatalf("ACP 리뷰 프롬프트에 검증 출력이 없다:\n%s", prompts)
+	}
+}
+
+// 테스트가 실패해 출력을 남긴 경우는 실패 자체가 리뷰 근거이므로 "근거 수집 실패"로 표기하지 않는다(#96).
+func TestReviewTestFailureWithOutputIsValidEvidence(t *testing.T) {
+	d, _, promptLog, _ := setupReview(t)
+	raw, err := d.CallTool(context.Background(), "a2a_delegate_to_agent", map[string]any{
+		"agent_id": "reviewer", "prompt": "실패 테스트 리뷰", "sandbox": "read-only",
+		"verify": "echo '--- FAIL: TestBroken'; exit 1",
+	})
+	if err != nil {
+		t.Fatalf("리뷰 위임 실패: %v", err)
+	}
+	d.Wait()
+	task := mustTask(t, d, raw.(CommandDelegateResult).TaskID)
+	if task.State != "completed" || task.Job.Attempts != 1 {
+		t.Fatalf("결과 = %s/%d, 원하는 값 completed/1", task.State, task.Job.Attempts)
+	}
+	prompt, err := os.ReadFile(promptLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(prompt), "--- FAIL: TestBroken") {
+		t.Fatalf("테스트 실패 출력이 프롬프트에 없다:\n%s", prompt)
+	}
+	last := task.Messages[len(task.Messages)-1].Content
+	if strings.Contains(last, "리뷰 근거 수집 실패") {
+		t.Fatalf("테스트 실패 출력이 확보됐는데 근거 수집 실패로 표기됐다:\n%s", last)
+	}
+}
+
+// 검증 명령 자체가 실행 불가(종료 코드 127)면 stderr 출력이 있어도 근거 수집 실패로 보고 1회에 사람 확인으로 넘긴다(#96).
+func TestReviewCommandNotFoundStopsForHuman(t *testing.T) {
+	dir := t.TempDir()
+	writeCards(t, `[{"id":"noevi","executor":{"type":"command","command":["sh","-c","cat >/dev/null; printf '리뷰했습니다\\nDOK3_DONE\\n'"],"prompt_mode":"stdin"}}]`)
+	writeJobsOffContract(t, `{"require_evidence":true,"max_attempts":5}`)
+	d := &Dispatcher{Board: board.New(filepath.Join(dir, "board.json")), DefaultCwd: dir}
+	raw, err := d.CallTool(context.Background(), "a2a_delegate_to_agent", map[string]any{
+		"agent_id": "noevi", "prompt": "없는 명령 리뷰", "sandbox": "read-only",
+		"verify": "nonexistent_dok3_review_cmd_96",
+	})
+	if err != nil {
+		t.Fatalf("리뷰 위임 실패: %v", err)
+	}
+	d.Wait()
+	task := mustTask(t, d, raw.(CommandDelegateResult).TaskID)
+	if task.State != "input-required" || task.Job.Phase != board.JobInterrupted || task.Job.Attempts > 1 {
+		t.Fatalf("결과 = %s/%s (%d회), 원하는 값 input-required/interrupted (1회)", task.State, task.Job.Phase, task.Job.Attempts)
+	}
+	if !strings.Contains(task.Job.LastError, "검증 명령 실행 불가") {
+		t.Fatalf("last_error = %q", task.Job.LastError)
 	}
 }
