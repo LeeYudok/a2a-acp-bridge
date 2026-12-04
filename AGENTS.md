@@ -112,6 +112,14 @@ scripts/check-agents-yaml.sh   # AGENTS.yaml 검증(python3 + PyYAML)
 - **단일 지휘 리스(Lease)**: 단 한 명만 `term` + `lease_until` 리스를 보유한다. 리스와 CAS는 같은 디렉터리의 `coord.json`과 그 전용 flock으로 처리한다. `dok3orchestrator coord <status|claim|renew|handoff>` 또는 MCP 도구 `a2a_coordinator_lease`를 쓴다. claim·renew·handoff에는 식별된 `agent_id`가 필요하다.
 - **승계·복귀**: 현 지휘자가 중단·오류·할당량 초과·리스 만료 상태면 남은 에이전트가 이어받는다. 이슈 #8 예고 후 `term + 1` 리스를 확정한다. 명령은 `dok3orchestrator coord claim -expected-term <N> [-force]`다. 복귀한 전임 지휘자는 `#8` 및 `coord.json`의 최신 `term`을 인정하고 일반 작업자/리뷰어로 합류한다.
 
+### 대화형 세션 레지스트리와 Long-Poll 대기(#91)
+
+- 사용자가 열어 둔 대화형 창은 `a2a_register_session`(CLI `dialog register`)으로 보드에 등록한다. 기록은 보드 파일(`agent_sessions`)에 남고 `session_id`·`agent_id`·`workspace`만 쓴다.
+- 등록한 창은 `a2a_wait_message`(CLI `wait -session <id> [-timeout 5m]`)를 백그라운드 태스크로 한 번 띄워 둔다. 대상 앞으로 메시지가 오면 태스크가 끝나며 사용자 입력 없이 깨어난다(Reactive Wakeup).
+- 같은 에이전트의 여러 창을 구분하려면 `a2a_send_message`(CLI `send -to-session <id>`)에 `to_session`을 준다. `to_session`이 없는 메시지는 예전처럼 `to_agent` 단위로 모든 창이 받는다.
+- 대기는 보드 파일 폴링(200ms)이라 메시지 도착 즉시가 아니라 다음 주기에 깨고, 상한은 10분이다. 시간이 지나면 `timed_out: true`로 돌아오므로 창은 다시 대기 태스크를 띄운다.
+- `a2a_list_sessions`/`a2a_close_session`(CLI `dialog list`·`dialog close`)으로 대기 창을 확인·정리한다. 모니터 스냅샷에는 세션 ID를 싣지 않는다.
+
 ### 모니터 가용성
 
 - `agents.json` 카드와 `/monitor/snapshot`의 `agents[]`는 `availability`, `resume_at`, `status_reason`, `availability_updated_at`, `coordinator_capable`을 지원한다. 시각은 RFC3339로 쓰고 사유에는 민감정보를 넣지 않는다. 누락·빈 값·유효하지 않은 가용성은 `unknown`이다. 유효하지 않은 값은 레지스트리 경고에 남긴다. 재개 시각이 지나도 가용성은 운영자가 갱신한다.
