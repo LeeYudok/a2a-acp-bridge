@@ -74,7 +74,7 @@ func callTool(ctx context.Context, d *dispatch.Dispatcher, reqID any, params map
 	}
 	if _, authenticated := identity.FromContext(ctx); !authenticated && name == "a2a_coordinator_lease" {
 		action, _ := args["action"].(string)
-		if action != "" && action != "status" {
+		if action != "" && action != "status" && action != "check_absence" {
 			actor := d.PrivilegedActor(ctx)
 			requested, _ := args["agent_id"].(string)
 			if actor == "" || actor == "user" || (requested != "" && actor != requested) {
@@ -83,12 +83,21 @@ func callTool(ctx context.Context, d *dispatch.Dispatcher, reqID any, params map
 			args["agent_id"] = actor
 		}
 	}
-	res, err := d.CallTool(ctx, name, args)
-	if err != nil {
-		return result(reqID, textContent("Error: "+err.Error(), true))
+	if remoteRes, warn, handled, rerr := tryDaemonCall(ctx, d, name, args); handled {
+		if rerr != nil {
+			return result(reqID, textContent("Error: "+rerr.Error(), true))
+		}
+		b, _ := json.MarshalIndent(remoteRes, "", "  ")
+		return result(reqID, textContent(string(b), false))
+	} else {
+		res, err := d.CallTool(ctx, name, args)
+		if err != nil {
+			return result(reqID, textContent("Error: "+err.Error(), true))
+		}
+		res = attachDaemonWarning(res, warn)
+		b, _ := json.MarshalIndent(res, "", "  ")
+		return result(reqID, textContent(string(b), false))
 	}
-	b, _ := json.MarshalIndent(res, "", "  ")
-	return result(reqID, textContent(string(b), false))
 }
 
 // Serve 는 in 에서 줄 단위 JSON-RPC 요청을 읽어 out 에 응답을 쓴다. 끝나면 Dispatcher 를 닫는다.

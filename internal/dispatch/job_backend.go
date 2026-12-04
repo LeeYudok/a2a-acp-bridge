@@ -13,6 +13,7 @@ import (
 	"github.com/LeeYudok/dok3orchestrator/internal/claude"
 	"github.com/LeeYudok/dok3orchestrator/internal/codex"
 	"github.com/LeeYudok/dok3orchestrator/internal/pi"
+	"github.com/LeeYudok/dok3orchestrator/internal/turnwatch"
 )
 
 // jobTurn 은 실행기와 무관한 턴 결과다. 실행기별 부가 정보를 함께 담는다.
@@ -63,7 +64,7 @@ func (codexBackend) protocol() string                                { return co
 type claudeBackend struct{ mode string }
 
 func (b claudeBackend) turn(ctx context.Context, t *agyTurn, prompt string, onSession func(string)) (jobTurn, error) {
-	res, err := claude.Run(ctx, t.cwd, b.mode, prompt, t.sid)
+	res, err := claude.Run(ctx, t.cwd, b.mode, prompt, t.sid, !t.newSession)
 	if err != nil {
 		return jobTurn{}, err
 	}
@@ -99,6 +100,7 @@ func (b commandBackend) turn(ctx context.Context, t *agyTurn, prompt string, _ f
 		args = append(args, prompt)
 	}
 	cmd := exec.CommandContext(ctx, b.card.Executor.Command[0], args...)
+	turnwatch.IsolateCommand(cmd)
 	cmd.Dir = t.cwd
 	if useStdin {
 		cmd.Stdin = strings.NewReader(prompt)

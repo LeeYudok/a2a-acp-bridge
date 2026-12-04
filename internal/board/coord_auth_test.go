@@ -11,10 +11,10 @@ import (
 func TestAssignAndTwoStepHandoffPreventReplayAndDuplicateAccept(t *testing.T) {
 	b := New(filepath.Join(t.TempDir(), "board.json"))
 
-	if _, err := b.AssignCoordinator("codex", "codex", time.Minute, "self"); !errors.Is(err, ErrCoordForbidden) {
+	if _, err := b.AssignCoordinator("codex", "codex", "self", time.Minute, nil); !errors.Is(err, ErrCoordForbidden) {
 		t.Fatalf("non-user assign err = %v, want ErrCoordForbidden", err)
 	}
-	lease, err := b.AssignCoordinator("user", "codex", time.Minute, "explicit user order")
+	lease, err := b.AssignCoordinator("user", "codex", "explicit user order", time.Minute, nil)
 	if err != nil || lease.Leader != "codex" || lease.Term != 1 || lease.AssignedBy != "user" {
 		t.Fatalf("user assign = %+v, %v", lease, err)
 	}
@@ -84,7 +84,7 @@ func TestDeputyAndSuccessionPriorityOnAbsence(t *testing.T) {
 	}
 
 	// Assign active lease to codex first.
-	lease, err := b.AssignCoordinator("user", "codex", time.Minute, "start")
+	lease, err := b.AssignCoordinator("user", "codex", "start", time.Minute, nil)
 	if err != nil || lease.Term != 1 || lease.Deputy != "agy" {
 		t.Fatalf("assign preserving deputy = %+v, %v", lease, err)
 	}
@@ -98,7 +98,7 @@ func TestDeputyAndSuccessionPriorityOnAbsence(t *testing.T) {
 	}
 
 	// Expire lease cleanly and test #105 priority succession.
-	if _, err := b.AssignCoordinator("user", "codex", 100*time.Millisecond, "short"); err != nil {
+	if _, err := b.AssignCoordinator("user", "codex", "short", 100*time.Millisecond, nil); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(150 * time.Millisecond)

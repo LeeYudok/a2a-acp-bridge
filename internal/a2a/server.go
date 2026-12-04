@@ -44,22 +44,36 @@ var methodTools = map[string]string{
 	"tasks/receive":          "a2a_receive_messages",
 	"a2a_receive_messages":   "a2a_receive_messages",
 	"tasks/get":              "a2a_task_status",
+	"a2a_task_status":        "a2a_task_status",
 	"acp/agy":                "acp_delegate_to_agy",
+	"acp_delegate_to_agy":    "acp_delegate_to_agy",
 	"acp/control":            "acp_session_control",
+	"acp_session_control":    "acp_session_control",
 	"a2a/delegate":           "a2a_delegate_to_agent",
 	"a2a_delegate_to_agent":  "a2a_delegate_to_agent",
+	"a2a/agent":              "a2a_delegate_to_agent",
 	"a2a/codex":              "a2a_delegate_to_codex",
+	"a2a_delegate_to_codex":  "a2a_delegate_to_codex",
 	"a2a/claude":             "a2a_delegate_to_claude",
+	"a2a_delegate_to_claude": "a2a_delegate_to_claude",
 	"a2a/checkpoint":         "a2a_task_checkpoint",
 	"a2a_task_checkpoint":    "a2a_task_checkpoint",
 	"a2a/restore_checkpoint": "a2a_restore_checkpoint",
 	"a2a_restore_checkpoint": "a2a_restore_checkpoint",
-	"a2a/coord":              "a2a_coordinator_lease",
-	"a2a_coordinator_lease":  "a2a_coordinator_lease",
+	"a2a/group":              "a2a_delegate_group",
+	"a2a_delegate_group":     "a2a_delegate_group",
+	"a2a/group_status":       "a2a_group_status",
+	"a2a_group_status":       "a2a_group_status",
 	"a2a/pool":               "a2a_pool",
 	"a2a_pool":               "a2a_pool",
 	"a2a/role":               "a2a_agent_role",
 	"a2a_agent_role":         "a2a_agent_role",
+	"a2a/coord":              "a2a_coordinator_lease",
+	"a2a_coordinator_lease":  "a2a_coordinator_lease",
+	// 대화형 세션 레지스트리와 Long-Poll 대기(#91)
+	"a2a/session":  "a2a_register_session",
+	"a2a/sessions": "a2a_list_sessions",
+	"a2a/wait":     "a2a_wait_message",
 }
 
 // NewMux 는 Go 1.22+ ServeMux 로 A2A HTTP 라우터를 만든다
@@ -129,6 +143,10 @@ func handlePost(d *dispatch.Dispatcher, w http.ResponseWriter, r *http.Request) 
 			writeJSON(w, http.StatusForbidden, map[string]any{"jsonrpc": "2.0", "id": req.ID, "error": "task worktrees require operator authentication"})
 			return
 		}
+		if toolName == "a2a_delegate_group" && actor == "" {
+			writeJSON(w, http.StatusForbidden, map[string]any{"jsonrpc": "2.0", "id": req.ID, "error": "task worktrees require operator authentication"})
+			return
+		}
 		if toolName == "a2a_coordinator_lease" && actor == "" {
 			if act, _ := req.Params["action"].(string); act != "" && act != "status" {
 				writeJSON(w, http.StatusForbidden, map[string]any{"jsonrpc": "2.0", "id": req.ID, "error": "coordinator mutations require operator authentication"})
@@ -148,7 +166,7 @@ func handlePost(d *dispatch.Dispatcher, w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, status, map[string]any{"jsonrpc": "2.0", "id": req.ID, "error": err.Error()})
 		return
 	}
-	if toolName == "a2a_task_status" && actor == "" {
+	if (toolName == "a2a_task_status" || toolName == "a2a_group_status") && actor == "" {
 		res = hideWorktreePaths(res)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": res})

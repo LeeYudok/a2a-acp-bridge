@@ -78,7 +78,7 @@ func TestPoolCoordinatorPermission(t *testing.T) {
 	t.Setenv("A2A_POOL_FILE", filepath.Join(t.TempDir(), "pool.json"))
 	b := New(filepath.Join(t.TempDir(), "board.json"))
 	limit := 1
-	if _, err := b.ClaimCoordinator("claude", 0, time.Minute, "", nil, false); err != nil {
+	if _, err := b.AssignCoordinator("user", "claude", "", time.Minute, nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, actor := range []string{"", "codex"} {

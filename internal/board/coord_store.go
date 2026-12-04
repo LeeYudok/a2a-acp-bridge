@@ -10,7 +10,9 @@ import (
 )
 
 type coordState struct {
-	Coordinator *CoordinatorLease `json:"coordinator,omitempty"`
+	Coordinator *CoordinatorLease         `json:"coordinator,omitempty"`
+	Policy      *CoordinatorPolicy        `json:"policy,omitempty"`
+	Heartbeats  map[string]AgentHeartbeat `json:"heartbeats,omitempty"`
 }
 
 func (b *Board) coordPath() string {
@@ -30,26 +32,34 @@ func (b *Board) withCoordLock(fn func() error) error {
 	return fn()
 }
 
-func (b *Board) loadCoordFile() (*CoordinatorLease, bool, error) {
+func (b *Board) loadCoordState() (coordState, bool, error) {
 	raw, err := os.ReadFile(b.coordPath())
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, false, nil
+		return coordState{}, false, nil
 	}
 	if err != nil {
-		return nil, false, fmt.Errorf("coord 파일 읽기 실패: %w", err)
+		return coordState{}, false, fmt.Errorf("coord 파일 읽기 실패: %w", err)
 	}
 	if len(raw) == 0 {
-		return nil, true, nil
+		return coordState{}, true, nil
 	}
 	var st coordState
 	if err := json.Unmarshal(raw, &st); err != nil {
-		return nil, true, fmt.Errorf("coord JSON 파싱 실패: %w", err)
+		return coordState{}, true, fmt.Errorf("coord JSON 파싱 실패: %w", err)
 	}
-	return cloneCoordinator(st.Coordinator), true, nil
+	return cloneCoordState(st), true, nil
 }
 
-func (b *Board) saveCoordFile(lease *CoordinatorLease) error {
-	return writeAtomicJSON(b.coordPath(), coordState{Coordinator: cloneCoordinator(lease)}, "coord")
+func (b *Board) loadCoordFile() (*CoordinatorLease, bool, error) {
+	st, exists, err := b.loadCoordState()
+	if err != nil {
+		return nil, exists, err
+	}
+	return st.Coordinator, exists, nil
+}
+
+func (b *Board) saveCoordState(st coordState) error {
+	return writeAtomicJSON(b.coordPath(), cloneCoordState(st), "coord")
 }
 
 // ensureCoordMigrated 는 #20 이전 보드의 리스를 coord.json 으로 한 번만 옮긴다.
@@ -78,8 +88,16 @@ func (b *Board) ensureCoordMigrated() error {
 		if err != nil || exists {
 			return err
 		}
-		return b.saveCoordFile(legacy)
+		return b.saveCoordState(coordState{Coordinator: legacy})
 	})
+}
+
+func cloneCoordState(st coordState) coordState {
+	return coordState{
+		Coordinator: cloneCoordinator(st.Coordinator),
+		Policy:      clonePolicy(st.Policy),
+		Heartbeats:  cloneHeartbeats(st.Heartbeats),
+	}
 }
 
 func cloneCoordinator(lease *CoordinatorLease) *CoordinatorLease {
@@ -94,4 +112,24 @@ func cloneCoordinator(lease *CoordinatorLease) *CoordinatorLease {
 		copied.PendingHandoff = &pending
 	}
 	return &copied
+}
+
+func clonePolicy(policy *CoordinatorPolicy) *CoordinatorPolicy {
+	if policy == nil {
+		return nil
+	}
+	copied := *policy
+	copied.ApprovedSuccession = slices.Clone(policy.ApprovedSuccession)
+	return &copied
+}
+
+func cloneHeartbeats(src map[string]AgentHeartbeat) map[string]AgentHeartbeat {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make(map[string]AgentHeartbeat, len(src))
+	for k, v := range src {
+		out[k] = v
+	}
+	return out
 }

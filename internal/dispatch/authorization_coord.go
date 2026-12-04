@@ -46,7 +46,7 @@ func (d *Dispatcher) callAdminCoordinator(ctx context.Context, principal identit
 			d.recordAudit(principal, "coord.assign", target, "denied", 0, "unregistered target")
 			return nil, ErrToolForbidden
 		}
-		lease, err := d.Board.AssignCoordinator(agents.User, target, ttl, strArg(args, "reason", ""))
+		lease, err := d.Board.AssignCoordinator(agents.User, target, strArg(args, "reason", ""), ttl, nil)
 		d.auditCoordResult(principal, "coord.assign", target, lease.Term, err)
 		return lease, err
 	case "set_deputy":
