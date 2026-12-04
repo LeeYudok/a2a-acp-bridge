@@ -88,6 +88,8 @@
   @media (max-width: 820px) { .lanes { grid-template-columns: 1fr; } }
   .lane { background: #0c1018; border: 1px solid var(--border); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 7px; min-height: 220px; }
   .lane-head { font-size: 11px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; display: flex; justify-content: space-between; padding-bottom: 5px; border-bottom: 1px solid var(--border); }
+  .lane-group { display: flex; flex-direction: column; gap: 5px; background: rgba(255,255,255,0.02); border: 1px solid var(--border); border-radius: 7px; padding: 6px; }
+  .lane-group-head { display: flex; align-items: center; justify-content: space-between; font-size: 11px; font-weight: 800; color: var(--cyan); padding: 0 2px 3px; border-bottom: 1px dashed var(--border); }
   .t-card {
     background: var(--card); border: 1px solid var(--border); border-left: 3px solid var(--muted);
     border-radius: 6px; padding: 7px 9px; cursor: pointer;
@@ -97,6 +99,7 @@
   .t-card.st-working { border-left-color: var(--cyan); }
   .t-card.st-submitted { border-left-color: var(--gold); }
   .t-card.st-completed { border-left-color: var(--green); }
+  .t-card.st-input-required { border-left-color: var(--gold); }
   .t-card.st-failed, .t-card.st-canceled { border-left-color: var(--red); }
 
   /* Right Inspector & Battle Log */
@@ -225,12 +228,18 @@
   function toMs(ts) {
     if (!ts) return 0;
     if (typeof ts === "number") return ts < 1e12 ? ts * 1000 : ts;
+    if (typeof ts === "string" && /^\d+(\.\d+)?$/.test(ts.trim())) {
+      const n = Number(ts.trim());
+      return n < 1e12 ? n * 1000 : n;
+    }
     const d = new Date(ts).getTime();
     return isNaN(d) ? 0 : d;
   }
   function fmtDur(ms) {
     const s = Math.max(0, Math.floor(ms / 1000));
-    const m = Math.floor(s / 60);
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    if (h > 0) return `${h}h ${m}m ${s % 60}s`;
     return m > 0 ? `${m}m ${s % 60}s` : `${s}s`;
   }
   function shortTime(ts) {
@@ -298,13 +307,18 @@
 
     // Squad Units
     const agents = snapshot.agents || [];
-    $("squadCount").textContent = `${agents.length} units`;
+    const totalWorking = allTasks.filter((t) => t.state === "working").length;
+    $("squadCount").textContent = `${agents.length} units · ${totalWorking} working`;
     $("squadGrid").innerHTML = agents.map((a) => {
+      const myTasks = allTasks.filter((t) => t.assignee === a.id && t.state === "working");
       const isDead = a.availability === "offline" || a.state === "offline" || a.state === "error";
-      const isWork = a.state === "working";
+      const isWork = a.state === "working" || myTasks.length > 0;
       const cls = isDead ? "u-dead" : isWork ? "u-working" : "u-idle";
       const bCls = isDead ? "ub-dead" : isWork ? "ub-work" : "ub-idle";
-      const bTxt = isDead ? "💀 OFFLINE" : isWork ? "⚔️ WORKING" : "🛡️ IDLE";
+      const bTxt = isDead ? "💀 OFFLINE" : isWork ? (myTasks.length > 0 ? `⚔️ WORKING (${myTasks.length})` : "⚔️ WORKING") : "🛡️ IDLE";
+      const activeTask = isWork ? (allTasks.find((t) => t.task_id === a.current_task_id) || myTasks[0] || null) : null;
+      const startedAt = activeTask ? (activeTask.created_at || activeTask.updated_at || "") : "";
+      const workDur = startedAt ? fmtDur(Date.now() - toMs(startedAt)) : "-";
       return `
         <div class="unit ${cls}">
           <div class="unit-top">
@@ -314,7 +328,7 @@
           <div class="mono muted">${esc(a.role || a.family || "-")} · ${esc(a.model || "-")}</div>
           <div class="speech">
             ${isWork
-              ? `<div class="mono" style="color:var(--cyan);">Target: ${esc(a.current_task_id || "-")}</div><div class="mono muted">${esc(a.current_session || "-")}</div>`
+              ? `<div style="display:flex;justify-content:space-between;gap:6px;"><span class="mono" style="color:var(--cyan);">Target: ${esc(a.current_task_id || "-")}</span><span class="mono elapsed-lbl" style="color:var(--cyan);" data-created="${esc(startedAt)}" data-state="working">⏱ ${esc(workDur)}</span></div><div class="mono muted">${esc(a.current_session || "-")}</div>`
               : isDead
                 ? `<div style="display:flex;align-items:center;justify-content:space-between;"><span class="muted">Unit down</span><button class="wake-btn" data-wake="${esc(a.id)}">⚡ WAKE</button></div>`
                 : `<span class="muted">Standing by for orders</span>`}
@@ -333,24 +347,41 @@
     // 3-Lane Battlefield
     const q = allTasks.filter((t) => t.state === "submitted");
     const w = allTasks.filter((t) => t.state === "working");
-    const d = allTasks.filter((t) => t.state === "completed" || t.state === "failed" || t.state === "canceled").slice(0, 8);
+    const d = allTasks.filter((t) => t.state === "completed" || t.state === "failed" || t.state === "canceled" || t.state === "input-required").slice(0, 8);
     $("cntQ").textContent = q.length;
     $("cntW").textContent = w.length;
     $("cntD").textContent = d.length;
 
     const cardHtml = (t) => {
-      const dur = t.state === "working" ? fmtDur(Date.now() - toMs(t.created_at)) : shortTime(t.updated_at);
+      const startedAt = t.created_at || t.updated_at || "";
+      const dur = t.state === "working" ? `⏱ ${fmtDur(Date.now() - toMs(startedAt))}` : shortTime(t.updated_at);
       return `
         <div class="t-card st-${esc(t.state)} ${t.task_id === selectedTaskId ? "selected" : ""}" data-id="${esc(t.task_id)}">
           <div style="display:flex;justify-content:space-between;font-weight:700;">
             <span class="mono">${esc(t.assignee)}</span>
-            <span class="mono muted elapsed-lbl" data-created="${esc(t.created_at || "")}" data-state="${esc(t.state)}">${esc(dur)}</span>
+            <span class="mono elapsed-lbl" style="${t.state === "working" ? "color:var(--cyan);" : "color:var(--muted);"}" data-created="${esc(startedAt)}" data-state="${esc(t.state)}">${esc(dur)}</span>
           </div>
           <div class="mono muted">${esc(t.task_id)} · ${esc(t.state)}</div>
         </div>`;
     };
     $("laneQ").innerHTML = q.map(cardHtml).join("") || `<div class="muted" style="padding:10px;text-align:center;">Empty</div>`;
-    $("laneW").innerHTML = w.map(cardHtml).join("") || `<div class="muted" style="padding:10px;text-align:center;">Empty</div>`;
+    const wGroups = new Map();
+    w.forEach((t) => {
+      const k = t.assignee || "unassigned";
+      if (!wGroups.has(k)) wGroups.set(k, []);
+      wGroups.get(k).push(t);
+    });
+    const sortedW = [...wGroups.entries()].sort((a, b) => (b[1].length - a[1].length) || a[0].localeCompare(b[0]));
+    $("laneW").innerHTML = sortedW.length
+      ? sortedW.map(([agent, list]) => `
+          <div class="lane-group">
+            <div class="lane-group-head">
+              <span class="mono">${esc(agent)}</span>
+              <span class="mono muted">${list.length}</span>
+            </div>
+            ${list.map(cardHtml).join("")}
+          </div>`).join("")
+      : `<div class="muted" style="padding:10px;text-align:center;">Empty</div>`;
     $("laneD").innerHTML = d.map(cardHtml).join("") || `<div class="muted" style="padding:10px;text-align:center;">Empty</div>`;
 
     document.querySelectorAll(".t-card[data-id]").forEach((el) => {
@@ -379,18 +410,37 @@
       const replyMsg = [...msgs].reverse().find((m) => m.intent === "reply") || (msgs.length > 1 ? msgs[msgs.length - 1] : null);
       const replyText = replyMsg ? (replyMsg.content || replyMsg.body || "") : "";
 
+      const handoffs = job.handoffs || [];
+      const fallback = job.fallback || [];
+      const handoffHtml = handoffs.length ? `
+        <div>
+          <div class="sec-lbl">Handoff Chain (인계 이력)</div>
+          <div style="display:flex;flex-direction:column;gap:3px;">
+            ${handoffs.map((h) => `<div class="mono" style="color:var(--gold);">↳ ${esc(h.from)} → ${esc(h.to)}${h.reason ? ` <span class="muted">(${esc(h.reason)})</span>` : ""}</div>`).join("")}
+          </div>
+        </div>` : "";
+      const fallbackHtml = fallback.length ? `<div class="mono muted">Fallback: ${esc(fallback.join(" → "))}</div>` : "";
+      const errHtml = job.last_error ? `
+        <div>
+          <div class="sec-lbl" style="color:var(--red);">Last Error</div>
+          <pre style="border-color:var(--red);color:#fecaca;">${esc(job.last_error)}</pre>
+        </div>` : "";
+
       $("detailBox").innerHTML = `
         <div>
           <div class="sec-lbl">Mission (임무)</div>
           <div style="font-weight:700;margin-bottom:5px;">${esc(t.title || "-")}</div>
           ${job.prompt ? `<pre>${esc(job.prompt)}</pre>` : ""}
         </div>
+        ${handoffHtml}
+        ${errHtml}
         ${replyText ? `
         <div>
           <div class="sec-lbl">Battle Report (완료 보고)</div>
           <pre>${esc(replyText)}</pre>
         </div>` : ""}
-        <div class="mono muted">Session: ${esc(job.session_name || t.session_name || "-")} · Phase: ${esc(job.phase || "-")} · Attempts: ${esc(job.attempts ?? "-")}/${esc(job.max_attempts ?? "-")}</div>
+        <div class="mono muted">Assignee: <span style="color:var(--cyan);">${esc(t.assignee || "-")}</span> · Session: ${esc(job.session_name || t.session_name || "-")} · Phase: ${esc(job.phase || "-")} · Attempts: ${esc(job.attempts ?? "-")}/${esc(job.max_attempts ?? "-")}</div>
+        ${fallbackHtml}
         ${(t.state === "working" || t.state === "submitted") ? `<button class="abort-btn" id="cancelOneBtn" style="align-self:flex-start;">CANCEL THIS MISSION</button>` : ""}
       `;
       const cancelBtn = $("cancelOneBtn");
@@ -435,7 +485,7 @@
   setInterval(() => {
     document.querySelectorAll(".elapsed-lbl[data-state='working']").forEach((el) => {
       const s = toMs(el.getAttribute("data-created"));
-      if (s) el.textContent = fmtDur(Date.now() - s);
+      if (s) el.textContent = "⏱ " + fmtDur(Date.now() - s);
     });
   }, 1000);
 })();

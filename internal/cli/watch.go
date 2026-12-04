@@ -27,10 +27,11 @@ type watchEvent struct {
 	Content     string                  `json:"content,omitempty"`
 	Coordinator *board.CoordinatorLease `json:"coordinator,omitempty"`
 	// 근거·계약·채점(#95·#102). 새 메시지 이벤트에만 붙는다
-	ReplyTo         string            `json:"reply_to,omitempty"`
-	Evidence        string            `json:"evidence,omitempty"`
-	ContractMissing []string          `json:"contract_missing,omitempty"`
-	Score           *board.ReplyScore `json:"score,omitempty"`
+	ReplyTo         string                `json:"reply_to,omitempty"`
+	Evidence        string                `json:"evidence,omitempty"`
+	ContractMissing []string              `json:"contract_missing,omitempty"`
+	Score           *board.ReplyScore     `json:"score,omitempty"`
+	FreeSlots       *dispatch.SlotSummary `json:"free_slots,omitempty"`
 }
 
 func runWatchCmd(ctx context.Context, d *dispatch.Dispatcher, rest []string) error {
@@ -62,11 +63,12 @@ func runWatchCmd(ctx context.Context, d *dispatch.Dispatcher, rest []string) err
 	defer cancel()
 	sigCtx, stop := signal.NotifyContext(watchCtx, os.Interrupt)
 	defer stop()
-	prev, err := d.Board.Snapshot()
+	prev, prevSlots, err := d.WatchSnapshot()
 	if err != nil {
 		return err
 	}
-	printWatchEvent(watchEvent{Type: "watch", Op: "started", ToAgent: target})
+	startSlots := prevSlots
+	printWatchEvent(watchEvent{Type: "watch", Op: "started", ToAgent: target, FreeSlots: &startSlots})
 	ticker := time.NewTicker(*interval)
 	defer ticker.Stop()
 	for {
@@ -74,14 +76,17 @@ func runWatchCmd(ctx context.Context, d *dispatch.Dispatcher, rest []string) err
 		case <-sigCtx.Done():
 			return nil
 		case <-ticker.C:
-			cur, err := d.Board.Snapshot()
+			cur, curSlots, err := d.WatchSnapshot()
 			if err != nil {
 				return err
 			}
 			for _, ev := range diffBoard(prev, cur, target, *all) {
 				printWatchEvent(ev)
 			}
-			prev = cur
+			if ev, ok := diffPoolSlots(prevSlots, curSlots); ok {
+				printWatchEvent(ev)
+			}
+			prev, prevSlots = cur, curSlots
 		}
 	}
 }
@@ -181,6 +186,19 @@ func coordinatorEqual(a, b *board.CoordinatorLease) bool {
 		a.Reason == b.Reason &&
 		a.HandedOffTo == b.HandedOffTo &&
 		slices.Equal(a.ActiveAgents, b.ActiveAgents)
+}
+
+func diffPoolSlots(prev, cur dispatch.SlotSummary) (watchEvent, bool) {
+	if prev.Equal(cur) {
+		return watchEvent{}, false
+	}
+	copied := cur
+	return watchEvent{
+		Type:      "pool",
+		Op:        "slots",
+		Content:   copied.FormatSummary(),
+		FreeSlots: &copied,
+	}, true
 }
 
 func coordinatorRelevant(lease *board.CoordinatorLease, agent string) bool {
