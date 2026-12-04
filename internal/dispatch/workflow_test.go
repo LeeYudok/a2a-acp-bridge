@@ -66,6 +66,14 @@ func TestCheckpointRestoresFilesWithoutChangingSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// 작업자가 쓴 shared.txt 는 "프롬프트\n\n---\n<계약 부속서>" 형태다(#98). 접두어로 비교한다.
+	const workerShared = "checkpointed"
+	checkShared := func(t *testing.T, got []byte) {
+		t.Helper()
+		if !strings.HasPrefix(string(got), workerShared) {
+			t.Errorf("shared.txt = %q, want prefix %q", got, workerShared)
+		}
+	}
 	path := source.Worktree.Path
 	files := map[string]string{"new.txt": "untracked", ".gitignore": "ignored.txt\n", "ignored.txt": "skip"}
 	for name, content := range files {
@@ -104,11 +112,16 @@ func TestCheckpointRestoresFilesWithoutChangingSource(t *testing.T) {
 	if restored.State != "completed" || restored.Worktree == nil || restored.Worktree.Path == path {
 		t.Fatalf("restored task = %+v", restored)
 	}
-	for name, want := range map[string]string{"shared.txt": "checkpointed", "new.txt": "untracked"} {
+	for name, want := range map[string]string{"new.txt": "untracked"} {
 		b, err := os.ReadFile(filepath.Join(restored.Worktree.Path, name))
 		if err != nil || string(b) != want {
 			t.Errorf("%s = %q, %v, want %q", name, b, err, want)
 		}
+	}
+	if b, err := os.ReadFile(filepath.Join(restored.Worktree.Path, "shared.txt")); err != nil {
+		t.Errorf("shared.txt = %q, %v", b, err)
+	} else {
+		checkShared(t, b)
 	}
 	if _, err := os.Stat(filepath.Join(restored.Worktree.Path, "ignored.txt")); !os.IsNotExist(err) {
 		t.Fatalf("ignored file was restored: %v", err)

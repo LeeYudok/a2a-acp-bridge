@@ -15,7 +15,7 @@ import (
 )
 
 func TestCodexStallResumesStreamedThread(t *testing.T) {
-	writeJobsConfig(t, `{"stall_timeout":"2s"}`)
+	writeJobsOffContract(t, `{"stall_timeout":"2s"}`)
 	writeCards(t, `[]`)
 	old := retryBackoff
 	retryBackoff = func(int) time.Duration { return 0 }
@@ -51,7 +51,7 @@ esac
 }
 
 func TestACPStallFallsBackInsteadOfCanceling(t *testing.T) {
-	writeJobsConfig(t, `{"stall_timeout":"250ms"}`)
+	writeJobsOffContract(t, `{"stall_timeout":"250ms"}`)
 	writeCards(t, finisherCard)
 	d := newTestDispatcher(t, newMockPool(t))
 	task := delegateAgy(t, d, map[string]any{
@@ -73,7 +73,7 @@ func TestClaudeTurnTimeoutDoesNotCancelParent(t *testing.T) {
 }
 
 func TestExplicitACPCancelWinsOverStall(t *testing.T) {
-	writeJobsConfig(t, `{"stall_timeout":"2s"}`)
+	writeJobsOffContract(t, `{"stall_timeout":"2s"}`)
 	log := filepath.Join(t.TempDir(), "methods.log")
 	acptest.LogMethods(t, log)
 	writeCards(t, finisherCard)
