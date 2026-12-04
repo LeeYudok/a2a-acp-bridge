@@ -188,7 +188,13 @@ func PromptTemplate(kind string) (string, error) {
 	}
 }
 
-// 위임 계약 템플릿(#98 이슈 3번). dok3orchestrator prompt-template <kind> 로 출력한다.
+// autonomousExecutionBody 는 워커·부지휘자 자율 실행 원칙(#114, LeeYudok/skills#304) 본문이다.
+// 위임 프롬프트 빈 틀과 작업자 기본 계약(withContractAppendix)에 공통으로 넣는다.
+const autonomousExecutionBody = `1. 사용자 되묻기 금지: 지휘자가 배정한 작업은 사용자에게 착수 여부를 묻지 말고 즉시 실행·검증·회신한다.
+2. 질의는 지휘자 경유: 범위·결정이 모호할 때는 사용자가 아닌 현 지휘자에게 보드(` + "`a2a_send_message`" + `)로 직접 질의한다.
+3. 예외(사용자 개입): 승인 등급 C 등 사용자가 직접 결정·실행해야 하는 사안만 지휘자 또는 사용자에게 에스컬레이션한다.`
+
+// 위임 계약 템플릿(#98 이슈 3번, #114). dok3orchestrator prompt-template <kind> 로 출력한다.
 // 작성자가 `## 항목` 이나 `항목:` 으로 채우면 contractCheck 가 알아본다.
 
 const contractTemplateCommon = `# 위임 프롬프트 틀
@@ -198,7 +204,8 @@ const contractTemplateCommon = `# 위임 프롬프트 틀
 jobs.json 의 ` + "`prompt_contract`" + ` 를 warn 으로 두면 경고로 통과되고, off 로 두면 검사하지 않는다.
 검증 항목은 verify 인자로 대체할 수 있다.
 
-`
+## 자율 실행 원칙
+` + autonomousExecutionBody + "\n\n"
 
 // PromptTemplateTask 는 작업 위임용 빈 틀이다.
 const PromptTemplateTask = contractTemplateCommon + `## 목표
