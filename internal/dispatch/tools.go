@@ -81,7 +81,7 @@ func Tools() []ToolSchema {
 		},
 		{
 			Name:        "a2a_delegate_to_agent",
-			Description: "등록된 Agent Card의 executor 설정으로 에이전트에 작업을 위임합니다. ACP 상주 세션, Codex, Claude, Pi(멀티턴/세션 재개) 및 일반 CLI를 같은 경로로 실행합니다. 프롬프트 계약(#98): prompt에 `## 목표`·근거 자료·범위·금지 구역·검증·보고 형식(EVIDENCE/UNVERIFIED)을 넣고, 리뷰면 대상 커밋 SHA·관점을 넣습니다. 빠지면 기본 enforce 로 거절되고 빠진 항목을 알려 줍니다. 빈 틀은 CLI prompt-template 을 쓰세요.",
+			Description: "등록된 Agent Card의 executor 설정으로 에이전트에 작업을 위임합니다. ACP 상주 세션, Codex, Claude, Pi(멀티턴/세션 재개) 및 일반 CLI를 같은 경로로 실행합니다. 프롬프트 계약(#98·#114): prompt에 `## 목표`·근거 자료·범위·금지 구역·검증·보고 형식(EVIDENCE/UNVERIFIED)을 넣고, 리뷰면 대상 커밋 SHA·관점을 넣습니다. 빠지면 기본 enforce 로 거절되고 빠진 항목을 알려 줍니다. 워커 프롬프트에는 자율 실행 원칙(사용자 되묻기 금지·현 지휘자 보드 질의·예외만 에스컬레이션)과 보고 계약이 자동 부착됩니다. 빈 틀은 CLI prompt-template 을 쓰세요.",
 			InputSchema: objectSchema(withJobProps(map[string]any{
 				"worktree_base":   strProp("Git revision for a new task checkout (e.g. HEAD)"),
 				"agent_id":        enumProp(agents.IDs()),
