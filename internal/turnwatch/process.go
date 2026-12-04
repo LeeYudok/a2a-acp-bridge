@@ -7,9 +7,11 @@ import (
 	"syscall"
 )
 
-// IsolateCommand puts the CLI and its tools in their own Unix process group.
+// IsolateCommand puts the CLI and its tools in their own Unix session and process group
+// so parent terminal signals (SIGHUP/SIGINT) do not terminate detached workers, while
+// KillCommand still terminates the entire worker group on explicit cancellation or stall.
 func IsolateCommand(cmd *exec.Cmd) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Cancel = func() error { return KillCommand(cmd) }
 }
 

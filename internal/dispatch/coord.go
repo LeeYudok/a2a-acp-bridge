@@ -1,11 +1,10 @@
 package dispatch
 
 import (
-	"encoding/json"
+	"context"
 	"errors"
 	"fmt"
 	"math"
-	"strconv"
 	"strings"
 	"time"
 
@@ -21,7 +20,7 @@ const (
 // ErrAgentIDRequired 는 익명 호출자가 리스를 변경하려 할 때 반환한다.
 var ErrAgentIDRequired = errors.New("coord 변경에는 식별된 에이전트 ID가 필요함")
 
-func (d *Dispatcher) callCoordinatorLease(args map[string]any) (any, error) {
+func (d *Dispatcher) callCoordinatorLease(ctx context.Context, args map[string]any) (any, error) {
 	action := strArg(args, "action", "status")
 	agentID := strArg(args, "agent_id", "")
 	if agentID == "" {
@@ -35,28 +34,80 @@ func (d *Dispatcher) callCoordinatorLease(args map[string]any) (any, error) {
 	switch action {
 	case "status":
 		return d.statusCoordinatorLease()
+	case "check_absence":
+		return d.CheckCoordinatorAbsence(time.Now())
+	case "assign":
+		return d.coordAssign(ctx, args, ttl)
 	case "claim":
 		return d.claimCoordinatorLease(agentID, ttl, args)
 	case "renew":
 		return d.renewCoordinatorLease(agentID, ttl, args)
+	case "heartbeat":
+		return d.coordHeartbeat(agentID, args, ttl)
 	case "handoff":
 		return d.handoffCoordinatorLease(agentID, ttl, args)
+	case "set_deputy":
+		return d.coordSetDeputy(ctx, args)
+	case "set_succession":
+		return d.coordSetSuccession(ctx, args)
 	default:
-		return nil, fmt.Errorf("a2a_coordinator_lease: 알 수 없는 action %q (status|claim|renew|handoff)", action)
+		return nil, fmt.Errorf("a2a_coordinator_lease: 알 수 없는 action %q (status|assign|claim|renew|heartbeat|handoff|set_deputy|set_succession|check_absence)", action)
 	}
+}
+
+func (d *Dispatcher) coordAssign(ctx context.Context, args map[string]any, ttl time.Duration) (any, error) {
+	actor := d.PrivilegedActor(ctx)
+	target := strArg(args, "to_agent", "")
+	if target == "" {
+		target = strArg(args, "agent_id", "")
+	}
+	if target == "" {
+		return nil, fmt.Errorf("a2a_coordinator_lease assign: 대상 에이전트(to_agent)가 필요합니다")
+	}
+	reason := strArg(args, "reason", "")
+	lease, err := d.Board.AssignCoordinator(actor, target, reason, ttl, strSliceArg(args, "active_agents"))
+	if err != nil {
+		return nil, err
+	}
+	if lease.CapableOverride {
+		lease.Warnings = append(lease.Warnings, fmt.Sprintf("coordinator_capable=false 대상 %q 에 force 우회로 지휘권을 부여했습니다 (사유: %s)", target, strings.TrimSpace(reason)))
+	}
+	msg := fmt.Sprintf("운영자(user) 지휘자 직접 지정: %s(term %d, assigned_by: user)", lease.Leader, lease.Term)
+	if lease.Reason != "" {
+		msg += " — " + lease.Reason
+	}
+	d.broadcastCoordinatorNotice(agents.User, msg, false)
+	return lease, nil
 }
 
 func (d *Dispatcher) statusCoordinatorLease() (any, error) {
 	now := time.Now()
+	if _, err := d.CheckCoordinatorAbsence(now); err != nil {
+		return nil, err
+	}
 	d.checkCoordinatorExpiry(now)
 	lease, err := d.Board.GetCoordinator()
 	if err != nil {
 		return nil, err
 	}
+	policy, err := d.Board.GetCoordinatorPolicy()
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := loadJobsConfig()
+	if err != nil {
+		return nil, err
+	}
+	absentAfter, err := cfg.coordinatorAbsentAfter()
+	if err != nil {
+		return nil, err
+	}
 	resp := map[string]any{
-		"coordinator": lease,
-		"status":      board.CoordinatorStatus(lease, now),
-		"source":      "coord.json",
+		"coordinator":          lease,
+		"status":               board.CoordinatorStatus(lease, now),
+		"source":               "coord.json",
+		"policy":               policy,
+		"absent_after_seconds": int(absentAfter / time.Second),
 	}
 	if lease != nil {
 		if _, warns := resolveActiveAgents(lease.ActiveAgents, lease.Leader); len(warns) > 0 {
@@ -80,18 +131,28 @@ func (d *Dispatcher) claimCoordinatorLease(agentID string, ttl time.Duration, ar
 	if err != nil {
 		return nil, err
 	}
+	cfg, err := loadJobsConfig()
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	if _, err := d.revokeIfAbsentOnly(now, cfg); err != nil {
+		return nil, err
+	}
 	activeAgents, warns := resolveActiveAgents(strSliceArg(args, "active_agents"), agentID)
 	if override {
 		warns = append(warns, fmt.Sprintf("coordinator_capable=false 대상 %q 에 force 우회로 지휘권을 부여했습니다 (사유: %s)", agentID, strings.TrimSpace(reason)))
 	}
 	lease, err := d.Board.ClaimCoordinatorWithOptions(board.CoordinatorClaimOptions{
-		AgentID:         agentID,
-		ExpectedTerm:    expectedTerm,
-		TTL:             ttl,
-		Reason:          reason,
-		ActiveAgents:    activeAgents,
-		Force:           force,
-		CapableOverride: override,
+		AgentID:            agentID,
+		ExpectedTerm:       expectedTerm,
+		TTL:                ttl,
+		Reason:             reason,
+		ActiveAgents:       activeAgents,
+		Force:              force,
+		CapableOverride:    override,
+		Eligible:           d.coordinatorEligibility(now),
+		FallbackSuccession: cfg.CoordinatorSuccession,
 	})
 	if err != nil {
 		return nil, err
@@ -109,11 +170,61 @@ func (d *Dispatcher) renewCoordinatorLease(agentID string, ttl time.Duration, ar
 	if err != nil {
 		return nil, err
 	}
+	if _, err := d.CheckCoordinatorAbsence(time.Now()); err != nil {
+		return nil, err
+	}
+	avail, err := validateAvailabilityInput(strArg(args, "availability", ""))
+	if err != nil {
+		return nil, err
+	}
 	lease, err := d.Board.RenewCoordinator(agentID, expectedTerm, ttl)
 	if errors.Is(err, board.ErrLeaseExpired) {
 		d.checkCoordinatorExpiry(time.Now())
 	}
-	return lease, err
+	if err != nil {
+		return nil, err
+	}
+	if avail != "" || strArg(args, "resume_at", "") != "" || strArg(args, "status_reason", "") != "" {
+		_, _ = d.Board.RecordAgentHeartbeat(agentID, avail, strArg(args, "resume_at", ""), strArg(args, "status_reason", ""))
+	}
+	return lease, nil
+}
+
+func (d *Dispatcher) coordHeartbeat(agentID string, args map[string]any, ttl time.Duration) (any, error) {
+	if err := requireAgentID("heartbeat", agentID); err != nil {
+		return nil, err
+	}
+	if _, err := d.CheckCoordinatorAbsence(time.Now()); err != nil {
+		return nil, err
+	}
+	avail, err := validateAvailabilityInput(strArg(args, "availability", ""))
+	if err != nil {
+		return nil, err
+	}
+	hb, err := d.Board.RecordAgentHeartbeat(agentID, avail, strArg(args, "resume_at", ""), strArg(args, "status_reason", ""))
+	if err != nil {
+		return nil, err
+	}
+	resp := map[string]any{"heartbeat": hb}
+	cur, err := d.Board.GetCoordinator()
+	if err != nil {
+		return nil, err
+	}
+	if cur != nil && cur.Leader == agentID && board.CoordinatorStatus(cur, time.Now()) == "active" {
+		term := cur.Term
+		if _, hasTerm := args["expected_term"]; hasTerm {
+			term, err = parseExpectedTerm(args)
+			if err != nil {
+				return nil, err
+			}
+		}
+		renewed, err := d.Board.RenewCoordinator(agentID, term, ttl)
+		if err != nil {
+			return nil, err
+		}
+		resp["coordinator"] = renewed
+	}
+	return resp, nil
 }
 
 func (d *Dispatcher) handoffCoordinatorLease(agentID string, ttl time.Duration, args map[string]any) (any, error) {
@@ -122,6 +233,9 @@ func (d *Dispatcher) handoffCoordinatorLease(agentID string, ttl time.Duration, 
 	}
 	expectedTerm, err := parseExpectedTerm(args)
 	if err != nil {
+		return nil, err
+	}
+	if _, err := d.CheckCoordinatorAbsence(time.Now()); err != nil {
 		return nil, err
 	}
 	toAgent := strArg(args, "to_agent", "")
@@ -176,114 +290,27 @@ func (d *Dispatcher) prepareHandoffTarget(toAgent string, force bool, reason str
 	return override, agents.ExecutableIDs(), warns, nil
 }
 
-func requireAgentID(action, agentID string) error {
-	if agentID != "" && agentID != agents.User {
-		return nil
+func (d *Dispatcher) coordSetDeputy(ctx context.Context, args map[string]any) (any, error) {
+	actor := d.PrivilegedActor(ctx)
+	deputy := strArg(args, "to_agent", "")
+	if deputy != "" {
+		if err := validateRegisteredAgent(deputy); err != nil {
+			return nil, err
+		}
 	}
-	return fmt.Errorf("a2a_coordinator_lease %s: -agent 또는 A2A_AGENT_ID 필요: %w", action, ErrAgentIDRequired)
+	return d.Board.SetCoordinatorDeputy(actor, deputy, strArg(args, "reason", ""))
 }
 
-func parseExpectedTerm(args map[string]any) (uint64, error) {
-	raw, ok := args["expected_term"]
-	if !ok || raw == nil {
-		return 0, fmt.Errorf("a2a_coordinator_lease: expected_term 인자가 필요합니다")
+func (d *Dispatcher) coordSetSuccession(ctx context.Context, args map[string]any) (any, error) {
+	actor := d.PrivilegedActor(ctx)
+	list := strSliceArg(args, "succession")
+	if len(list) == 0 {
+		list = strSliceArg(args, "active_agents")
 	}
-	switch n := raw.(type) {
-	case uint64:
-		return n, nil
-	case int:
-		if n < 0 {
-			return 0, fmt.Errorf("a2a_coordinator_lease: expected_term 은 음이 아닌 정수여야 합니다: %d", n)
+	for _, id := range list {
+		if err := validateRegisteredAgent(id); err != nil {
+			return nil, err
 		}
-		return uint64(n), nil
-	case int64:
-		if n < 0 {
-			return 0, fmt.Errorf("a2a_coordinator_lease: expected_term 은 음이 아닌 정수여야 합니다: %d", n)
-		}
-		return uint64(n), nil
-	case json.Number:
-		v, err := strconv.ParseUint(strings.TrimSpace(n.String()), 10, 64)
-		if err != nil {
-			return 0, fmt.Errorf("a2a_coordinator_lease: expected_term 은 uint64 정수여야 합니다: %q", n.String())
-		}
-		return v, nil
-	case float64:
-		if math.IsNaN(n) || math.IsInf(n, 0) || n < 0 || math.Trunc(n) != n || n > maxExactFloat53 {
-			return 0, fmt.Errorf("a2a_coordinator_lease: expected_term 은 정밀도 손실 없는 음이 아닌 정수여야 합니다: %v", n)
-		}
-		return uint64(n), nil
-	default:
-		return 0, fmt.Errorf("a2a_coordinator_lease: expected_term 형식이 잘못되었습니다(%T)", raw)
 	}
-}
-
-func parseLeaseTTL(args map[string]any, action string) (time.Duration, error) {
-	raw, ok := args["ttl_seconds"]
-	if !ok || raw == nil {
-		return board.DefaultLeaseTTL, nil
-	}
-	var sec int64
-	switch n := raw.(type) {
-	case int:
-		sec = int64(n)
-	case int64:
-		sec = n
-	case uint64:
-		if n > uint64(maxLeaseTTLSeconds) {
-			return 0, fmt.Errorf("a2a_coordinator_lease: ttl_seconds 범위 초과(최대 %d초): %d", maxLeaseTTLSeconds, n)
-		}
-		sec = int64(n)
-	case json.Number:
-		v, err := strconv.ParseInt(strings.TrimSpace(n.String()), 10, 64)
-		if err != nil {
-			return 0, fmt.Errorf("a2a_coordinator_lease: ttl_seconds 는 정수여야 합니다: %q", n.String())
-		}
-		sec = v
-	case float64:
-		if math.IsNaN(n) || math.IsInf(n, 0) || math.Trunc(n) != n || n < 0 || n > float64(maxLeaseTTLSeconds) {
-			return 0, fmt.Errorf("a2a_coordinator_lease: ttl_seconds 는 범위(0..=%d) 내 정수여야 합니다: %v", maxLeaseTTLSeconds, n)
-		}
-		sec = int64(n)
-	default:
-		return 0, fmt.Errorf("a2a_coordinator_lease: ttl_seconds 형식이 잘못되었습니다(%T)", raw)
-	}
-	if sec < 0 || sec > maxLeaseTTLSeconds {
-		return 0, fmt.Errorf("a2a_coordinator_lease: ttl_seconds 는 0..=%d 범위여야 합니다: %d", maxLeaseTTLSeconds, sec)
-	}
-	if sec == 0 {
-		if action == "handoff" {
-			return board.DefaultLeaseTTL, nil
-		}
-		return 0, fmt.Errorf("a2a_coordinator_lease: ttl_seconds 는 양의 정수여야 합니다: %d", sec)
-	}
-	return time.Duration(sec) * time.Second, nil
-}
-
-func strSliceArg(m map[string]any, k string) []string {
-	v, ok := m[k]
-	if !ok {
-		return nil
-	}
-	switch s := v.(type) {
-	case []string:
-		return s
-	case []any:
-		out := make([]string, 0, len(s))
-		for _, item := range s {
-			if str, ok := item.(string); ok && strings.TrimSpace(str) != "" {
-				out = append(out, strings.TrimSpace(str))
-			}
-		}
-		return out
-	case string:
-		var out []string
-		for _, part := range strings.Split(s, ",") {
-			if trimmed := strings.TrimSpace(part); trimmed != "" {
-				out = append(out, trimmed)
-			}
-		}
-		return out
-	default:
-		return nil
-	}
+	return d.Board.SetApprovedSuccession(actor, list)
 }

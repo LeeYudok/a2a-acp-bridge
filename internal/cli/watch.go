@@ -178,7 +178,11 @@ func coordinatorEqual(a, b *board.CoordinatorLease) bool {
 		a.Term == b.Term &&
 		a.LeaseUntil == b.LeaseUntil &&
 		a.UpdatedAt == b.UpdatedAt &&
+		a.LastHeartbeat == b.LastHeartbeat &&
 		a.PreviousLeader == b.PreviousLeader &&
+		a.AssignedBy == b.AssignedBy &&
+		a.Revoked == b.Revoked &&
+		a.RevokedAt == b.RevokedAt &&
 		a.Reason == b.Reason &&
 		a.HandedOffTo == b.HandedOffTo &&
 		a.CapableOverride == b.CapableOverride &&
