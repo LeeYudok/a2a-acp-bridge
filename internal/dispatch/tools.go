@@ -60,6 +60,7 @@ func Tools() []ToolSchema {
 	return append([]ToolSchema{
 		poolTool(),
 		roleTool(),
+		queueTool(),
 		{
 			Name:        "a2a_discover_agents",
 			Description: "A2A Agent Card 목록(agy, codex, claude 및 동적 등록 에이전트), 명명 세션, 최근 태스크, 현재 오케스트레이터 지휘 리스, agents.json 경고를 조회합니다.",
