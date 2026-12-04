@@ -54,7 +54,7 @@ func (b *Board) SendContractMessage(ctx context.Context, msg Message, operator b
 		}
 		state := "submitted"
 		if msg.Intent == "reply" {
-			state = "working"
+			state = replyTaskState(st.Messages, msg.ReplyTo)
 		}
 		msg, err = addMessageReply(&st, msg.FromAgent, msg.ToAgent, msg.Content, msg.Intent, msg.TaskID, state, "", msg.ReplyTo, mode)
 		if err != nil {
@@ -123,7 +123,7 @@ func (b *Board) SendReplyContext(ctx context.Context, fromAgent, toAgent, conten
 		}
 		state := "submitted"
 		if intent == "reply" {
-			state = "working"
+			state = replyTaskState(st.Messages, msg.ReplyTo)
 		}
 		msg, err = addMessageReply(&st, msg.FromAgent, msg.ToAgent, msg.Content, msg.Intent, msg.TaskID, state, "", msg.ReplyTo, MessageContract())
 		if err != nil {
@@ -166,4 +166,15 @@ func findMessage(msgs []Message, id string) (Message, bool) {
 		}
 	}
 	return Message{}, false
+}
+
+// replyTaskState 는 reply 메시지가 이어 붙는 원 메시지의 의도에 따라 태스크 상태를 정한다.
+// 점호(rollcall)·일 요청(request_work) 스레드는 답장이 오면 completed 로 닫아 실제 작업(working) 수에 섞이지 않게 한다(#112).
+func replyTaskState(msgs []Message, replyTo string) string {
+	if orig, ok := findMessage(msgs, replyTo); ok {
+		if orig.Intent == IntentRollcall || orig.Intent == IntentRequestWork {
+			return "completed"
+		}
+	}
+	return "working"
 }

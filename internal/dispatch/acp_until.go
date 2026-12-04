@@ -38,7 +38,8 @@ func withContractAppendix(prompt, verify string) string {
 	b.WriteString(prompt)
 	b.WriteString("\n\n---\n보고 계약: 응답에서 확인한 결과는 `EVIDENCE: <명령 출력·파일 경로와 내용·로그 줄>` 로 남기고, " +
 		"직접 확인하지 못한 것은 `UNVERIFIED: <항목 — 확인 못 한 이유>` 로 구분해 적는다(#95)." +
-		"\n작업 보고에는 무엇을 했는지와 함께 브랜치·커밋 SHA·PR URL 을 적는다.")
+		"\n작업 보고에는 무엇을 했는지와 함께 브랜치·커밋 SHA·PR URL 을 적는다." +
+		"\n원래 작업에 리뷰 지적·UNVERIFIED 가 남아 있으면 먼저 끝내고, 남은 일이 없으면 `request_work`(CLI `ask-work`)로 다음 일을 요청한다(#112).")
 	if verify != "" {
 		b.WriteString("\n완료 조건 검증 명령이 따로 주어졌다: `" + verify + "`. 응답 마지막에 직접 실행해 이 명령이 통과했는지 적어라.")
 	}
@@ -211,6 +212,7 @@ func (d *Dispatcher) WatchJobs(ctx context.Context, interval time.Duration, repo
 		if report != nil {
 			report(rep, err)
 		}
+		_, _ = d.SweepAssignments(time.Now())
 		select {
 		case <-ctx.Done():
 			return

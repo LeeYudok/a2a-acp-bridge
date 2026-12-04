@@ -14,7 +14,7 @@ type ToolSchema struct {
 
 var (
 	modeEnum   = []string{"auto", "accept-edits", "plan"}
-	intentEnum = []string{"delegate", "review", "reply", "chat", "sync"}
+	intentEnum = []string{"delegate", "review", "reply", "chat", "sync", "request_work", "rollcall", "progress_check"}
 	stateEnum  = []string{"submitted", "working", "input-required", "completed", "failed", "canceled"}
 )
 
@@ -184,5 +184,5 @@ func Tools() []ToolSchema {
 				"state":   enumProp(stateEnum),
 			}),
 		},
-	}, workflowTools()...)
+	}, append(workflowTools(), assignmentTools()...)...)
 }
