@@ -41,6 +41,7 @@ type Card struct {
 // Discovery 는 a2a_discover_agents 도구와 /.well-known/agent.json 의 응답이다
 type Discovery struct {
 	Pool             board.PoolStatus        `json:"pool"`
+	FreeSlots        *SlotSummary            `json:"free_slots,omitempty"`
 	Protocol         string                  `json:"protocol"`
 	Workspace        string                  `json:"workspace"`
 	Agents           []Card                  `json:"agents"`

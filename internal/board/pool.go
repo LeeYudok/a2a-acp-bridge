@@ -42,8 +42,12 @@ type poolCounts struct {
 func countPoolTasks(tasks []Task, families map[string]string, cutoff float64) (map[string]poolCounts, poolCounts) {
 	counts := make(map[string]poolCounts)
 	var total poolCounts
+	now := nowSeconds()
 	for _, task := range tasks {
 		if task.State != "working" {
+			continue
+		}
+		if task.Job != nil && task.Job.Phase == JobSuspended && task.Job.NotBefore > now {
 			continue
 		}
 		family := familyFor(families, task.Assignee)
@@ -234,4 +238,17 @@ func (b *Board) TouchDelegation(taskID string) error {
 		}
 		return nil
 	})
+}
+
+// StaleCutoff 는 pool.json(기본 5분) 기준 stale 판정 시각(Unix 초)을 돌려준다(#100).
+func (b *Board) StaleCutoff() (float64, error) {
+	path, err := b.poolConfigPath()
+	if err != nil {
+		return nowSeconds() - DefaultPoolStaleAfter.Seconds(), err
+	}
+	cfg, err := loadPool(path)
+	if err != nil {
+		return nowSeconds() - DefaultPoolStaleAfter.Seconds(), err
+	}
+	return cfg.staleCutoff(), nil
 }

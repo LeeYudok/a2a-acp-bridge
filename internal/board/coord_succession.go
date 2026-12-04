@@ -34,7 +34,7 @@ func (b *Board) SetDeputy(actor, deputy string, expectedTerm uint64) (Coordinato
 		cur.DeputyAssignedBy = actor
 		cur.DeputyUpdatedAt = now
 		cur.UpdatedAt = now
-		if err := b.saveCoordFile(cur); err != nil {
+		if err := b.saveCoordState(coordState{Coordinator: cur}); err != nil {
 			return err
 		}
 		out = *cloneCoordinator(cur)
@@ -72,7 +72,7 @@ func (b *Board) SetSuccessionOrder(actor string, order []string) (CoordinatorLea
 		}
 		cur.SuccessionOrder = cleaned
 		cur.UpdatedAt = nowSeconds()
-		if err := b.saveCoordFile(cur); err != nil {
+		if err := b.saveCoordState(coordState{Coordinator: cur}); err != nil {
 			return err
 		}
 		out = *cloneCoordinator(cur)
@@ -104,7 +104,7 @@ func (b *Board) SucceedCoordinator(agentID string, expectedTerm uint64, ttl time
 			return err
 		}
 		next := nextAssignedLease(cur, agentID, "succession", reason, ttl, now)
-		if err := b.saveCoordFile(&next); err != nil {
+		if err := b.saveCoordState(coordState{Coordinator: &next}); err != nil {
 			return err
 		}
 		out = *cloneCoordinator(&next)

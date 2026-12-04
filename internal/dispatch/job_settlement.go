@@ -161,6 +161,11 @@ func (d *Dispatcher) finishExhausted(r *jobRun, res jobTurn, state, reason strin
 	if d.failOver(r, reason, res.Response) {
 		return turnOutcome{}
 	}
+	if job, err := d.jobSnapshot(r.t.taskID); err == nil && job.Resume == board.ResumeSession && job.QuotaWaits < maxQuotaWaits {
+		if until := d.earliestCandidateCooldown("", job.Fallback); until > 0 {
+			return d.suspendUntilCooldown(r, res, until, reason)
+		}
+	}
 	content := strings.TrimSpace(res.Response + "\n\n" + reason)
 	out, err := d.closeJob(r, res, state, content, func(j *board.TaskJob) {
 		j.LastError = reason
@@ -172,4 +177,22 @@ func (d *Dispatcher) finishExhausted(r *jobRun, res jobTurn, state, reason strin
 		err = fmt.Errorf("%s", reason)
 	}
 	return turnOutcome{done: true, out: out, err: err}
+}
+
+func (d *Dispatcher) suspendUntilCooldown(r *jobRun, res jobTurn, until float64, reason string) turnOutcome {
+	task, uerr := d.Board.UpdateOwnedJob(r.t.taskID, runnerID, func(t *board.Task) error {
+		t.Job.Phase, t.Job.NotBefore, t.Job.FreshResume = board.JobSuspended, until, true
+		t.Job.QuotaWaits++
+		t.Job.LastError = "보류: " + reason + " — 대체 에이전트 쿨다운 해제(" + time.Unix(int64(until), 0).Format("2006-01-02 15:04:05") + ") 이후 다시 시도"
+		return nil
+	})
+	out := agyResult(r.agentID, r.t, res, "")
+	out.StopReason = "suspended"
+	if uerr != nil {
+		out.BoardWarning = uerr.Error()
+	} else {
+		d.notifyTask(r.sessionPolicy, task, "suspended", task.Job.LastError)
+	}
+	r.handOff = true
+	return turnOutcome{done: true, out: out}
 }

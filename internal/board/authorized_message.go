@@ -46,7 +46,7 @@ func (b *Board) SendParticipantMessage(ctx context.Context, from, to, content, i
 				state = "working"
 			}
 		}
-		message, err = addMessageReply(&st, from, resolvedTo, content, resolvedIntent, resolvedTask, state, "", replyTo, mode)
+		message, err = addMessageReply(&st, from, resolvedTo, content, resolvedIntent, resolvedTask, state, "", replyTo, "", mode)
 		if err != nil {
 			return err
 		}

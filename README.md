@@ -53,11 +53,11 @@ Any AI agent (Codex, Claude Code, AGY, Hermes, etc.) can orchestrate other agent
 - Check `agents[]` for `executable: true` and `executor.type` (`acp` | `codex` | `claude` | `pi` | `command`).
 - Check `coordinator_lease` to see if a coordinator already holds the lease.
 
-### Step 2: Claim coordinator lease (`a2a_coordinator_lease`)
-Claim the single coordinator lease so multiple agents do not overwrite each other's work (`expected_term: 0` when `vacant`).
-```json
-{"action": "claim", "agent_id": "codex", "expected_term": 0}
-```
+### Step 2: Coordinator assignment, handoff & succession (`a2a_coordinator_lease`)
+Only one coordinator holds the `coord.json` lease at a time (#105):
+- **Operator direct assignment**: `dok3orchestrator coord assign --by user -to codex -reason "Lead this batch"` (or HTTP `a2a/coord` with `A2A_PRIVILEGED_WRITE_TOKEN`) immediately assigns leadership and records `assigned_by: "user"`.
+- **Grant-only handoff**: The active coordinator transfers leadership via `handoff` (`expected_term` CAS). Non-coordinator `claim`/`force` requests are rejected.
+- **180s absence revocation & succession**: The leader sends heartbeats (`renew`/`heartbeat`, recommended every 60s; `hold_lease` renews while delegating). If no heartbeat arrives for `coordinator_absent_after` in `jobs.json` (default `180s`), the lease is marked `revoked: "absent"`, announced to all registered agents and `user`, and succeeded by (1) the designated deputy (`coord deputy`) if registered, available (not on cooldown, heartbeat-fresh), and `coordinator_capable: true`, else (2) the first eligible agent in the operator-approved priority list (`coord succession --by user` or `jobs.json` `coordinator_succession`), else (3) left vacant with an operator alert while in-flight jobs continue. Returning absent leaders cannot reclaim automatically.
 
 ### Step 3: Delegate work (`a2a_delegate_to_agent`)
 Use `a2a_delegate_to_agent` for any registered agent. Isolate parallel tasks by giving each worker its own `cwd` (git worktree).
@@ -146,9 +146,11 @@ The issue's initial rollout values are shown below. Add these fields to the corr
 
 | Agent | Availability | Resume at | Status reason | Coordinator capable |
 | --- | --- | --- | --- | --- |
-| Codex, codex-glm, codex-deepseek | `available` | | | `true` |
-| Claude | `limited` | `2026-11-23T02:00:00+09:00` | Claude API quota | |
-| AGY | `limited` | | Antigravity quota | |
+| `codex`, `codex-deepseek`, `pi` | `available` | | | `codex`: `true` |
+| `claude` | `limited` | `2026-11-23T02:00:00+09:00` | Claude API quota | |
+| `agy` | `limited` | | Antigravity quota | |
+
+`a2a_discover_agents` (`free_slots`) and `dok3orchestrator watch` (`watch/started`, `pool/slots`) report remaining slots strictly for actually registered cards (`agents.json` plus built-ins), so unregistered families in `pool.json` are excluded.
 
 ### Agent roles
 
@@ -177,7 +179,7 @@ dok3orchestrator checkpoint <task-id>
 dok3orchestrator restore <task-id> <checkpoint-commit>
 ```
 
-A group pins one commit for 2–16 workers. It records each admission or execution result and its task ID, so other workers' results remain available when one fails or pool capacity is exhausted. The monitor includes each grouped task's `group_id`. MCP offers `a2a_delegate_group`, `a2a_group_status`, `a2a_task_checkpoint`, and `a2a_restore_checkpoint`.
+A group pins one commit for 2–16 workers. **Independent tasks and reviews default to group delegation (#97).** `quorum` defaults to `jobs.json` `review_quorum` (default `2`), and `GroupResult` reports `quorum`, `succeeded`, `failed`, `pending`, `quorum_met`, `diverged`, `escalation`, `warning`, and registered-card `free_slots`. When a single read-only review delegation has peer candidates (`review_agents` or `default_fallback`) and `review_quorum >= 2`, it automatically expands into a parallel review group on the same commit and records all worker tasks under one `group_id`. Conflicting stances or judge verdicts escalate to the delegator with each reviewer's `EVIDENCE:` lines (#95). Single delegations whose prompt contains multiple independent items (2+ checklists, 2+ distinct issue numbers, or 3+ list items) trigger `parallel_split` (`warn` by default, `enforce` to reject, `off` to skip). It records each admission or execution result and its task ID, so other workers' results remain available when one fails or pool capacity is exhausted. The monitor includes each grouped task's `group_id`. MCP offers `a2a_delegate_group`, `a2a_group_status`, `a2a_task_checkpoint`, and `a2a_restore_checkpoint`.
 
 Checkpoint a completed, failed or canceled worktree after its writers have stopped. The checkpoint is a local Git commit reachable from `refs/dok3/checkpoints/`. It captures tracked and non-ignored untracked files at their current working-tree contents, including deletions. Restore creates a fresh worktree and task record using that commit. The source task must stay on the board. Once cleanup records the shared Git directory, restore can locate the checkpoint after worktree removal. Git submodule contents, ignored untracked files, process state, and CLI conversation history are outside the file checkpoint.
 
@@ -208,7 +210,7 @@ Every delegation (ACP, Codex, Claude, Pi and command executors) runs through the
 | `judge` / `-judge` | `auto` (default) or `off`. When a write job (not read-only) finishes without a `verify` command, another agent from `judge_agents` judges it read-only from the request, the final reply and `git status`/`git diff --stat`. For `VERDICT: DONE`, the judge must include an `EVIDENCE:` line with a command result, file excerpt or log it checked. A DONE without evidence is treated as CONTINUE. CONTINUE sends the remaining work back to the same session within `max_attempts`. If no candidate can provide a verdict, the job records that it skipped judging. See `job.verdict` and `job.verdict_evidence`. |
 | `require_evidence` | Default `true` (`jobs.json` `require_evidence`). When an agent job (any executor except one-shot command executors) ends with a reply that has no `EVIDENCE:` line, the same session is asked once more per attempt to add `EVIDENCE:` (file:line, command and result, commit SHA or URL) and `UNVERIFIED:` lines. If attempts run out, the job goes to `input-required`. A passing `verify` command is recorded as the evidence line, so verified completions are not asked again. The stored reply shows `evidence` (`present`, `weak` or `missing`). |
 | `hold_lease` / `-hold-lease` | While the job runs, renews the coordinator lease of the delegating agent before it expires. Renewal stops when the job ends. |
-| `prompt_contract` (`jobs.json`) | `enforce` (default) | Enforces the delegation-prompt contract (#98, #114). A write delegation must state 목표, 근거 자료, 범위, 금지 구역, 검증, 보고 형식; a review delegation additionally needs 대상 커밋 and 관점. Items are recognised as `## 목표` headers or `목표:` line prefixes. `enforce` rejects the delegation and lists the missing items, `warn` lets it through with a warning on the reply (`BoardWarning`), and `off` skips the check. The orchestrator also appends the autonomous execution contract (#114: do not ask the user before starting, route ambiguous scope/decisions to the current coordinator via `a2a_send_message`, escalate only user-required exceptions such as approval grade C), the verify command, and the EVIDENCE/UNVERIFIED report contract to the worker prompt (all backends), and `contract` artifacts on the job record the check result. Missing items are listed in Korean with `dok3orchestrator prompt-template task|review|investigate` as the empty-frame reference. |
+| `prompt_contract` (`jobs.json`) | `enforce` (default) | Enforces the delegation-prompt contract (#98). A write delegation must state 목표, 근거 자료, 범위, 금지 구역, 검증, 보고 형식; a review delegation additionally needs 대상 커밋 and 관점. Items are recognised as `## 목표` headers or `목표:` line prefixes. `enforce` rejects the delegation and lists the missing items, `warn` lets it through with a warning on the reply (`BoardWarning`), and `off` skips the check. The orchestrator also appends the verify command and the EVIDENCE/UNVERIFIED report contract to the worker prompt (all backends), and `contract` artifacts on the job record the check result. Missing items are listed in Korean with `dok3orchestrator prompt-template task|review|investigate` as the empty-frame reference. |
 
 Defaults live in `~/.local/share/dok3orchestrator/jobs.json` (override `A2A_JOBS_FILE`), for example `{"default_fallback":["agy","codex","claude"],"max_attempts":3,"judge":"auto","prompt_contract":"enforce"}`. Without `fallback`, a delegation uses `default_fallback` minus its own agent and any agent that cannot run; `fallback: "none"` turns it off. `judge_agents` defaults to `default_fallback`. Usage-limit errors (429, rate limit, quota, usage limit) do not use an attempt: the agent cools down for 30 minutes (board `cooldowns`), hand-offs skip agents that are cooling down, and with nowhere to go the job is suspended until `job.not_before` and resumed by the watcher.
 
@@ -224,6 +226,9 @@ Set `stall_timeout` in `jobs.json` to a positive duration such as `10m` (the def
 | `session_idle_ttl` | `"30m"` | Stops workers after the configured idle duration. `"0"` disables idle eviction. Active and queued ACP requests are protected. An evicted worker's session can be loaded again when the runtime supports it. |
 | `message_contract` | `"warn"` | Board message contract (#102). `delegate` needs goal, sources, ask, constraints and reply format labels. `review` and `reply` need a concrete `EVIDENCE:` block and an `UNVERIFIED:` line, must continue the asker's thread (`thread`), and need `DECISION:` when the question asked for one (`decision`). `warn` records `contract_missing` and returns `warnings`; `enforce` rejects those messages; `off` skips checks and scoring. `chat` and `sync` are never checked. |
 | `require_evidence` | `true` | See the `require_evidence` job option. |
+| `review_quorum` | `2` | Minimum distinct workers for automatic review groups, `a2a_delegate_group` default quorum, and parallel `judge` verification (#97). Set to `1` to allow single-reviewer mode. Conflicting verdicts/stances escalate to the delegator with `EVIDENCE:` lines. |
+| `review_agents` | `default_fallback` | Candidate reviewer order for automatic review groups (#97). Falls back to `default_fallback` when omitted. |
+| `parallel_split` | `"warn"` | Single-delegation guard for prompts containing multiple independent items (2+ checklists, 2+ distinct issues, or 3+ list items) (#97). `warn` attaches a warning and artifact recommending `a2a_delegate_group` with current free slots; `enforce` rejects the single delegation; `off` skips checks. |
 | `notify` | disabled | Sends job status notifications (`completed`, `failed`, `input-required`, `suspended`) via a registered backend (currently `notify_queue`). Delivery retries once on failure and logs errors without blocking job state transitions. Shutdown waits up to 5 seconds for pending notifications and cancels any remaining deliveries. |
 
 Example `jobs.json` notification configuration (`notify_queue` inserts into `doksamlabs.public.notify_queue` over `ssh pig` using base64-encoded values and routes to `discord:<project>` resolved from `git-common-dir` when `<project>` is a valid 1–32 character lowercase slug (`[a-z0-9_-]{1,32}`), falling back to `discord` otherwise; no webhook URLs or DB credentials are stored in `dok3orchestrator`):
@@ -254,7 +259,48 @@ Omit `states` to receive all four states, or restrict it (for example `["failed"
 
 When a writable job uses all its attempts and has a session, it enters `settling`. Up to two extra turns in that session can write `.dok3-settlement-<task-id>-<agent-id>.md` in the working directory. Each turn has a 90-second ceiling, and the regular attempt count stays the same. The handoff or final reply includes the filename when the file was saved. Archive any untracked settlement note you want to keep before running `cleanup-worktree`; the cleanup check protects it like other untracked files. With `resume=session`, recovery continues an interrupted settlement and uses any note already saved.
 
-`job.phase` is `running`, `settling`, `verifying`, `reconnecting`, `suspended`, `interrupted` or `done`. Jobs do not stop before the work is finished: a runtime error (worker exit, RPC failure) is retried after a back-off in the same session while attempts remain, and hitting the execution time limit (CLI `-timeout`, `AsyncTimeout`) suspends the job instead of cancelling it. A suspended job stays `working`; when its process ends, recovery continues it. Only an explicit cancel ends a job as `canceled`. Async jobs run in the server process and do not depend on the request connection. `serve-a2a` recovers jobs when it starts and then every `-recover-interval` (default 30s). To keep it running at all times on macOS, install it as a launchd user agent with `scripts/launchd-serve-a2a.sh install` (RunAtLoad, KeepAlive, token file `~/.local/share/dok3orchestrator/serve-a2a.token`, log `~/Library/Logs/dok3orchestrator/serve-a2a.log`, health check `GET /healthz` without a token); `status` and `uninstall` are also available. The MCP server does so when `A2A_RECOVER_JOBS=1`. `dok3orchestrator recover` runs recovery once and waits for resumed jobs. Recovery takes over `working` jobs whose process is gone. A job with `resume=session` and a recorded session reconnects to that ACP session and continues under the same task ID with a prompt that tells the agent to check prior progress and skip finished steps. A job stopped in the `verifying` phase reruns the check before it sends another turn. Recovery reconnects in the background, so it does not delay server start. A job that cannot reconnect, has `resume=manual`, or has used all attempts becomes `input-required` with phase `interrupted` and the reason in `job.last_error`. Recovery never takes over a job whose process is still alive, and every board change checks that the current process owns the job and that the task has not ended. Cancelled turns end as `canceled`, failed checks end as `failed`, and an empty reply without a check ends as `input-required`. `job.verified` is `true` only when the `verify` command passed. `hold_lease` requires the delegating agent to match the host-configured `A2A_AGENT_ID`. Codex, Claude and Pi resume by their session or thread ID; command executors have no session, so they are retried with the original request and cannot be resumed after a restart (they hand off to `fallback` instead). A host that is powered off cannot run jobs; recovery starts when the server starts again.
+`job.phase` is `running`, `settling`, `verifying`, `reconnecting`, `suspended`, `interrupted` or `done`. Jobs do not stop before the work is finished: a runtime error (worker exit, RPC failure) is retried after a back-off in the same session while attempts remain, and hitting the execution time limit (CLI `-timeout`, `AsyncTimeout`) suspends the job instead of cancelling it. A suspended job stays `working`; when its process ends or cooldown expires, recovery continues it. Only an explicit cancel (`a2a_task_status` with `state: "canceled"`) or completion ends a job.
+
+### Resident Daemon Mode (Recommended, #100)
+
+To keep delegated workers alive even when the caller session (Claude Code, Codex, AGY) disconnects or exits, run `serve-a2a` as a resident daemon and configure MCP clients in thin-client mode (`A2A_SERVER_URL` + `A2A_SERVER_TOKEN_FILE`):
+
+```sh
+# 1. Install and start the resident launchd daemon (macOS, RunAtLoad + KeepAlive)
+scripts/launchd-serve-a2a.sh install
+scripts/launchd-serve-a2a.sh status
+
+# 2. Register MCP clients to route delegation, status, and cancel through the daemon
+claude mcp add dok3orchestrator \
+  -e A2A_AGENT_ID=claude \
+  -e A2A_SERVER_URL=http://127.0.0.1:8765 \
+  -e A2A_SERVER_TOKEN_FILE=$HOME/.local/share/dok3orchestrator/serve-a2a.token \
+  -- ~/.local/bin/dok3orchestrator mcp
+
+codex mcp add \
+  --env A2A_AGENT_ID=codex \
+  --env A2A_SERVER_URL=http://127.0.0.1:8765 \
+  --env A2A_SERVER_TOKEN_FILE=$HOME/.local/share/dok3orchestrator/serve-a2a.token \
+  dok3orchestrator -- ~/.local/bin/dok3orchestrator mcp
+
+agy mcp add \
+  --env A2A_AGENT_ID=agy \
+  --env A2A_SERVER_URL=http://127.0.0.1:8765 \
+  --env A2A_SERVER_TOKEN_FILE=$HOME/.local/share/dok3orchestrator/serve-a2a.token \
+  dok3orchestrator -- ~/.local/bin/dok3orchestrator mcp
+```
+
+- **Thin-client fallback**: When `A2A_SERVER_URL` is configured, MCP forwards delegation (`a2a_delegate_to_*`, `acp_delegate_to_agy`, `a2a_delegate_group`), status/cancel (`a2a_task_status`, `a2a_group_status`), and `acp_session_control` to `serve-a2a` so worker processes belong to the daemon. If the daemon is unreachable, MCP logs a warning, attaches `daemon_warning`, and falls back to in-process execution. (Pass `A2A_PRIVILEGED_WRITE_TOKEN` on both daemon and client when delegating with `worktree_base` or `a2a_delegate_group` over HTTP.)
+- **Detached workers (`setsid`)**: Worker subprocesses run in their own Unix session/process group (`Setsid: true`), isolating them from parent terminal signals while explicit cancellation still terminates the entire worker group.
+- **Mission survivorship, stale recovery & coordinator handoff**:
+  - `a2a_delegate_group` supports `mission: true` (CLI `-mission`) so surviving group members automatically take over failed, killed, or rate-limited tasks under the same task ID and checkout.
+  - When all candidates are in quota cooldown, the job stays `suspended` (not counted as stale in `pool status`) and `serve-a2a` auto-resumes with the first candidate whose cooldown expires.
+  - If only one agent survives and no independent judge is available, completion appends an `UNVERIFIED` quorum notice and notifies the operator.
+  - When the original delegator is no longer the active coordinator (`coord.json`), completion/interruption results are delivered both as a `reply` to the original delegator (visible via `inbox`/`watch` on reconnect) and as a `sync` handoff to the active coordinator.
+  - `serve-a2a` recovery (`-recover-interval`, default 30s) claims orphan and stale `working` jobs (including live-PID heartbeat-stale ghosts), hands them off to surviving fallbacks, or transitions unrecoverable/jobless stale tasks to `input-required` with notification so stale ghosts do not accumulate.
+- **Reconnect check**: Run `dok3orchestrator status --mine` (or MCP `a2a_task_status({"mine": true})`) to view a single summary (`working`, `suspended`, `completed`, `input_required`, `failed`, `canceled`) and task list for all tasks you delegated.
+
+Async jobs run in the server process and do not depend on the request connection. `serve-a2a` recovers jobs when it starts and then every `-recover-interval` (default 30s). To keep it running at all times on macOS, install it as a launchd user agent with `scripts/launchd-serve-a2a.sh install` (RunAtLoad, KeepAlive, token file `~/.local/share/dok3orchestrator/serve-a2a.token`, log `~/Library/Logs/dok3orchestrator/serve-a2a.log`, health check `GET /healthz` without a token); `status` and `uninstall` are also available. The MCP server does so when `A2A_RECOVER_JOBS=1`. `dok3orchestrator recover` runs recovery once and waits for resumed jobs. Recovery takes over `working` jobs whose process is gone or whose heartbeat has gone stale. A job with `resume=session` and a recorded session reconnects to that ACP session and continues under the same task ID with a prompt that tells the agent to check prior progress and skip finished steps. A job stopped in the `verifying` phase reruns the check before it sends another turn. Recovery reconnects in the background, so it does not delay server start. A job that cannot reconnect, has `resume=manual`, or has used all attempts becomes `input-required` with phase `interrupted` and the reason in `job.last_error`. Recovery never takes over a job actively running in the same process or freshly heartbeating in a live runner, and every board change checks that the current process owns the job and that the task has not ended. Cancelled turns end as `canceled`, failed checks end as `failed`, and an empty reply without a check ends as `input-required`. `job.verified` is `true` only when the `verify` command passed. `hold_lease` requires the delegating agent to match the host-configured `A2A_AGENT_ID`. Codex, Claude and Pi resume by their session or thread ID; command executors have no session, so they are retried with the original request and cannot be resumed after a restart (they hand off to `fallback` instead). A host that is powered off cannot run jobs; recovery starts when the server starts again.
 
 ## 1. Architecture & Protocols
 
@@ -288,7 +334,7 @@ When a writable job uses all its attempts and has a session, it enters `settling
 | :--- | :--- | :--- | :--- |
 | `a2a_discover_agents` | List agent cards (`executable`, `executor`), named sessions, recent tasks, and warnings | — | — |
 | `a2a_pool` | Inspect or set per-family concurrency bounds (`status` \| `set`) | `action` | `family`, `min`, `max`, `max_total` |
-| `a2a_coordinator_lease` | Manage coordinator lease (`status` \| `claim` \| `renew` \| `handoff`) | `action` | `agent_id`, `expected_term`, `ttl_seconds`, `force`, `reason`, `to_agent`, `active_agents` |
+| `a2a_coordinator_lease` | Manage coordinator lease & succession (`status` \| `assign` \| `claim` \| `renew` \| `heartbeat` \| `handoff` \| `set_deputy` \| `set_succession` \| `check_absence`) | `action` | `agent_id`, `expected_term`, `ttl_seconds`, `reason`, `to_agent`, `active_agents`, `succession`, `availability`, `resume_at`, `status_reason` |
 | `a2a_delegate_to_agent` | Delegate to any registered agent (`pi`, `hermes`, `codex`, `claude`, `agy`, etc.) | `agent_id`, `prompt` | `session_name`, `session_id`, `thread_id`, `sandbox`, `permission_mode`, `mode`, `model`, `async`, `cwd`, `from_agent` |
 | `acp_delegate_to_agy` | Delegate directly to AGY (`agy acp`) | `prompt` | `session_name`, `session_id`, `mode`, `model`, `async`, `cwd`, `from_agent` |
 | `a2a_delegate_to_codex` | Delegate directly to Codex (`codex exec`) | `prompt` | `agent`, `session_name`, `thread_id`, `sandbox`, `async`, `cwd`, `from_agent` |
@@ -297,7 +343,7 @@ When a writable job uses all its attempts and has a session, it enters `settling
 | `acp_session_control` | Control live ACP sessions (`status` \| `cancel` \| `set_mode` \| `set_model` \| `close`) | `action` | `session`, `mode`, `model`, `cwd` |
 | `a2a_send_message` | Post a message to the shared board (`delegate` \| `review` \| `reply` \| `chat` \| `sync`). `reply_to` threads an answer into the original message's task; only the original recipient may reply (the operator `user` may reply to any message), and the answer always goes back to the original sender; replies are scored on four items (same task, `DECISION`, concrete `EVIDENCE`, `UNVERIFIED`) and the result is stored as `score`. Messages to finished tasks do not reopen them | `content` | `to_agent`, `from_agent`, `intent`, `task_id`, `reply_to` |
 | `a2a_receive_messages` | Read inbox messages for an agent or `user`. Returns at most 20 messages, the newest 20 by default (`order: "oldest"` picks the oldest), sorted oldest first, with `total` and `truncated` | `agent_id` | `unread_only`, `mark_read`, `order` |
-| `a2a_task_status` | Query task status/history or update state | — | `task_id`, `state` |
+| `a2a_task_status` | Query task status/history, filter delegated tasks (`mine=true`, `creator`, `assignee`, `state`), or update/cancel state (`state: "canceled"` stops active workers immediately) | — | `task_id`, `state`, `mine`, `creator`, `assignee`, `from_agent`, `limit` |
 
 ---
 

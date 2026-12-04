@@ -135,6 +135,9 @@ dok3orchestrator ask-claude -s review "直近コミットでエラーラップ�
 | `session_idle_ttl` | `"30m"` | 指定時間アイドル状態が続いたワーカーを終了します。`"0"` で無効になります。実行中や待機中の ACP リクエストがあるワーカーは保持します。 |
 | `message_contract` | `"warn"` | ボードメッセージ契約（#102）。`delegate` は目標・根拠資料・質問・制約・回答形式、`review`・`reply` は具体的な `EVIDENCE:` と `UNVERIFIED:` に加え、質問者のスレッドへの接続（`thread`）と、決定を求められた場合の `DECISION:`（`decision`）が必要です。`warn` は `contract_missing` を記録し `warnings` で知らせ、`enforce` は拒否し、`off` は検査・採点をしません。`chat`・`sync` は検査しません。 |
 | `require_evidence` | `true` | エージェントのジョブ（単発 command 実行器を除く）の最終回答に `EVIDENCE:` がなければ、同じセッションで根拠と `UNVERIFIED:` を再要求します（#95）。試行を使い切ると `input-required` です。`verify` が通れば、そのコマンドを根拠行として残します。 |
+| `review_quorum` | `2` | レビュー自動グループ委任・`a2a_delegate_group` 既定 quorum・並列 `judge` の最小人数（#97）。意見が割れた場合は各 `EVIDENCE:` を添えて委任者へエスカレーションします。 |
+| `review_agents` | `default_fallback` | レビュー自動グループの候補順序（#97）。未設定時は `default_fallback` を使用します。 |
+| `parallel_split` | `"warn"` | 独立項目が複数ある単一委任へのガード（#97）。`warn` は `a2a_delegate_group` 推奨と空きスロットを警告し、`enforce` は拒否し、`off` は無効化します。 |
 | `notify` | 無効 | ジョブの状態変化（`completed`・`failed`・`input-required`・`suspended`）を登録済みバックエンド（現在は `notify_queue`）で通知します。失敗時は 1 回だけ再試行し、ログのみに記録して状態遷移を妨げません。終了時は進行中の通知を最大 5 秒待機し、残りの送信をキャンセルします。 |
 
 `jobs.json` の通知設定例（`notify_queue` は `ssh pig` 経由で `doksamlabs.public.notify_queue` へ base64 で insert し、`git-common-dir` 基準のプロジェクト名が有効な 1–32 文字の小文字スラッグ（`[a-z0-9_-]{1,32}`）の場合は `discord:<project>` へ、無効な場合は `discord` へフォールバックして送ります。Webhook URL や DB 資格情報は保存しません）:

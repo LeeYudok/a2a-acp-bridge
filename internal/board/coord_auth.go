@@ -12,8 +12,6 @@ import (
 const DefaultHandoffAcceptTTL = 5 * time.Minute
 
 var (
-	// ErrCoordForbidden reports that the caller lacks authority for a coordinator mutation.
-	ErrCoordForbidden = errors.New("지휘권 변경 권한이 없음")
 	// ErrNoPendingHandoff reports that no handoff proposal is waiting for acceptance.
 	ErrNoPendingHandoff = errors.New("수락할 대기 중 지휘권 인계가 없음")
 	// ErrHandoffExpired reports that a pending handoff proposal has expired.
@@ -23,37 +21,6 @@ var (
 	// ErrIneligibleCandidate reports that no approved eligible successor matches #105 rules.
 	ErrIneligibleCandidate = errors.New("지휘권 승계·인계 자격을 충족하지 않음")
 )
-
-// AssignCoordinator directly assigns leadership as the operator ("user"), ending any active lease(#105·#107).
-func (b *Board) AssignCoordinator(actor, toAgent string, ttl time.Duration, reason string) (CoordinatorLease, error) {
-	if actor != OperatorAgent {
-		return CoordinatorLease{}, fmt.Errorf("actor=%s: %w", actor, ErrCoordForbidden)
-	}
-	if !isValidSlug(toAgent) || toAgent == OperatorAgent {
-		return CoordinatorLease{}, fmt.Errorf("%q: %w", toAgent, ErrInvalidAgentID)
-	}
-	if ttl <= 0 {
-		ttl = DefaultLeaseTTL
-	}
-	if err := b.ensureCoordMigrated(); err != nil {
-		return CoordinatorLease{}, err
-	}
-	var out CoordinatorLease
-	err := b.withCoordLock(func() error {
-		cur, _, err := b.loadCoordFile()
-		if err != nil {
-			return err
-		}
-		now := nowSeconds()
-		next := nextAssignedLease(cur, toAgent, actor, reason, ttl, now)
-		if err := b.saveCoordFile(&next); err != nil {
-			return err
-		}
-		out = *cloneCoordinator(&next)
-		return nil
-	})
-	return out, err
-}
 
 // ProposeHandoff records a pending handoff from the active coordinator to toAgent.
 // Leadership and term do not change until toAgent accepts at the same term(#107).
@@ -93,7 +60,7 @@ func (b *Board) ProposeHandoff(fromAgent, toAgent string, expectedTerm uint64, r
 			ExpiresAt:  now + acceptTTL.Seconds(),
 		}
 		cur.UpdatedAt = now
-		if err := b.saveCoordFile(cur); err != nil {
+		if err := b.saveCoordState(coordState{Coordinator: cur}); err != nil {
 			return err
 		}
 		out = *cloneCoordinator(cur)
@@ -126,7 +93,7 @@ func (b *Board) AcceptHandoff(toAgent string, expectedTerm uint64) (CoordinatorL
 			ttl = time.Duration(cur.PendingHandoff.TTLSeconds) * time.Second
 		}
 		next := nextAssignedLease(cur, toAgent, cur.PendingHandoff.FromAgent, cur.PendingHandoff.Reason, ttl, now)
-		if err := b.saveCoordFile(&next); err != nil {
+		if err := b.saveCoordState(coordState{Coordinator: &next}); err != nil {
 			return err
 		}
 		out = *cloneCoordinator(&next)
@@ -183,6 +150,7 @@ func nextAssignedLease(cur *CoordinatorLease, leader, assignedBy, reason string,
 		Term:             curTerm + 1,
 		LeaseUntil:       now + ttl.Seconds(),
 		UpdatedAt:        now,
+		LastHeartbeat:    now,
 		PreviousLeader:   prevLeader,
 		Reason:           strings.TrimSpace(reason),
 		ActiveAgents:     cleanAgents(active, leader),
