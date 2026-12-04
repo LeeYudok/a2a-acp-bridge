@@ -76,7 +76,7 @@ func TestJobNotifyStateFilterAndFailureIsolation(t *testing.T) {
 	fastNotifyRetry(t)
 
 	t.Run("completed filtered out when only failed and input-required enabled", func(t *testing.T) {
-		writeJobsConfig(t, `{"notify":{"enabled":true,"states":["failed","input-required"]}}`)
+		writeJobsOffContract(t, `{"notify":{"enabled":true,"states":["failed","input-required"]}}`)
 		rec := &recordingNotifier{}
 		d := newTestDispatcher(t, newMockPool(t))
 		d.Notifier = rec
@@ -92,7 +92,7 @@ func TestJobNotifyStateFilterAndFailureIsolation(t *testing.T) {
 	})
 
 	t.Run("failed verify sends failed notification", func(t *testing.T) {
-		writeJobsConfig(t, `{"notify":{"enabled":true,"states":["failed","input-required"]}}`)
+		writeJobsOffContract(t, `{"notify":{"enabled":true,"states":["failed","input-required"]}}`)
 		rec := &recordingNotifier{}
 		d := newTestDispatcher(t, newMockPool(t))
 		d.Notifier = rec
@@ -114,7 +114,7 @@ func TestJobNotifyStateFilterAndFailureIsolation(t *testing.T) {
 	})
 
 	t.Run("notify error retries once without blocking completion", func(t *testing.T) {
-		writeJobsConfig(t, `{"notify":{"enabled":true}}`)
+		writeJobsOffContract(t, `{"notify":{"enabled":true}}`)
 		rec := &recordingNotifier{fail: func(int) error { return errors.New("ssh down") }}
 		d := newTestDispatcher(t, newMockPool(t))
 		d.Notifier = rec
@@ -140,7 +140,7 @@ func TestJobNotifyStateFilterAndFailureIsolation(t *testing.T) {
 	})
 
 	t.Run("suspended and input-required transitions notify", func(t *testing.T) {
-		writeJobsConfig(t, `{"notify":{"enabled":true,"states":["suspended","input-required"]}}`)
+		writeJobsOffContract(t, `{"notify":{"enabled":true,"states":["suspended","input-required"]}}`)
 		rec := &recordingNotifier{}
 		d := newTestDispatcher(t, newMockPool(t))
 		d.Notifier = rec
@@ -187,7 +187,7 @@ func TestJobNotifyQueueViaFakeSSH(t *testing.T) {
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("FAKE_SSH_LOG", logFile)
 
-	writeJobsConfig(t, `{"notify":{"enabled":true,"backend":"notify_queue","states":["completed"]}}`)
+	writeJobsOffContract(t, `{"notify":{"enabled":true,"backend":"notify_queue","states":["completed"]}}`)
 	d := newTestDispatcher(t, newMockPool(t))
 	task := delegateAgy(t, d, map[string]any{"prompt": "hello notify_queue", "verify": "true"})
 	d.Wait()
@@ -204,4 +204,74 @@ func TestJobNotifyQueueViaFakeSSH(t *testing.T) {
 			t.Errorf("ssh 호출 인자에 %q 없음:\n%s", want, out)
 		}
 	}
+}
+
+func TestJobNotifyImmediateCloseCancelsDelivery(t *testing.T) {
+	fastNotifyRetry(t)
+	prevWait := notifyWaitTimeout
+	prevResolve := notifyResolveProject
+	notifyWaitTimeout = time.Millisecond
+	t.Cleanup(func() {
+		notifyWaitTimeout = prevWait
+		notifyResolveProject = prevResolve
+	})
+
+	policy := &jobsConfig{Notify: &notify.Config{Enabled: true}}
+
+	t.Run("immediate Close cancels pending notification before backend call", func(t *testing.T) {
+		release := make(chan struct{})
+		notifyResolveProject = func(ctx context.Context, cwd string) string {
+			<-release
+			return "dok3orchestrator"
+		}
+		rec := &recordingNotifier{}
+		d := newTestDispatcher(t, nil)
+		d.Notifier = rec
+		defer func() {
+			select {
+			case <-release:
+			default:
+				close(release)
+			}
+			d.notifyWG.Wait()
+		}()
+
+		d.sendJobNotify(policy, notify.Event{
+			TaskID: "task-close-1", Agent: "agy", State: notify.StateFailed, Cwd: d.DefaultCwd,
+		})
+		d.notifyMu.Lock()
+		hasCtx := d.notifyCtx != nil && d.notifyCancel != nil
+		d.notifyMu.Unlock()
+		if !hasCtx {
+			t.Fatal("sendJobNotify 반환 시점에 notifyCtx/notifyCancel 이 동기 초기화되지 않음")
+		}
+
+		d.Close()
+		if !errors.Is(d.notifyContext().Err(), context.Canceled) {
+			t.Fatalf("Close 후 notifyCtx.Err() = %v, want context.Canceled", d.notifyContext().Err())
+		}
+		close(release)
+		d.notifyWG.Wait()
+
+		if got := rec.calls.Load(); got != 0 {
+			t.Fatalf("Close 후 백엔드 알림이 호출됨: calls=%d, want 0", got)
+		}
+	})
+
+	t.Run("Close before sendJobNotify prevents delivery", func(t *testing.T) {
+		notifyResolveProject = notify.ResolveProject
+		rec := &recordingNotifier{}
+		d := newTestDispatcher(t, nil)
+		d.Notifier = rec
+
+		d.Close()
+		d.sendJobNotify(policy, notify.Event{
+			TaskID: "task-close-2", Agent: "agy", State: notify.StateFailed, Project: "dok3orchestrator",
+		})
+		d.notifyWG.Wait()
+
+		if got := rec.calls.Load(); got != 0 {
+			t.Fatalf("Close 이후 sendJobNotify 가 백엔드를 호출함: calls=%d, want 0", got)
+		}
+	})
 }

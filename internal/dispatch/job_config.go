@@ -30,6 +30,8 @@ type jobsConfig struct {
 	SessionIdleTTL     string          `json:"session_idle_ttl,omitempty"`
 	NotifyRaw          json.RawMessage `json:"notify,omitempty"`
 	Notify             *notify.Config  `json:"-"`
+	// PromptContract 는 위임 프롬프트 계약 검사 등급이다(#98): enforce(기본)·warn·off.
+	PromptContract string `json:"prompt_contract,omitempty"`
 	// MessageContract 는 보드 메시지 계약 모드다: warn(기본)·enforce·off(#102)
 	MessageContract string `json:"message_contract,omitempty"`
 	// RequireEvidence 는 위임 작업의 최종 답에 EVIDENCE 가 없을 때 같은 세션에 되물을지다. 기본 true(#95)
@@ -87,6 +89,11 @@ func loadJobsConfig() (jobsConfig, error) {
 	}
 	if _, err := cfg.idleTTL(); err != nil {
 		return jobsConfig{}, err
+	}
+	switch cfg.PromptContract {
+	case "", contractEnforce, contractWarn, contractOff:
+	default:
+		return jobsConfig{}, fmt.Errorf("jobs.json prompt_contract 는 %s·%s·%s 중 하나여야 합니다: %q", contractEnforce, contractWarn, contractOff, cfg.PromptContract)
 	}
 	if err := board.SetMessageContract(cfg.MessageContract); err != nil {
 		return jobsConfig{}, fmt.Errorf("jobs.json %w", err)

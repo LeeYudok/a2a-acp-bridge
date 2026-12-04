@@ -12,6 +12,7 @@ import (
 var (
 	notifyRetryDelay     = notify.DefaultRetryDelay
 	notifyAttemptTimeout = notify.DefaultTimeout
+	notifyResolveProject = notify.ResolveProject
 )
 
 // notifyJob 은 보드에 저장된 작업의 시작 시각을 읽어 상태 변화 알림을 비동기로 보낸다.
@@ -78,12 +79,22 @@ func (d *Dispatcher) sendJobNotify(policy *jobsConfig, ev notify.Event) {
 	ev.Summary = notify.Summarize(ev.Summary, notify.DefaultSummaryLimit)
 	retryDelay := notifyRetryDelay
 	attemptTimeout := notifyAttemptTimeout
+	resolveProject := notifyResolveProject
+	ctx := d.notifyContext()
+	if ctx.Err() != nil {
+		return
+	}
 	d.notifyWG.Add(1)
 	go func() {
 		defer d.notifyWG.Done()
-		ctx := d.notifyContext()
+		if ctx.Err() != nil {
+			return
+		}
 		if ev.Project == "" {
-			ev.Project = notify.ResolveProject(ctx, ev.Cwd)
+			ev.Project = resolveProject(ctx, ev.Cwd)
+		}
+		if ctx.Err() != nil {
+			return
 		}
 		if err := notify.Deliver(ctx, n, ev, retryDelay, attemptTimeout); err != nil {
 			log.Printf("dok3orchestrator notify failed (task=%s agent=%s state=%s): %v", ev.TaskID, ev.Agent, ev.State, err)
@@ -114,11 +125,12 @@ func (d *Dispatcher) notifyContext() context.Context {
 
 func (d *Dispatcher) cancelNotify() {
 	d.notifyMu.Lock()
+	if d.notifyCtx == nil {
+		d.notifyCtx, d.notifyCancel = context.WithCancel(context.Background())
+	}
 	cancel := d.notifyCancel
 	d.notifyMu.Unlock()
-	if cancel != nil {
-		cancel()
-	}
+	cancel()
 }
 
 func taskDuration(task board.Task) time.Duration {

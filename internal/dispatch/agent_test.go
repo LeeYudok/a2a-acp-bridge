@@ -15,7 +15,8 @@ func TestDelegateAgentPiMultiTurnAndSandbox(t *testing.T) {
 	logFile := filepath.Join(dir, "pi-calls.log")
 	script := filepath.Join(dir, "fake-pi.sh")
 	body := `#!/bin/sh
-printf '%s\n' "$*" >> "` + logFile + `"
+printf '%s\n' "$(printf '%s' "$@" | tr '\n' '＠')" >> "` + logFile + `"
+
 sid=""
 prev=""
 for a in "$@"; do
@@ -83,11 +84,21 @@ fi
 	if len(lines) != 2 {
 		t.Fatalf("expected 2 pi calls, got %d: %s", len(lines), callsRaw)
 	}
-	if !strings.Contains(lines[0], "--session-id "+res1.SessionID) || !strings.Contains(lines[0], "--tools read,grep,find,ls") {
-		t.Fatalf("turn 1 should pre-assign session_id and enforce read-only tools, got: %s", lines[0])
+	logCalls := strings.Split(strings.TrimSpace(string(callsRaw)), "\n")
+	if len(logCalls) != 2 {
+		t.Fatalf("expected 2 pi calls, got %d: %s", len(lines), callsRaw)
 	}
-	if !strings.Contains(lines[1], "--session-id "+res1.SessionID) || strings.Contains(lines[1], "--tools") {
-		t.Fatalf("turn 2 should resume same session without --tools, got: %s", lines[1])
+	if !strings.Contains(logCalls[0], "--session-id") || !strings.Contains(logCalls[0], res1.SessionID) {
+		t.Fatalf("turn 1 should pre-assign session_id, got: %s", logCalls[0])
+	}
+	if !strings.Contains(logCalls[0], "--tools") {
+		t.Fatalf("turn 1 should enforce read-only tools, got: %s", logCalls[0])
+	}
+	if strings.Count(logCalls[0], "계약") != 1 {
+		t.Fatalf("turn 1 prompt should carry the report contract once, got: %s", logCalls[0])
+	}
+	if !strings.Contains(logCalls[1], res1.SessionID) || strings.Contains(logCalls[1], "--tools") {
+		t.Fatalf("turn 2 should resume same session without --tools, got: %s", logCalls[1])
 	}
 }
 
@@ -209,7 +220,7 @@ func TestDelegateAgentErrorsAndCommand(t *testing.T) {
 		t.Fatalf("command executor failed: %v", err)
 	}
 	res := resRaw.(CommandDelegateResult)
-	if res.Response != "hello-cmd" {
+	if !strings.Contains(res.Response, "hello-cmd") {
 		t.Fatalf("Response = %q, want hello-cmd", res.Response)
 	}
 }

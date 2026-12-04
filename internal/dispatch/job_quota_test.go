@@ -88,7 +88,7 @@ func TestQuotaWaitsAreCapped(t *testing.T) {
 
 func TestFallbackNoneAsArrayDisablesChain(t *testing.T) {
 	writeCards(t, quotaCards)
-	writeJobsConfig(t, `{"default_fallback":["finisher"]}`)
+	writeJobsOffContract(t, `{"default_fallback":["finisher"]}`)
 	d := newTestDispatcher(t, nil)
 	task := delegateCard(t, d, map[string]any{"agent_id": "limited", "prompt": "일", "fallback": []any{"none"}, "async": true})
 	if len(task.Job.Fallback) != 0 || task.Job.Agent != "limited" {

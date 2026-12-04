@@ -173,6 +173,9 @@ func Deliver(ctx context.Context, n Notifier, ev Event, retryDelay, attemptTimeo
 	if n == nil {
 		return nil
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if attemptTimeout <= 0 {
 		attemptTimeout = DefaultTimeout
 	}
@@ -196,6 +199,9 @@ func Deliver(ctx context.Context, n Notifier, ev Event, retryDelay, attemptTimeo
 }
 
 func runAttempt(ctx context.Context, n Notifier, ev Event, timeout time.Duration) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	actx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	return n.Notify(actx, ev)

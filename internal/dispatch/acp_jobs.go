@@ -29,6 +29,8 @@ type jobRun struct {
 	t             agyTurn
 	prompt        string
 	sessionPolicy *jobsConfig
+	// contract 는 위임 프롬프트 계약 검사 결과다(#98). warn 경고는 응답과 완료 답장에 남긴다
+	contract PromptContractReport
 	// verifyFirst 는 검증 단계에서 멈춘 작업을 턴 없이 검증부터 잇게 한다
 	verifyFirst bool
 	// strict 는 턴마다 기록된 세션에 다시 붙고, 붙지 못하면 새 세션으로 넘어가지 않는다
@@ -49,6 +51,8 @@ func (d *Dispatcher) runJob(ctx context.Context, r jobRun) (AgyDelegateResult, e
 	}
 	r.configureSessionPool()
 	out, err := d.runJobLoop(ctx, &r)
+	// 프롬프트 계약 경고(#98)를 응답에 남긴다. 오류·대체 넘김 뒤 응답이라도 붙인다.
+	out.BoardWarning = joinWarnings(out.BoardWarning, r.contract.Warning)
 	out.Agent, out.Protocol, out.recovered = r.agentID, r.backend.protocol(), r.recovered
 	return out, err
 }
@@ -164,6 +168,7 @@ func (d *Dispatcher) runJobTurn(ctx context.Context, r *jobRun, job board.TaskJo
 	if job.UntilDone {
 		prompt = withDoneContract(prompt)
 	}
+	prompt = withContractAppendix(prompt, job.Verify) // 검증·보고 형식은 자동으로 붙인다(#98)
 	res, err := runWatchedTurn(ctx, r.backend, t, job, prompt, func(sid string) {
 		// 턴 시작 전에 세션 ID 를 기록해, 실행 중에도 작업 ID 로 ACP 세션을 찾을 수 있게 한다(#58).
 		// 첫 턴이 오류로 끊겨도 재시도가 같은 세션에 다시 붙도록 여기서 바로 기억한다(#67).
@@ -244,6 +249,10 @@ func (d *Dispatcher) closeJob(r *jobRun, res jobTurn, state, content string, mut
 	out := agyResult(r.agentID, r.t, res, "")
 	if state == "canceled" && strings.TrimSpace(content) == "" {
 		content = "(취소됨: 응답 없음)"
+	}
+	// 프롬프트 계약 경고(#98)는 완료 답장에도 남겨 위임자가 볼 수 있게 한다.
+	if r.contract.Warning != "" {
+		content = strings.TrimSpace(content + "\n\n" + r.contract.Warning)
 	}
 	keepSession := r.t.sessionName != ""
 	update := func(job *board.TaskJob) {

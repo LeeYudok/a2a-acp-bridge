@@ -112,9 +112,11 @@ func (b *Board) SendReplyContext(ctx context.Context, fromAgent, toAgent, conten
 		if err != nil {
 			return err
 		}
-		if previous, ok := findMessage(st.Messages, messageID); ok {
-			msg = previous
-			return nil
+		if messageID != "" {
+			if previous, ok := findMessage(st.Messages, messageID); ok {
+				msg = previous
+				return nil
+			}
 		}
 		if err := resolveReply(st.Messages, &msg, fromAgent == OperatorAgent); err != nil {
 			return err

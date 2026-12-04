@@ -16,7 +16,8 @@ func TestCodexWrapperRoutingAndPermission(t *testing.T) {
 	body := "#!/bin/sh\n" +
 		`test -z "$A2A_ALLOW_YOLO" && test -z "$A2A_PRIVILEGED_WRITE_TOKEN" || exit 1` + "\n" +
 		`printf '%s\n' '{"type":"thread.started","thread_id":"test-worker"}'` + "\n" +
-		`printf '{"type":"item.completed","item":{"type":"agent_message","text":"%s"}}\n' "$(printf '%s' "$*" | sed 's/"/\\\"/g')"` + "\n"
+		// 다중 줄 프롬프트(계약 부속서)도 JSON 문자열로 이스케이프해 내보낸다(#98).
+		`printf '{"type":"item.completed","item":{"type":"agent_message","text":"%s"}}\n' "$(printf '%s' "$*" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))' | sed 's/^"//;s/"$//')"` + "\n"
 	if err := os.WriteFile(wrapper, []byte(body), 0700); err != nil {
 		t.Fatal(err)
 	}

@@ -14,7 +14,7 @@ import (
 
 // 위임 작업의 최종 답에 EVIDENCE 가 없으면 같은 세션에서 근거를 다시 요구한다(#95 할 일 2)
 func TestJobAsksForEvidenceBeforeCompleting(t *testing.T) {
-	writeJobsConfig(t, `{"require_evidence":true}`)
+	writeJobsOffContract(t, `{"require_evidence":true}`)
 	d := newTestDispatcher(t, newMockPool(t))
 	task := delegateAgy(t, d, map[string]any{"prompt": "근거 붙이기 " + acptest.EvidenceOnAsk})
 	last := task.Messages[len(task.Messages)-1]
@@ -27,7 +27,7 @@ func TestJobAsksForEvidenceBeforeCompleting(t *testing.T) {
 }
 
 func TestJobWithoutEvidenceStopsForHuman(t *testing.T) {
-	writeJobsConfig(t, `{"require_evidence":true}`)
+	writeJobsOffContract(t, `{"require_evidence":true}`)
 	d := newTestDispatcher(t, newMockPool(t))
 	task := delegateAgy(t, d, map[string]any{"prompt": "근거 없이 끝내기", "max_attempts": float64(2), "fallback": "none"})
 	if task.State != "input-required" || !strings.Contains(task.Job.LastError, "EVIDENCE") {
@@ -36,7 +36,7 @@ func TestJobWithoutEvidenceStopsForHuman(t *testing.T) {
 }
 
 func TestRequireEvidenceFalseCompletesInOneTurn(t *testing.T) {
-	writeJobsConfig(t, `{"require_evidence":true}`)
+	writeJobsOffContract(t, `{"require_evidence":true}`)
 	d := newTestDispatcher(t, newMockPool(t))
 	task := delegateAgy(t, d, map[string]any{"prompt": "근거 검사 끄기", "require_evidence": false})
 	if task.State != "completed" || task.Job.Attempts != 1 || !task.Job.SkipEvidence {
@@ -50,7 +50,7 @@ func TestRequireEvidenceFalseCompletesInOneTurn(t *testing.T) {
 func TestSendMessageContractModesAndReplyTo(t *testing.T) {
 	ctx := context.Background()
 	t.Cleanup(func() { _ = board.SetMessageContract(board.ContractWarn) })
-	writeJobsConfig(t, `{"message_contract":"warn"}`)
+	writeJobsOffContract(t, `{"message_contract":"warn"}`)
 	d := newTestDispatcher(t, nil)
 	raw, err := d.CallTool(ctx, "a2a_send_message", map[string]any{"from_agent": "claude", "to_agent": "codex", "intent": "delegate", "content": "이거 해 줘"})
 	if err != nil {
@@ -83,7 +83,7 @@ func TestSendMessageContractModesAndReplyTo(t *testing.T) {
 		t.Fatal("reply_to 와 다른 task_id 를 받아들였다")
 	}
 
-	writeJobsConfig(t, `{"message_contract":"enforce"}`)
+	writeJobsOffContract(t, `{"message_contract":"enforce"}`)
 	if _, err := d.CallTool(ctx, "a2a_send_message", map[string]any{"from_agent": "codex", "to_agent": "claude", "intent": "review", "content": "LGTM"}); !errors.Is(err, board.ErrContractMissing) {
 		t.Fatalf("enforce 에서 근거 없는 review = %v", err)
 	}
@@ -91,7 +91,7 @@ func TestSendMessageContractModesAndReplyTo(t *testing.T) {
 		t.Fatalf("enforce 에서도 chat 은 보낸다: %v", err)
 	}
 
-	writeJobsConfig(t, `{"message_contract":"bogus"}`)
+	writeJobsOffContract(t, `{"message_contract":"bogus"}`)
 	raw, err = d.CallTool(ctx, "a2a_send_message", map[string]any{"from_agent": "codex", "to_agent": "claude", "intent": "chat", "content": "설정이 틀려도 보낸다"})
 	if err != nil || len(raw.(board.Message).Warnings) != 1 {
 		t.Fatalf("틀린 jobs.json 에서 전송 = %v, %v", raw, err)
@@ -100,7 +100,7 @@ func TestSendMessageContractModesAndReplyTo(t *testing.T) {
 
 // verify 가 통과한 완료는 오케스트레이터가 실행한 검증 명령을 근거로 남기고 다시 묻지 않는다(#118)
 func TestVerifiedCompletionRecordsEvidence(t *testing.T) {
-	writeJobsConfig(t, `{"require_evidence":true}`)
+	writeJobsOffContract(t, `{"require_evidence":true}`)
 	d := newTestDispatcher(t, newMockPool(t))
 	task := delegateAgy(t, d, map[string]any{"prompt": "검증으로 끝내기", "verify": "true"})
 	last := task.Messages[len(task.Messages)-1]
@@ -114,7 +114,7 @@ func TestVerifiedCompletionRecordsEvidence(t *testing.T) {
 
 // until_done 을 끈 에이전트 작업도 근거 없이 끝나면 되묻는다(#118). command 실행기만 예외다.
 func TestSingleTurnJobStillAsksForEvidence(t *testing.T) {
-	writeJobsConfig(t, `{"require_evidence":true}`)
+	writeJobsOffContract(t, `{"require_evidence":true}`)
 	d := newTestDispatcher(t, newMockPool(t))
 	task := delegateAgy(t, d, map[string]any{"prompt": "한 번에 " + acptest.EvidenceOnAsk, "until_done": false})
 	if task.State != "completed" || task.Job.Attempts != 2 || task.Messages[len(task.Messages)-1].Evidence != board.EvidencePresent {
@@ -124,7 +124,7 @@ func TestSingleTurnJobStillAsksForEvidence(t *testing.T) {
 
 // command 실행기(일회성 CLI)는 완료 계약을 모르므로 근거를 되묻지 않는다(#118)
 func TestCommandExecutorIsNotAskedForEvidence(t *testing.T) {
-	writeJobsConfig(t, `{"require_evidence":true}`)
+	writeJobsOffContract(t, `{"require_evidence":true}`)
 	dir := t.TempDir()
 	agentsFile := filepath.Join(dir, "agents.json")
 	if err := os.WriteFile(agentsFile, []byte(`[{"id":"echoer","name":"Echoer","endpoint":"echo","executor":{"type":"command","command":["/bin/echo"]}}]`), 0o600); err != nil {
@@ -136,7 +136,7 @@ func TestCommandExecutorIsNotAskedForEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res := raw.(CommandDelegateResult); res.Response != "hello-cmd" {
+	if res := raw.(CommandDelegateResult); !strings.HasPrefix(res.Response, "hello-cmd") {
 		t.Fatalf("Response = %q, want hello-cmd(되묻기 없이 한 번에 끝)", res.Response)
 	}
 }
