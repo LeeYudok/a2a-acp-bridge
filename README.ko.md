@@ -372,8 +372,12 @@ MCP 서버(`dok3orchestrator mcp`)는 아래 11개 도구를 노출한다.
 | `a2a_delegate_to_codex` | Codex(`codex exec`)에게 교차 코드 리뷰나 비대화형 작업을 맡길 때 | `prompt` | `session_name`, `thread_id`, `sandbox`, `async`, `cwd`, `from_agent` |
 | `a2a_delegate_to_claude` | Claude Code(`claude -p`)에게 교차 리뷰나 분석을 맡길 때 | `prompt` | `session_name`, `session_id`, `permission_mode`, `async`, `cwd`, `from_agent` |
 | `acp_session_control` | 상주 AGY 세션 상태를 보거나 실행 중 취소·모드 변경·모델 변경·종료할 때 | `action` | `session`, `mode`, `model`, `cwd` |
-| `a2a_send_message` | 에이전트 직접 실행 없이 공유 보드에 메시지·태스크만 남길 때 (`intent`: `delegate`/`review`/`reply`/`chat`/`sync`). `reply_to` 를 주면 원 메시지의 작업에 답을 잇는다. 답은 원 메시지의 수신자만 할 수 있고(운영자 `user` 는 어느 메시지에나 가능), 받는 사람은 원 발신자로 고정이다. 답은 4항목(같은 작업·`DECISION`·구체 `EVIDENCE`·`UNVERIFIED`)으로 채점해 `score` 에 남긴다. 끝난 작업에 남긴 메시지는 상태를 되돌리지 않는다 | `content` | `to_agent`, `from_agent`, `intent`, `task_id`, `reply_to` |
+| `a2a_send_message` | 에이전트 직접 실행 없이 공유 보드에 메시지·태스크만 남길 때 (`intent`: `delegate`/`review`/`reply`/`chat`/`sync`). `reply_to` 를 주면 원 메시지의 작업에 답을 잇는다. 답은 원 메시지의 수신자만 할 수 있고(운영자 `user` 는 어느 메시지에나 가능), 받는 사람은 원 발신자로 고정이다. 답은 4항목(같은 작업·`DECISION`·구체 `EVIDENCE`·`UNVERIFIED`)으로 채점해 `score` 에 남긴다. 끝난 작업에 남긴 메시지는 상태를 되돌리지 않는다. `to_session` 을 주면 등록한 대화형 창 하나로만 보낸다(#91) | `content` | `to_agent`, `from_agent`, `intent`, `task_id`, `reply_to`, `to_session` |
 | `a2a_receive_messages` | 특정 에이전트(내장·동적 에이전트 또는 `user`) 앞으로 온 메시지를 읽을 때. `mark_read: false` 면 읽음 처리하지 않는다 | `agent_id` | `unread_only`, `mark_read` |
+| `a2a_register_session` | 대화형 에이전트 창 하나를 세션 레지스트리에 등록할 때(#91). 돌려준 `session_id` 로 `a2a_wait_message` 를 띄운다 | `agent_id` | `session_id`, `workspace`, `from_agent` |
+| `a2a_list_sessions` | 등록된 대화형 세션 목록을 볼 때 | 없음 | `include_closed` |
+| `a2a_close_session` | 닫은 대화형 창을 대기 목록에서 뺄 때 | `session_id` | 없음 |
+| `a2a_wait_message` | 대상 앞으로 메시지가 올 때까지 보드를 폴링해 기다릴 때(Long-Poll). 대화형 창이 백그라운드 태스크로 띄워 두면 메시지 도착 시 사용자 입력 없이 깨어난다. 시간이 지나면 `timed_out: true` | 없음 | `session_id`, `agent_id`, `timeout_ms`, `timeout_seconds`, `unread_only`, `mark_read`, `from_agent` |
 | `a2a_task_status` | 특정 `task_id`의 진행 상태와 대화 내역을 조회하거나 상태를 바꿀 때 (`state`: `submitted`/`working`/`input-required`/`completed`/`failed`) | 없음 | `task_id`, `state` |
 
 `from_agent`는 등록된 에이전트 ID(내장 `agy`·`codex`·`claude`와 `agents.json` 의 동적 에이전트) 또는 `user` 다. 생략하면 2.4절의 순서로 정한다. `a2a_send_message`의 `to_agent`는 등록된 에이전트 ID 중 하나다. 동적 에이전트는 `A2A_AGENTS_FILE`(기본 `~/.local/share/dok3orchestrator/agents.json`)에 소문자 slug(`^[a-z0-9][a-z0-9-]{0,23}$`)로 추가한다. 파일이 깨져 있으면 경고 없이 동적 에이전트가 빠지니 `cards` 로 확인한다(#20). `a2a_task_status`는 `task_id`를 생략하면 최근 태스크 20건을 돌려준다.
@@ -556,7 +560,13 @@ dok3orchestrator watch
 dok3orchestrator watch -agent codex -interval 2s -timeout 5m
 dok3orchestrator watch -all
 
-# 11. A2A HTTP 서버 기동
+# 11. 대화형 창 자동 수신 (Long-Poll, #91) — 등록한 창은 메시지가 올 때까지 기다렸다가 깨어난다
+SID=$(dok3orchestrator dialog register -agent agy -workspace /path/to/repo | python3 -c 'import json,sys; print(json.load(sys.stdin)["session"]["session_id"])')
+dok3orchestrator wait -session "$SID" -timeout 5m       # 대화형 창의 백그라운드 태스크로 한 번 띄워 둔다
+dok3orchestrator send -from codex -to agy -to-session "$SID" -intent sync "이 창으로만 보내기"
+dok3orchestrator dialog list
+
+# 12. A2A HTTP 서버 기동
 dok3orchestrator serve-a2a -addr 127.0.0.1:8765
 ```
 
@@ -573,6 +583,8 @@ dok3orchestrator serve-a2a -addr 127.0.0.1:8765
 | `sessions`·`cancel`·`set-mode`·`set-model`·`close` | `-s`(또는 첫 위치 인자), `-mode`, `-model`, `-cwd`, `-timeout` |
 | `send` | `-from`, `-to`(기본 `codex`), `-intent`(기본 `delegate`), `-task-id` |
 | `inbox` | `-all`(읽은 메시지 포함), `-peek`(읽음 처리하지 않음), 위치 인자로 에이전트 ID 또는 `user` |
+| `wait` | `-session`(등록한 대화형 세션 ID), `-agent`(기본 `A2A_AGENT_ID`), `-timeout`(기본 `30s`, 최대 `10m`), `-all`, `-peek` |
+| `dialog` | `register`(`-agent`, `-session`, `-workspace`), `list`(`-all`), `close <세션 ID>` |
 | `coord` | 위치 인자 `status`·`claim`·`renew`·`handoff`, `-agent`(기본 `A2A_AGENT_ID`, 변경 시 필수), `-expected-term`(CAS 용 현재 term), `-ttl`(기본 60분), `-force`(만료 전 강제 승계, `-reason` 필요), `-reason`, `-to`(handoff 대상, 비우면 개방 이양), `-agents`(활성 에이전트 목록, 쉼표 구분) |
 | `watch` | `-agent`(기본 `A2A_AGENT_ID` 또는 `user`), `-interval`(기본 `1s`), `-all`, `-timeout`(기본 `0`, 종료 시그널까지) |
 | `serve-a2a` | `-addr`(기본 `127.0.0.1:8765`) |
@@ -602,6 +614,9 @@ dok3orchestrator serve-a2a -addr 127.0.0.1:8765
 | `acp/control` | `acp_session_control` |
 | `a2a/codex` | `a2a_delegate_to_codex` |
 | `a2a/claude` | `a2a_delegate_to_claude` |
+| `a2a/session` | `a2a_register_session` (#91) |
+| `a2a/sessions` | `a2a_list_sessions` |
+| `a2a/wait` | `a2a_wait_message` |
 | `a2a/pool` (또는 `a2a_pool`) | `a2a_pool` |
 | `tasks/send` | `a2a_send_message` |
 | `tasks/get` | `a2a_task_status` |
