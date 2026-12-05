@@ -332,18 +332,31 @@ Async jobs run in the server process and do not depend on the request connection
 
 | Tool | Purpose | Required | Optional |
 | :--- | :--- | :--- | :--- |
-| `a2a_discover_agents` | List agent cards (`executable`, `executor`), named sessions, recent tasks, and warnings | — | — |
+| `a2a_discover_agents` | List agent cards (`executable`, `executor`), named sessions, alive interactive sessions (5m heartbeat, `agent_sessions`), recent tasks, and warnings | — | `cwd`, `agent_id` |
+| `a2a_register_session` | Register or refresh (heartbeat) an interactive agent window (`agent`, `name`, `cwd`/`workspace`, `repo_root`, `last_seen_at`) | `agent_id` | `session_id`, `name`, `cwd`, `workspace`, `from_agent` |
+| `a2a_list_sessions` | List interactive agent sessions, optionally filtered by `cwd` (or git toplevel), `agent_id`, and `alive_only` | — | `include_closed`, `alive_only`, `agent_id`, `cwd` |
+| `a2a_close_session` | Mark an interactive session closed | `session_id` | — |
+| `a2a_wait_message` | Long-poll for messages addressed to `session_id` (plus agent broadcasts) | — | `session_id`, `agent_id`, `timeout_ms`, `timeout_seconds`, `unread_only`, `mark_read`, `from_agent` |
 | `a2a_pool` | Inspect or set per-family concurrency bounds (`status` \| `set`) | `action` | `family`, `min`, `max`, `max_total` |
 | `a2a_coordinator_lease` | Manage coordinator lease & succession (`status` \| `assign` \| `claim` \| `renew` \| `heartbeat` \| `handoff` \| `set_deputy` \| `set_succession` \| `check_absence`) | `action` | `agent_id`, `expected_term`, `ttl_seconds`, `reason`, `to_agent`, `active_agents`, `succession`, `availability`, `resume_at`, `status_reason` |
-| `a2a_delegate_to_agent` | Delegate to any registered agent (`pi`, `hermes`, `codex`, `claude`, `agy`, etc.) | `agent_id`, `prompt` | `session_name`, `session_id`, `thread_id`, `sandbox`, `permission_mode`, `mode`, `model`, `async`, `cwd`, `from_agent` |
-| `acp_delegate_to_agy` | Delegate directly to AGY (`agy acp`) | `prompt` | `session_name`, `session_id`, `mode`, `model`, `async`, `cwd`, `from_agent` |
-| `a2a_delegate_to_codex` | Delegate directly to Codex (`codex exec`) | `prompt` | `agent`, `session_name`, `thread_id`, `sandbox`, `async`, `cwd`, `from_agent` |
-| `a2a_delegate_to_claude` | Delegate directly to Claude Code (`claude -p`) | `prompt` | `session_name`, `session_id`, `permission_mode`, `async`, `cwd`, `from_agent` |
+| `a2a_delegate_to_agent` | Delegate to any registered agent (`pi`, `hermes`, `codex`, `claude`, `agy`, etc.). Passing `from_session` (or `A2A_SESSION_ID`) routes completion `reply` to `to_session` | `agent_id`, `prompt` | `session_name`, `session_id`, `thread_id`, `sandbox`, `permission_mode`, `mode`, `model`, `async`, `cwd`, `from_agent`, `from_session` |
+| `acp_delegate_to_agy` | Delegate directly to AGY (`agy acp`) | `prompt` | `session_name`, `session_id`, `mode`, `model`, `async`, `cwd`, `from_agent`, `from_session` |
+| `a2a_delegate_to_codex` | Delegate directly to Codex (`codex exec`) | `prompt` | `agent`, `session_name`, `thread_id`, `sandbox`, `async`, `cwd`, `from_agent`, `from_session` |
+| `a2a_delegate_to_claude` | Delegate directly to Claude Code (`claude -p`) | `prompt` | `session_name`, `session_id`, `permission_mode`, `async`, `cwd`, `from_agent`, `from_session` |
 | `a2a_agent_role` | List, set, or clear agent role labels | `action` | `agent`, `role` |
 | `acp_session_control` | Control live ACP sessions (`status` \| `cancel` \| `set_mode` \| `set_model` \| `close`) | `action` | `session`, `mode`, `model`, `cwd` |
-| `a2a_send_message` | Post a message to the shared board (`delegate` \| `review` \| `reply` \| `chat` \| `sync`). `reply_to` threads an answer into the original message's task; only the original recipient may reply (the operator `user` may reply to any message), and the answer always goes back to the original sender; replies are scored on four items (same task, `DECISION`, concrete `EVIDENCE`, `UNVERIFIED`) and the result is stored as `score`. Messages to finished tasks do not reopen them | `content` | `to_agent`, `from_agent`, `intent`, `task_id`, `reply_to` |
-| `a2a_receive_messages` | Read inbox messages for an agent or `user`. Returns at most 20 messages, the newest 20 by default (`order: "oldest"` picks the oldest), sorted oldest first, with `total` and `truncated` | `agent_id` | `unread_only`, `mark_read`, `order` |
+| `a2a_send_message` | Post a message to the shared board (`delegate` \| `review` \| `reply` \| `chat` \| `sync`). Optional `to_session` targets a registered interactive window (deriving `to_agent` if omitted, rejecting mismatches). `reply_to` threads an answer into the original message's task; only the original recipient may reply (the operator `user` may reply to any message), and the answer always goes back to the original sender; replies are scored on four items (same task, `DECISION`, concrete `EVIDENCE`, `UNVERIFIED`) and the result is stored as `score`. Messages to finished tasks do not reopen them | `content` | `to_agent`, `to_session`, `from_agent`, `intent`, `task_id`, `reply_to` |
+| `a2a_receive_messages` | Read inbox messages for an agent, `user`, or interactive `session_id` (returns session-addressed messages plus agent-wide broadcasts, refreshes heartbeat). Returns at most 20 messages, the newest 20 by default (`order: "oldest"` picks the oldest), sorted oldest first, with `total` and `truncated` | — | `agent_id`, `session_id`, `unread_only`, `mark_read`, `order` |
 | `a2a_task_status` | Query task status/history, filter delegated tasks (`mine=true`, `creator`, `assignee`, `state`), or update/cancel state (`state: "canceled"` stops active workers immediately) | — | `task_id`, `state`, `mine`, `creator`, `assignee`, `from_agent`, `limit` |
+
+### Interactive Session Collaboration (#89 · #91)
+
+When multiple interactive terminals (e.g., Claude Code and AGY) work in the same repository:
+1. Register each terminal with `a2a_register_session` (or `dok3orchestrator session register -agent claude -name main -cwd .`).
+2. Find peers touching the same repo via `a2a_discover_agents({"cwd": "."})` or `a2a_list_sessions({"cwd": ".", "alive_only": true})` (matches exact `cwd` or `git rev-parse --show-toplevel`).
+3. Send directly to one terminal with `a2a_send_message({"to_session": "<id>", ...})` or `dok3orchestrator send -to-session <id> "..."`.
+4. Receive own session messages plus agent broadcasts via `a2a_receive_messages({"session_id": "<id>"})`, `a2a_wait_message({"session_id": "<id>"})`, or `dok3orchestrator watch -session <id>` (which also sends periodic heartbeats).
+5. Pass `from_session` (CLI `-from-session` or `A2A_SESSION_ID`) when delegating so the task records `creator_session` and delivers completion `reply` messages to that session (`to_session`).
 
 ---
 

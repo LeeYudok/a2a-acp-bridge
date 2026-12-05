@@ -85,3 +85,44 @@ func TestWaitCmdWakesOnLateMessage(t *testing.T) {
 		t.Fatalf("wait 는 기본으로 읽음 처리해야 합니다: %+v", unread)
 	}
 }
+
+func TestSessionSubcommandSendInboxAndWatchSession(t *testing.T) {
+	d := &dispatch.Dispatcher{Board: board.New(filepath.Join(t.TempDir(), "board.json")), DefaultCwd: t.TempDir()}
+	ctx := context.Background()
+
+	// `session register` CLI 서브커맨드와 -name·-cwd 지원 확인(#89)
+	if err := dispatchSubcommand(ctx, d, d.DefaultCwd, "session", []string{"register", "-agent", "agy", "-name", "term-1", "-cwd", "/work/jex3"}); err != nil {
+		t.Fatalf("session register 실패: %v", err)
+	}
+	sessions, err := d.Board.ListAgentSessions(false)
+	if err != nil || len(sessions) != 1 || sessions[0].Name != "term-1" || sessions[0].Workspace != "/work/jex3" {
+		t.Fatalf("등록된 세션 불일치: %+v (err=%v)", sessions, err)
+	}
+	sid := sessions[0].SessionID
+
+	if err := dispatchSubcommand(ctx, d, d.DefaultCwd, "session", []string{"heartbeat", sid}); err != nil {
+		t.Fatalf("session heartbeat 실패: %v", err)
+	}
+	if err := dispatchSubcommand(ctx, d, d.DefaultCwd, "session", []string{"list", "-cwd", "/work/jex3", "-alive"}); err != nil {
+		t.Fatalf("session list 실패: %v", err)
+	}
+
+	// `send -to-session` 은 -to 없이도 세션의 에이전트(agy)로 전송된다.
+	if err := runSendCmd(ctx, d, []string{"-from", "claude", "-intent", "sync", "-to-session", sid, "세션 앞 CLI"}); err != nil {
+		t.Fatalf("send -to-session 실패: %v", err)
+	}
+	// `inbox -session` 은 위치 인자(agent_id) 없이도 자기 세션 메시지를 조회한다.
+	if err := runInboxCmd(ctx, d, []string{"-session", sid, "-peek"}); err != nil {
+		t.Fatalf("inbox -session 실패: %v", err)
+	}
+	// `watch -session` 은 등록된 세션을 검증하고 짧은 timeout 으로 정상 종료한다.
+	if err := runWatchCmd(ctx, d, []string{"-session", sid, "-interval", "20ms", "-timeout", "50ms"}); err != nil {
+		t.Fatalf("watch -session 실패: %v", err)
+	}
+	if err := runWatchCmd(ctx, d, []string{"-session", "sess-missing", "-timeout", "20ms"}); err == nil {
+		t.Fatal("등록되지 않은 -session 을 watch 가 받아들임")
+	}
+	if err := runWatchCmd(ctx, d, []string{"-session", sid, "-agent", "codex", "-timeout", "20ms"}); err == nil {
+		t.Fatal("-session 과 -agent 불일치를 watch 가 받아들임")
+	}
+}

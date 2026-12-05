@@ -25,20 +25,14 @@ func (d *Dispatcher) callSendMessage(ctx context.Context, args map[string]any) (
 	replyTo := strArg(args, "reply_to", "")
 	toSession := strArg(args, "to_session", "")
 	if toSession != "" {
-		registered, err := d.Board.ListAgentSessions(false)
+		sess, err := d.Board.ResolveAgentSession(toSession)
 		if err != nil {
-			return nil, fmt.Errorf("a2a_send_message: %w", err)
+			return nil, fmt.Errorf("a2a_send_message: to_session %s 는 등록되지 않은 대화형 세션입니다(a2a_list_sessions 로 확인하세요): %w", toSession, err)
 		}
-		known := false
-		for _, s := range registered {
-			if s.SessionID == toSession {
-				known = true
-				break
-			}
+		if to != "" && to != sess.Agent {
+			return nil, fmt.Errorf("a2a_send_message: to_session %s 의 에이전트는 %s 인데 to_agent=%s 입니다", toSession, sess.Agent, to)
 		}
-		if !known {
-			return nil, fmt.Errorf("a2a_send_message: to_session %s 는 등록되지 않은 대화형 세션입니다(a2a_list_sessions 로 확인하세요): %w", toSession, board.ErrAgentSessionNotFound)
-		}
+		to = sess.Agent
 	}
 	if replyTo != "" {
 		defaultIntent = "reply"

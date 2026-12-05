@@ -52,8 +52,8 @@ func runWaitCmd(ctx context.Context, d *dispatch.Dispatcher, rest []string) erro
 	return printResult(res, err)
 }
 
-// runDialogCmd 는 대화형 세션 레지스트리(register|list|close)를 다룬다(#91).
-// ACP 세션 제어(sessions·status·close)와 이름이 겹치지 않게 dialog 로 부른다.
+// runDialogCmd 는 대화형 세션 레지스트리(register|heartbeat|list|close)를 다룬다(#89·#91).
+// `dok3orchestrator session ...` 과 `dok3orchestrator dialog ...` 모두 이 경로를 탄다.
 func runDialogCmd(ctx context.Context, d *dispatch.Dispatcher, cwd string, rest []string) error {
 	action := "list"
 	if len(rest) > 0 && rest[0] != "" && rest[0][0] != '-' {
@@ -62,27 +62,14 @@ func runDialogCmd(ctx context.Context, d *dispatch.Dispatcher, cwd string, rest 
 	}
 	switch action {
 	case "register":
-		fs := flag.NewFlagSet("dialog register", flag.ContinueOnError)
-		agent := fs.String("agent", "", "에이전트 ID (기본: A2A_AGENT_ID)")
-		session := fs.String("session", "", "기존 세션 ID (생략하면 같은 에이전트·작업 폴더의 열린 세션 재사용 또는 새 발급)")
-		workspace := fs.String("workspace", cwd, "창의 작업 폴더")
-		if err := fs.Parse(rest); err != nil {
-			return err
-		}
-		agentID := *agent
-		if agentID == "" {
-			agentID = os.Getenv("A2A_AGENT_ID")
-		}
-		if agentID == "" {
-			return fmt.Errorf("dialog register: -agent 또는 A2A_AGENT_ID 가 필요합니다")
+		return runDialogRegister(ctx, d, cwd, rest)
+	case "heartbeat":
+		if len(rest) != 1 {
+			return fmt.Errorf("session heartbeat: 세션 ID 인자가 필요합니다")
 		}
 		cmdCtx, cancel := context.WithTimeout(ctx, defaultCommandTimeout)
 		defer cancel()
-		res, err := d.CallTool(cmdCtx, "a2a_register_session", map[string]any{
-			"agent_id":   agentID,
-			"session_id": *session,
-			"workspace":  *workspace,
-		})
+		res, err := d.Board.TouchAgentSessionContext(cmdCtx, rest[0])
 		return printResult(res, err)
 	case "close":
 		if len(rest) != 1 {
@@ -93,16 +80,60 @@ func runDialogCmd(ctx context.Context, d *dispatch.Dispatcher, cwd string, rest 
 		res, err := d.CallTool(cmdCtx, "a2a_close_session", map[string]any{"session_id": rest[0]})
 		return printResult(res, err)
 	case "list":
-		fs := flag.NewFlagSet("dialog list", flag.ContinueOnError)
-		includeClosed := fs.Bool("all", false, "닫힌 세션 포함")
-		if err := fs.Parse(rest); err != nil {
-			return err
-		}
-		cmdCtx, cancel := context.WithTimeout(ctx, defaultCommandTimeout)
-		defer cancel()
-		res, err := d.CallTool(cmdCtx, "a2a_list_sessions", map[string]any{"include_closed": *includeClosed})
-		return printResult(res, err)
+		return runDialogList(ctx, d, rest)
 	default:
-		return fmt.Errorf("dialog: 알 수 없는 동작입니다(register|list|close): %s", action)
+		return fmt.Errorf("session: 알 수 없는 동작입니다(register|heartbeat|list|close): %s", action)
 	}
+}
+
+func runDialogRegister(ctx context.Context, d *dispatch.Dispatcher, cwd string, rest []string) error {
+	fs := flag.NewFlagSet("session register", flag.ContinueOnError)
+	agent := fs.String("agent", "", "에이전트 ID (기본: A2A_AGENT_ID)")
+	name := fs.String("name", "", "세션 이름 (선택, 같은 레포의 여러 창을 구분할 때 사용)")
+	session := fs.String("session", "", "기존 세션 ID (생략하면 같은 에이전트·작업 폴더·이름의 열린 세션 재사용 또는 새 발급)")
+	workDir := fs.String("cwd", cwd, "창의 작업 폴더 또는 레포 경로")
+	workspace := fs.String("workspace", "", "창의 작업 폴더 (-cwd 별칭)")
+	if err := fs.Parse(rest); err != nil {
+		return err
+	}
+	agentID := *agent
+	if agentID == "" {
+		agentID = os.Getenv("A2A_AGENT_ID")
+	}
+	if agentID == "" {
+		return fmt.Errorf("session register: -agent 또는 A2A_AGENT_ID 가 필요합니다")
+	}
+	ws := *workDir
+	if explicitFlag(fs, "workspace", *workspace) != "" {
+		ws = *workspace
+	}
+	cmdCtx, cancel := context.WithTimeout(ctx, defaultCommandTimeout)
+	defer cancel()
+	res, err := d.CallTool(cmdCtx, "a2a_register_session", map[string]any{
+		"agent_id":   agentID,
+		"name":       *name,
+		"session_id": *session,
+		"workspace":  ws,
+	})
+	return printResult(res, err)
+}
+
+func runDialogList(ctx context.Context, d *dispatch.Dispatcher, rest []string) error {
+	fs := flag.NewFlagSet("session list", flag.ContinueOnError)
+	includeClosed := fs.Bool("all", false, "닫힌 세션 포함")
+	aliveOnly := fs.Bool("alive", false, "heartbeat 기준 살아 있는 세션만 조회(#89)")
+	agent := fs.String("agent", "", "특정 에이전트 세션만 조회")
+	cwdFilter := fs.String("cwd", "", "이 경로(또는 같은 git toplevel)에서 작업 중인 세션만 조회(#89)")
+	if err := fs.Parse(rest); err != nil {
+		return err
+	}
+	cmdCtx, cancel := context.WithTimeout(ctx, defaultCommandTimeout)
+	defer cancel()
+	res, err := d.CallTool(cmdCtx, "a2a_list_sessions", map[string]any{
+		"include_closed": *includeClosed,
+		"alive_only":     *aliveOnly,
+		"agent_id":       *agent,
+		"cwd":            *cwdFilter,
+	})
+	return printResult(res, err)
 }

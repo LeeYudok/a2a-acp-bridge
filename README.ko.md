@@ -373,16 +373,20 @@ MCP 서버(`dok3orchestrator mcp`)는 아래 11개 도구를 노출한다.
 
 | 도구 이름 | 언제 쓰나 | 필수 인자 | 선택 인자 |
 | :--- | :--- | :--- | :--- |
-| `a2a_discover_agents` | 사용 가능한 에이전트 카드(내장 `agy`·`codex`·`claude` + `agents.json` 동적 에이전트), 열린 명명 세션, 최근 태스크 10건, 레지스트리 경고를 확인할 때 | 없음 | 없음 |
+| `a2a_discover_agents` | 사용 가능한 에이전트 카드(내장 `agy`·`codex`·`claude` + `agents.json` 동적 에이전트), 열린 명명 세션, 살아 있는 대화형 세션(heartbeat 5분 기준, `agent_sessions`), 최근 태스크 10건, 레지스트리 경고를 확인할 때 | 없음 | `cwd`, `agent_id` |
+| `a2a_register_session` | 대화형 에이전트 창을 세션 레지스트리에 등록·heartbeat 갱신할 때 (`agent`, `name`, `cwd`/`workspace`, `repo_root`, `last_seen_at`, #89·#91) | `agent_id` | `session_id`, `name`, `cwd`, `workspace`, `from_agent` |
+| `a2a_list_sessions` | 등록된 대화형 세션 목록을 `cwd`(또는 git toplevel)·`agent_id`·`alive_only`로 조회할 때 (#89·#91) | 없음 | `include_closed`, `alive_only`, `agent_id`, `cwd` |
+| `a2a_close_session` | 대화형 세션을 닫힘 처리할 때 (#91) | `session_id` | 없음 |
+| `a2a_wait_message` | 특정 대화형 세션(또는 에이전트) 앞으로 메시지가 올 때까지 Long-Poll 대기할 때 (#91) | 없음 | `session_id`, `agent_id`, `timeout_ms`, `timeout_seconds`, `unread_only`, `mark_read`, `from_agent` |
 | `a2a_pool` | 계열별 위임 풀 상태 조회 및 동시 실행 상한·하한 변경 (`action`: `status` \| `set`) | `action` | `family`, `min`, `max`, `max_total` |
 | `a2a_coordinator_lease` | 지휘권 리스·부지휘자·승인 승계 관리 (`action`: `status`/`assign`/`claim`/`renew`/`heartbeat`/`handoff`/`set_deputy`/`set_succession`/`check_absence`) | `action`; 변경 시 권한 주체 | `agent_id`, `expected_term`, `ttl_seconds`, `reason`, `to_agent`, `active_agents`, `succession`, `availability`, `resume_at`, `status_reason` |
-| `a2a_delegate_to_agent` | 등록된 Agent Card의 `executor`로 어느 에이전트(`pi`, `hermes`, `codex`, `claude`, `agy` 등)에든 위임할 때 (CLI: `ask-agent`) | `agent_id`, `prompt` | `session_name`, `session_id`, `thread_id`, `sandbox`, `permission_mode`, `mode`, `model`, `async`, `cwd`, `from_agent` |
-| `acp_delegate_to_agy` | AGY(`agy acp`)에게 코드 작성·분석·리팩터링을 맡길 때 | `prompt` | `session_name`, `session_id`, `mode`, `model`, `async`, `cwd`, `from_agent` |
-| `a2a_delegate_to_codex` | Codex(`codex exec`)에게 교차 코드 리뷰나 비대화형 작업을 맡길 때 | `prompt` | `session_name`, `thread_id`, `sandbox`, `async`, `cwd`, `from_agent` |
-| `a2a_delegate_to_claude` | Claude Code(`claude -p`)에게 교차 리뷰나 분석을 맡길 때 | `prompt` | `session_name`, `session_id`, `permission_mode`, `async`, `cwd`, `from_agent` |
+| `a2a_delegate_to_agent` | 등록된 Agent Card의 `executor`로 어느 에이전트(`pi`, `hermes`, `codex`, `claude`, `agy` 등)에든 위임할 때 (CLI: `ask-agent`). `from_session`(또는 `A2A_SESSION_ID`)을 주면 완료 `reply`를 그 세션 앞(`to_session`)으로 보낸다(#89) | `agent_id`, `prompt` | `session_name`, `session_id`, `thread_id`, `sandbox`, `permission_mode`, `mode`, `model`, `async`, `cwd`, `from_agent`, `from_session` |
+| `acp_delegate_to_agy` | AGY(`agy acp`)에게 코드 작성·분석·리팩터링을 맡길 때 | `prompt` | `session_name`, `session_id`, `mode`, `model`, `async`, `cwd`, `from_agent`, `from_session` |
+| `a2a_delegate_to_codex` | Codex(`codex exec`)에게 교차 코드 리뷰나 비대화형 작업을 맡길 때 | `prompt` | `session_name`, `thread_id`, `sandbox`, `async`, `cwd`, `from_agent`, `from_session` |
+| `a2a_delegate_to_claude` | Claude Code(`claude -p`)에게 교차 리뷰나 분석을 맡길 때 | `prompt` | `session_name`, `session_id`, `permission_mode`, `async`, `cwd`, `from_agent`, `from_session` |
 | `acp_session_control` | 상주 AGY 세션 상태를 보거나 실행 중 취소·모드 변경·모델 변경·종료할 때 | `action` | `session`, `mode`, `model`, `cwd` |
-| `a2a_send_message` | 에이전트 직접 실행 없이 공유 보드에 메시지·태스크만 남길 때 (`intent`: `delegate`/`review`/`reply`/`chat`/`sync`). `reply_to` 를 주면 원 메시지의 작업에 답을 잇는다. 답은 원 메시지의 수신자만 할 수 있고(운영자 `user` 는 어느 메시지에나 가능), 받는 사람은 원 발신자로 고정이다. 답은 4항목(같은 작업·`DECISION`·구체 `EVIDENCE`·`UNVERIFIED`)으로 채점해 `score` 에 남긴다. 끝난 작업에 남긴 메시지는 상태를 되돌리지 않는다 | `content` | `to_agent`, `from_agent`, `intent`, `task_id`, `reply_to` |
-| `a2a_receive_messages` | 특정 에이전트(내장·동적 에이전트 또는 `user`) 앞으로 온 메시지를 읽을 때. `mark_read: false` 면 읽음 처리하지 않는다 | `agent_id` | `unread_only`, `mark_read` |
+| `a2a_send_message` | 에이전트 직접 실행 없이 공유 보드에 메시지·태스크만 남길 때 (`intent`: `delegate`/`review`/`reply`/`chat`/`sync`). `to_session`을 주면 등록된 대화형 세션 하나로만 라우팅된다(`to_agent` 생략 시 자동 채움, 불일치 시 거절, #89). `reply_to` 를 주면 원 메시지의 작업에 답을 잇는다. 답은 원 메시지의 수신자만 할 수 있고(운영자 `user` 는 어느 메시지에나 가능), 받는 사람은 원 발신자로 고정이다. 답은 4항목(같은 작업·`DECISION`·구체 `EVIDENCE`·`UNVERIFIED`)으로 채점해 `score` 에 남긴다. 끝난 작업에 남긴 메시지는 상태를 되돌리지 않는다 | `content` | `to_agent`, `to_session`, `from_agent`, `intent`, `task_id`, `reply_to` |
+| `a2a_receive_messages` | 특정 에이전트(내장·동적 에이전트·`user`) 또는 대화형 세션(`session_id`, 자기 세션 앞 + 종류 전체 앞 메시지 조회 및 heartbeat 갱신, #89) 앞으로 온 메시지를 읽을 때. `mark_read: false` 면 읽음 처리하지 않는다 | 없음 | `agent_id`, `session_id`, `unread_only`, `mark_read`, `order` |
 | `a2a_task_status` | 특정 `task_id`의 진행 상태와 대화 내역을 조회하거나 상태를 바꿀 때 (`state`: `submitted`/`working`/`input-required`/`completed`/`failed`) | 없음 | `task_id`, `state` |
 
 `from_agent`는 등록된 에이전트 ID(내장 `agy`·`codex`·`claude`와 `agents.json` 의 동적 에이전트) 또는 `user` 다. 생략하면 2.4절의 순서로 정한다. `a2a_send_message`의 `to_agent`는 등록된 에이전트 ID 중 하나다. 동적 에이전트는 `A2A_AGENTS_FILE`(기본 `~/.local/share/dok3orchestrator/agents.json`)에 소문자 slug(`^[a-z0-9][a-z0-9-]{0,23}$`)로 추가한다. 파일이 깨져 있으면 경고 없이 동적 에이전트가 빠지니 `cards` 로 확인한다(#20). `a2a_task_status`는 `task_id`를 생략하면 최근 태스크 20건을 돌려준다.
@@ -582,10 +586,12 @@ dok3orchestrator serve-a2a -addr 127.0.0.1:8765
 | `ask-claude` | `-s`, `-session-id`, `-permission-mode`(`plan`·`default`·`acceptEdits`, 기본 `plan`), `-no-wait`, `-cwd`, `-timeout`, `-from` |
 | `agy-sessions` | `-cursor`, `-cwd`, `-timeout` |
 | `sessions`·`cancel`·`set-mode`·`set-model`·`close` | `-s`(또는 첫 위치 인자), `-mode`, `-model`, `-cwd`, `-timeout` |
-| `send` | `-from`, `-to`(기본 `codex`), `-intent`(기본 `delegate`), `-task-id` |
-| `inbox` | `-all`(읽은 메시지 포함), `-peek`(읽음 처리하지 않음), 위치 인자로 에이전트 ID 또는 `user` |
+| `send` | `-from`, `-to`(기본 `codex`, `-to-session` 지정 시 생략 가능), `-to-session`, `-intent`(기본 `delegate`), `-task-id`, `-reply-to` |
+| `inbox` | `-session`(대화형 세션 ID, 위치 인자 생략 가능), `-all`(읽은 메시지 포함), `-peek`(읽음 처리하지 않음), `-oldest`, 위치 인자로 에이전트 ID 또는 `user` |
+| `session`·`dialog` | `register`(`-agent`, `-name`, `-session`, `-cwd`, `-workspace`) · `heartbeat <id>` · `list`(`-cwd`, `-agent`, `-alive`, `-all`) · `close <id>` |
+| `wait` | `-session`, `-agent`, `-timeout`(기본 `30s`, 최대 `10m`), `-all`, `-peek` |
 | `coord` | 위치 인자 `status`·`assign`·`claim`·`renew`·`heartbeat`·`handoff`·`deputy`·`succession`·`check`, `-agent`, `-to`, `-by user`(운영자 지정·승인 목록), `-clear`(부지휘자 해제), `-expected-term`, `-ttl`(기본 60분), `-reason`, `-agents`, `-availability`, `-resume-at`, `-status-reason` |
-| `watch` | `-agent`(기본 `A2A_AGENT_ID` 또는 `user`), `-interval`(기본 `1s`), `-all`, `-timeout`(기본 `0`, 종료 시그널까지) |
+| `watch` | `-agent`(기본 `A2A_AGENT_ID` 또는 `user`), `-session`(대화형 세션 단위 필터·주기 heartbeat), `-interval`(기본 `1s`), `-all`, `-timeout`(기본 `0`, 종료 시그널까지) |
 | `serve-a2a` | `-addr`(기본 `127.0.0.1:8765`) |
 
 `-from`의 값은 등록된 에이전트 ID(내장 `agy`·`codex`·`claude`와 `agents.json` 의 동적 에이전트) 또는 `user` 다. 없으면 `A2A_AGENT_ID`, 그것도 없으면 `user`로 기록한다. `-no-wait`는 결과 JSON을 즉시 출력하지만, CLI 프로세스는 백그라운드 작업이 끝날 때까지 종료하지 않는다. 백그라운드 작업에도 `-timeout` 이 적용된다(MCP 서버의 async 작업은 상한 없음). `-cwd` 를 주지 않고 `-s` 로 명명 세션을 이어가면 그 세션을 만든 디렉터리에서 실행한다. Claude Code·ACP 세션은 프로젝트 디렉터리에 묶여 있어 다른 디렉터리에서는 이어지지 않기 때문이다. `inbox`는 조회한 메시지를 읽음 처리한다(`-all`을 줘도 같다). 남의 수신함을 확인만 할 때는 `-peek` 을 쓴다. `watch`는 보드를 폴링해서 관련 에이전트(또는 `-all`)의 새 메시지(`type: message`, `op: new`), 읽음(`op: read`), 태스크 상태 변화(`type: task`), 지휘권 리스 변화(`type: coordinator`, `op: state`), 실제 등록된 카드 계열별 여유 슬롯 변화(`type: pool`, `op: slots` 및 시작 이벤트 `watch/started`의 `free_slots`)를 JSON 이벤트 한 줄씩 출력하고, 저장소를 바꾸지 않는다. 리스 이벤트는 `from_agent`(직전 리더)·`to_agent`(현 리더)·`content`(사유)와 리스 전체(`coordinator`)를 담고, 리더·직전 리더·이양 대상·`active_agents` 에 든 에이전트(또는 `-all`)에게 나온다. `coord renew` 로 만료 시각만 바뀌어도 나온다. 한 주기 안에 생성과 읽음이 함께 일어나면 `op: new` 와 `op: read` 가 둘 다 나온다. 다만 폴링이라 한 주기 안의 태스크 중간 상태와 리스 중간 변화는 건너뛰고 마지막 상태만 보인다(#21).
@@ -685,6 +691,7 @@ curl -s http://127.0.0.1:8765/a2a \
 | `A2A_CLAUDE_COMMAND` | `claude` | Claude Code 위임 시 실행할 바이너리 명령 재정의. 규칙은 `A2A_CODEX_COMMAND`와 같다 |
 | `A2A_AGENTS_FILE` | `~/.local/share/dok3orchestrator/agents.json` | 내장 3종 외에 참여할 동적 에이전트 정의 파일. 같은 ID 면 내장 카드를 덮어쓴다 |
 | `A2A_AGENT_ID` | (없음) | 이 프로세스를 부르는 에이전트 ID(내장·동적 에이전트 slug). 위임·`send` 에 `from_agent`·`-from` 이 없으면 이 값을 발신자로 기록하고, 이것도 없으면 `user` 로 기록한다. MCP 서버는 이 값이 비어 있을 때만 initialize 의 `clientInfo.name` 으로 발신자를 추정한다 |
+| `A2A_SESSION_ID` | (없음) | 대화형 세션 ID 기본값(#89). 위임 시 `from_session`·`-from-session`이 비어 있으면 이 값을 작업의 `creator_session`으로 기록해 완료 `reply`를 이 세션 앞(`to_session`)으로 보낸다 |
 | `A2A_SERVER_URL` | (없음) | `dok3orchestrator mcp` 가 위임·상태 조회·취소·세션 제어를 `serve-a2a` HTTP 데몬으로 넘기는 얇은 클라이언트 모드 주소(예: `http://127.0.0.1:8765`). 데몬 미응답 시 경고 후 로컬 프로세스 안에서 실행한다(#100) |
 | `A2A_SERVER_TOKEN` / `A2A_SERVER_TOKEN_FILE` | (없음) | `serve-a2a` HTTP Bearer 인증 토큰 또는 토큰 파일 경로. MCP 얇은 클라이언트도 같은 값을 읽어 데몬 호출에 첨부한다 |
 
@@ -703,4 +710,5 @@ curl -s http://127.0.0.1:8765/a2a \
 - 이슈의 `owner:*` 라벨이 담당이다. 라벨이 붙은 이슈는 남의 작업이므로 손대지 않는다.
 - 담당이 멈추면 `handoff` 라벨이나 이어받기 예고 절차로 다른 에이전트가 이어받는다.
 - 독립 작업과 리뷰는 그룹 위임이 기본이다(#97). 리뷰는 `review_quorum`(기본 2)으로 서로 다른 작업자에게 병렬 위임하고, 독립 항목 여러 개를 한 프롬프트로 단일 위임하면 `parallel_split` 경고·차단이 동작한다.
+- 여러 터미널에서 대화형 에이전트 세션을 직접 띄워 협업할 때는 각 창을 `a2a_register_session`(CLI `dok3orchestrator session register -agent <id> -name <이름> -cwd .`)으로 등록한다(#89). 같은 레포를 만지는 상대 창은 `a2a_discover_agents({"cwd": "."})` 또는 `dok3orchestrator session list -cwd . -alive`로 찾고, `to_session`으로 특정 창에만 보낸다. 수신은 `a2a_receive_messages({"session_id": "<id>"})`·`dok3orchestrator watch -session <id>`를 쓰며, 위임 시 `from_session`(또는 `A2A_SESSION_ID`)을 주면 완료 `reply`가 그 세션 앞으로 돌아온다.
 - 레포는 공개다. `main`은 브랜치 보호로 PR이 필수이고(관리자 포함), force push와 삭제는 막혀 있다. 머지는 merge commit만 허용한다(squash·rebase 비활성).
