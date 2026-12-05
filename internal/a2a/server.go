@@ -87,7 +87,14 @@ func NewMux(d *dispatch.Dispatcher) *http.ServeMux {
 	mux := http.NewServeMux()
 	monitorSnapshots := &monitorCache{}
 	handleCards := func(w http.ResponseWriter, r *http.Request) {
-		res, err := d.CallTool(r.Context(), "a2a_discover_agents", map[string]any{})
+		params := map[string]any{}
+		if cwd := r.URL.Query().Get("cwd"); cwd != "" {
+			params["cwd"] = cwd
+		}
+		if agentID := r.URL.Query().Get("agent_id"); agentID != "" {
+			params["agent_id"] = agentID
+		}
+		res, err := d.CallTool(r.Context(), "a2a_discover_agents", params)
 		if err != nil {
 			status := dispatchErrorStatus(err, http.StatusInternalServerError)
 			writeJSON(w, status, map[string]any{"error": err.Error()})

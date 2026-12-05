@@ -52,20 +52,21 @@ type Message struct {
 
 // Task 는 공유 A2A 작업 단위다
 type Task struct {
-	GroupID    string        `json:"group_id,omitempty"`
-	Worktree   *TaskWorktree `json:"worktree,omitempty"`
-	Job        *TaskJob      `json:"job,omitempty"`
-	Queue      *TaskQueue    `json:"queue,omitempty"`
-	TaskID     string        `json:"task_id"`
-	Creator    string        `json:"creator"`
-	Assignee   string        `json:"assignee"`
-	Title      string        `json:"title"`
-	State      string        `json:"state"`
-	SessionRef string        `json:"session_ref"`
-	Artifacts  []Artifact    `json:"artifacts"`
-	Messages   []Message     `json:"messages,omitempty"`
-	CreatedAt  float64       `json:"created_at"`
-	UpdatedAt  float64       `json:"updated_at"`
+	GroupID        string        `json:"group_id,omitempty"`
+	Worktree       *TaskWorktree `json:"worktree,omitempty"`
+	Job            *TaskJob      `json:"job,omitempty"`
+	Queue          *TaskQueue    `json:"queue,omitempty"`
+	TaskID         string        `json:"task_id"`
+	Creator        string        `json:"creator"`
+	CreatorSession string        `json:"creator_session,omitempty"`
+	Assignee       string        `json:"assignee"`
+	Title          string        `json:"title"`
+	State          string        `json:"state"`
+	SessionRef     string        `json:"session_ref"`
+	Artifacts      []Artifact    `json:"artifacts"`
+	Messages       []Message     `json:"messages,omitempty"`
+	CreatedAt      float64       `json:"created_at"`
+	UpdatedAt      float64       `json:"updated_at"`
 }
 
 // NamedSession 은 acpx 스타일의 이름 기반 영속 세션 레코드다
@@ -230,7 +231,13 @@ func (b *Board) recordMessage(ctx context.Context, fromAgent, toAgent, content, 
 				}
 			}
 		}
-		msg, err = addMessage(&st, fromAgent, toAgent, content, intent, taskID, state, session)
+		toSession := ""
+		if intent == "reply" && taskID != "" {
+			if i := findTask(st.Tasks, taskID); i >= 0 {
+				toSession = st.Tasks[i].CreatorSession
+			}
+		}
+		msg, err = addMessageReply(&st, fromAgent, toAgent, content, intent, taskID, state, session, "", toSession, MessageContract())
 		if err != nil {
 			return err
 		}
