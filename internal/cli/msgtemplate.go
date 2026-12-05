@@ -46,6 +46,24 @@ EVIDENCE:
 
 UNVERIFIED: <확인 못 한 것과 이유, 없으면 없음>
 `,
+	"request_work": `에이전트: <agent_id>
+세션: <session_name>
+할 수 있는 일: 구현, 리뷰, 조사
+남은 사용량: <알 수 있는 범위, 예: 80% 또는 unknown>
+진행 중 작업 수: 0
+미완 항목: <원래 작업의 리뷰 지적·UNVERIFIED, 없으면 없음>
+`,
+	"rollcall": `상태: <working | idle | blocked>
+지금 하는 일: <현재 작업 또는 결과 지점>
+막힌 것: <막힌 이유, 없으면 없음>
+남은 사용량: <예: 80% 또는 unknown>
+미완 항목: <원래 작업의 미완 항목, 없으면 없음>
+
+EVIDENCE:
+- <직접 확인한 파일:줄, 명령 결과, 커밋 SHA>
+
+UNVERIFIED: <확인 못 한 것과 이유, 없으면 없음>
+`,
 }
 
 func runMsgTemplateCmd(rest []string) error {

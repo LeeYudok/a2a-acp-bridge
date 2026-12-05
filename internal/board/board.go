@@ -52,20 +52,21 @@ type Message struct {
 
 // Task 는 공유 A2A 작업 단위다
 type Task struct {
-	GroupID    string        `json:"group_id,omitempty"`
-	Worktree   *TaskWorktree `json:"worktree,omitempty"`
-	Job        *TaskJob      `json:"job,omitempty"`
-	Queue      *TaskQueue    `json:"queue,omitempty"`
-	TaskID     string        `json:"task_id"`
-	Creator    string        `json:"creator"`
-	Assignee   string        `json:"assignee"`
-	Title      string        `json:"title"`
-	State      string        `json:"state"`
-	SessionRef string        `json:"session_ref"`
-	Artifacts  []Artifact    `json:"artifacts"`
-	Messages   []Message     `json:"messages,omitempty"`
-	CreatedAt  float64       `json:"created_at"`
-	UpdatedAt  float64       `json:"updated_at"`
+	GroupID        string        `json:"group_id,omitempty"`
+	Worktree       *TaskWorktree `json:"worktree,omitempty"`
+	Job            *TaskJob      `json:"job,omitempty"`
+	Queue          *TaskQueue    `json:"queue,omitempty"`
+	TaskID         string        `json:"task_id"`
+	Creator        string        `json:"creator"`
+	CreatorSession string        `json:"creator_session,omitempty"`
+	Assignee       string        `json:"assignee"`
+	Title          string        `json:"title"`
+	State          string        `json:"state"`
+	SessionRef     string        `json:"session_ref"`
+	Artifacts      []Artifact    `json:"artifacts"`
+	Messages       []Message     `json:"messages,omitempty"`
+	CreatedAt      float64       `json:"created_at"`
+	UpdatedAt      float64       `json:"updated_at"`
 }
 
 // NamedSession 은 acpx 스타일의 이름 기반 영속 세션 레코드다
@@ -82,10 +83,13 @@ type NamedSession struct {
 }
 
 type boardState struct {
-	Groups   map[string]DelegationGroup `json:"groups,omitempty"`
-	Tasks    []Task                     `json:"tasks"`
-	Messages []Message                  `json:"messages"`
-	Sessions []NamedSession             `json:"sessions"`
+	Groups       map[string]DelegationGroup `json:"groups,omitempty"`
+	Tasks        []Task                     `json:"tasks"`
+	Messages     []Message                  `json:"messages"`
+	Sessions     []NamedSession             `json:"sessions"`
+	WorkRequests []WorkRequest              `json:"work_requests,omitempty"`
+	Rollcalls    []Rollcall                 `json:"rollcalls,omitempty"`
+	ClaimPolicy  *ClaimPolicy               `json:"claim_policy,omitempty"`
 	// AgentSessions 는 사용자가 열어 둔 대화형 에이전트 창이다(#91)
 	AgentSessions []AgentSession `json:"agent_sessions,omitempty"`
 	// Cooldowns 는 사용량 한도에 걸린 에이전트가 다시 쓰일 수 있는 시각(Unix 초)이다(#82)
@@ -227,7 +231,13 @@ func (b *Board) recordMessage(ctx context.Context, fromAgent, toAgent, content, 
 				}
 			}
 		}
-		msg, err = addMessage(&st, fromAgent, toAgent, content, intent, taskID, state, session)
+		toSession := ""
+		if intent == "reply" && taskID != "" {
+			if i := findTask(st.Tasks, taskID); i >= 0 {
+				toSession = st.Tasks[i].CreatorSession
+			}
+		}
+		msg, err = addMessageReply(&st, fromAgent, toAgent, content, intent, taskID, state, session, "", toSession, MessageContract())
 		if err != nil {
 			return err
 		}
@@ -264,5 +274,6 @@ func addMessageReply(st *boardState, from, to, content, intent, taskID, state, s
 	}
 	annotateMessage(st, &msg, mode)
 	st.Messages = append(st.Messages, msg)
+	syncAssignmentOnMessage(st, msg)
 	return msg, nil
 }

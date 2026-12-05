@@ -88,14 +88,17 @@ type Coordinator struct {
 
 // Snapshot is a read-only monitoring response. Empty collections are encoded as [].
 type Snapshot struct {
-	Coordinator       *Coordinator     `json:"coordinator,omitempty"`
-	Pool              board.PoolStatus `json:"pool"`
-	GeneratedAt       string           `json:"generated_at"`
-	StaleAfterSeconds int              `json:"stale_after_seconds"`
-	Agents            []Agent          `json:"agents"`
-	Tasks             []Task           `json:"tasks"`
-	Sessions          []Session        `json:"sessions"`
-	Scheduler         *Scheduler       `json:"scheduler,omitempty"`
+	Coordinator         *Coordinator     `json:"coordinator,omitempty"`
+	Pool                board.PoolStatus `json:"pool"`
+	GeneratedAt         string           `json:"generated_at"`
+	StaleAfterSeconds   int              `json:"stale_after_seconds"`
+	IdleSessionCount    int              `json:"idle_session_count"`
+	Agents              []Agent          `json:"agents"`
+	Tasks               []Task           `json:"tasks"`
+	Sessions            []Session        `json:"sessions"`
+	PendingWorkRequests []WorkRequest    `json:"pending_work_requests"`
+	Rollcalls           []Rollcall       `json:"rollcalls"`
+	Scheduler           *Scheduler       `json:"scheduler,omitempty"`
 }
 
 // Capture reads the shared board without changing it and builds a monitoring snapshot.
@@ -121,11 +124,13 @@ func Build(raw board.Snapshot, cards []agents.Card, now time.Time, staleAfter ti
 	}
 	now = now.UTC()
 	out := Snapshot{
-		GeneratedAt:       now.Format(time.RFC3339Nano),
-		StaleAfterSeconds: int(staleAfter / time.Second),
-		Agents:            make([]Agent, 0, len(cards)),
-		Tasks:             make([]Task, 0, min(len(raw.Tasks), taskLimit)),
-		Sessions:          make([]Session, 0, min(len(raw.Sessions), sessionLimit)),
+		GeneratedAt:         now.Format(time.RFC3339Nano),
+		StaleAfterSeconds:   int(staleAfter / time.Second),
+		Agents:              make([]Agent, 0, len(cards)),
+		Tasks:               make([]Task, 0, min(len(raw.Tasks), taskLimit)),
+		Sessions:            make([]Session, 0, min(len(raw.Sessions), sessionLimit)),
+		PendingWorkRequests: buildPendingWorkRequests(raw.WorkRequests, now),
+		Rollcalls:           buildRollcalls(raw.Rollcalls, now),
 	}
 
 	tasks := append([]board.Task(nil), raw.Tasks...)
@@ -225,6 +230,7 @@ func Build(raw board.Snapshot, cards []agents.Card, now time.Time, staleAfter ti
 		}
 		return out.Agents[i].ID < out.Agents[j].ID
 	})
+	out.IdleSessionCount = countIdleSessions(out.Agents, sessions, tasks, now, staleAfter)
 	return out
 }
 
