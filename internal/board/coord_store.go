@@ -145,6 +145,11 @@ func cloneCoordinator(lease *CoordinatorLease) *CoordinatorLease {
 	copied := *lease
 	copied.ActiveAgents = slices.Clone(lease.ActiveAgents)
 	copied.Warnings = slices.Clone(lease.Warnings)
+	copied.SuccessionOrder = slices.Clone(lease.SuccessionOrder)
+	if lease.PendingHandoff != nil {
+		pending := *lease.PendingHandoff
+		copied.PendingHandoff = &pending
+	}
 	return &copied
 }
 

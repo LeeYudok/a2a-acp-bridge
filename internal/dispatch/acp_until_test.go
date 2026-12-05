@@ -68,7 +68,9 @@ func TestVerifyWaitsForDoneMarker(t *testing.T) {
 
 func TestVerifyDeadlineKeepsVerifyingPhase(t *testing.T) {
 	d := newTestDispatcher(t, newMockPool(t))
-	d.AsyncTimeout = 1200 * time.Millisecond
+	// 모의 ACP 워커 기동(세션 생성)보다 충분히 길고, 검증(sleep 5)보다 짧게 잡아 상한이 검증 중에 걸리게 한다.
+	// 300~1200ms 는 부하에 따라 세션이 생기기 전에 상한이 걸려 단계가 suspended 로 흘러간다.
+	d.AsyncTimeout = 3 * time.Second
 	task := delegateAgy(t, d, map[string]any{"prompt": "검증 오래", "verify": "sleep 5", "max_attempts": float64(2), "async": true})
 	if task.State != "working" || task.Job.Phase != board.JobVerifying || task.Job.Runner != "" || task.Job.Attempts != 1 {
 		t.Fatalf("검증 중 시간 상한 = %s/%s/%q/%d, 원하는 값 working/verifying/빈 runner/1", task.State, task.Job.Phase, task.Job.Runner, task.Job.Attempts)
@@ -98,7 +100,8 @@ func TestDeadlineWithManualResumeNeedsReview(t *testing.T) {
 
 func TestDeadlineSuspendsAndRecoveryResumes(t *testing.T) {
 	d := newTestDispatcher(t, newMockPool(t))
-	d.AsyncTimeout = 800 * time.Millisecond
+	// 모의 ACP 워커 기동보다 긴 상한을 줘야 상한이 턴 진행 중에 걸린다(짧으면 세션 생성 전에 걸린다).
+	d.AsyncTimeout = 3 * time.Second
 	task := delegateAgy(t, d, map[string]any{"prompt": "오래 " + acptest.HoldPrompt, "async": true})
 	if task.State != "working" || task.Job.Phase != board.JobSuspended {
 		t.Fatalf("시간 상한 뒤 = %s/%s, 원하는 값 working/suspended", task.State, task.Job.Phase)

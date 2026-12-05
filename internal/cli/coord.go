@@ -46,6 +46,7 @@ func runCoordAction(ctx context.Context, d *dispatch.Dispatcher, action string, 
 	ttl := fs.Duration("ttl", board.DefaultLeaseTTL, "리스 유효 시간 (예: 60m, 15m)")
 	reason := fs.String("reason", "", "지정·승계·이양·부지휘자·선점 사유 (coordinator_capable=false force 우회 시 필수)")
 	agentsList := fs.String("agents", "", "활성 에이전트 또는 승계 우선순위 목록 (쉼표 구분, 예: agy,codex,claude,hermes)")
+	orderList := fs.String("order", "", "승계 우선순위 목록 (set_succession 전용, 쉼표 구분)")
 	availability := fs.String("availability", "", "에이전트 가용성 (available|limited|unavailable|unknown)")
 	resumeAt := fs.String("resume-at", "", "가용성 재개 시각 (RFC3339)")
 	statusReason := fs.String("status-reason", "", "가용성 상태 사유")
@@ -53,7 +54,7 @@ func runCoordAction(ctx context.Context, d *dispatch.Dispatcher, action string, 
 	if err := fs.Parse(rest); err != nil {
 		return err
 	}
-	if *ttl <= 0 && mapped != "handoff" && mapped != "status" && mapped != "set_deputy" && mapped != "set_succession" && mapped != "check_absence" {
+	if *ttl <= 0 && mapped != "handoff" && mapped != "accept" && mapped != "succeed" && mapped != "status" && mapped != "set_deputy" && mapped != "set_succession" && mapped != "check_absence" {
 		return fmt.Errorf("coord %s: ttl 은 0보다 커야 합니다: %s", action, *ttl)
 	}
 
@@ -95,6 +96,9 @@ func runCoordAction(ctx context.Context, d *dispatch.Dispatcher, action string, 
 		} else {
 			args["active_agents"] = list
 		}
+	}
+	if *orderList != "" {
+		args["succession_order"] = *orderList
 	}
 	cmdCtx, cancel := context.WithTimeout(ctx, defaultCommandTimeout)
 	defer cancel()

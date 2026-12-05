@@ -191,3 +191,48 @@ func TestAsyncDelegationHonorsTimeout(t *testing.T) {
 		t.Fatal("첫 턴 전에 정한 세션 ID 가 기록되지 않음(#99)")
 	}
 }
+
+// 첫 턴이 오류로 끝나도 미리 만든 세션 ID 를 재시도에서는 --resume 으로 이어야 한다(#99 회귀 방지).
+func TestClaudeFirstTurnErrorResumesSessionOnRetry(t *testing.T) {
+	dir := t.TempDir()
+	countFile := filepath.Join(dir, "count")
+	logFile := filepath.Join(dir, "args.log")
+	writeFakeClaude(t, `printf '%s\n' "$*" >> "`+logFile+`"
+if [ ! -f "`+countFile+`" ]; then
+  : > "`+countFile+`"
+  echo "transient error" >&2
+  exit 1
+fi
+sid=""
+prev=""
+for a in "$@"; do
+  if [ "$prev" = "--resume" ]; then sid="$a"; break; fi
+  prev="$a"
+done
+if [ -z "$sid" ]; then echo "expected --resume" >&2; exit 2; fi
+printf '{"type":"result","is_error":false,"result":"retried\\nDOK3_DONE","session_id":"%s"}' "$sid"
+`+"\n")
+	writeJobsOffContract(t, `{"require_evidence":false,"max_attempts":3}`)
+	d := newTestDispatcher(t, nil)
+	raw, err := d.CallTool(context.Background(), "a2a_delegate_to_claude", map[string]any{
+		"prompt": "첫 턴 오류 재시도", "max_attempts": 3,
+	})
+	if err != nil {
+		t.Fatalf("Claude 재시도 위임 실패: %v", err)
+	}
+	res := raw.(ClaudeDelegateResult)
+	argsBytes, err := os.ReadFile(logFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(argsBytes)), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("호출 횟수 = %d, 원하는 값 2:\n%s", len(lines), argsBytes)
+	}
+	if !strings.Contains(lines[0], "--session-id "+res.SessionID) || strings.Contains(lines[0], "--resume") {
+		t.Fatalf("첫 턴 인자 = %q, 원하는 값 --session-id %s", lines[0], res.SessionID)
+	}
+	if !strings.Contains(lines[1], "--resume "+res.SessionID) || strings.Contains(lines[1], "--session-id") {
+		t.Fatalf("재시도 인자 = %q, 원하는 값 --resume %s", lines[1], res.SessionID)
+	}
+}
