@@ -30,6 +30,7 @@ type SlotSummary = agents.SlotSummary
 // ReceiveResponse 는 a2a_receive_messages 응답이다
 type ReceiveResponse struct {
 	AgentID   string          `json:"agent_id"`
+	SessionID string          `json:"session_id,omitempty"`
 	Count     int             `json:"count"`
 	Total     int             `json:"total"`
 	Truncated bool            `json:"truncated"`
@@ -50,12 +51,18 @@ type Dispatcher struct {
 	DefaultCwd string
 	// Caller 는 요청에 from_agent 가 없을 때 쓰는 발신자 ID 다. 비어 있으면 user 로 기록한다.
 	Caller string
+	// CallerSession 은 요청에 from_session 이 없을 때 쓰는 발신자 대화형 세션 ID 다(#89).
+	CallerSession string
 	// PoolActor is configured by the host and never inferred from an MCP client name.
 	PoolActor string
 	// AsyncTimeout 은 async(--no-wait) 작업의 실행 시간 상한이다. 0 이면 상한이 없다(MCP 서버 기본).
 	AsyncTimeout time.Duration
 	// Notifier 는 알림 백엔드를 직접 주입할 때 쓴다. nil 이면 jobs.json 의 notify 설정으로 만든다.
-	Notifier     notify.Notifier
+	Notifier notify.Notifier
+	// IssueLister·IssueClaimer 는 미응답 시 자율 이슈 집기(#112)에서 GitHub 이슈를 조회·담당 지정한다.
+	// nil 이면 gh CLI 를 실행한다. 테스트에서 주입해 외부 네트워크 없이 검증한다.
+	IssueLister  func(ctx context.Context, cwd string) ([]board.OpenIssue, error)
+	IssueClaimer func(ctx context.Context, cwd string, issueNumber int, agentID, branch string) error
 	asyncWG      sync.WaitGroup
 	notifyWG     sync.WaitGroup
 	notifyMu     sync.Mutex
@@ -115,6 +122,11 @@ func (d *Dispatcher) caller(args map[string]any) string {
 	return strArg(args, "from_agent", def)
 }
 
+// callerSession 은 요청의 from_session, Dispatcher.CallerSession 순으로 발신 세션을 정한다(#89)
+func (d *Dispatcher) callerSession(args map[string]any) string {
+	return strArg(args, "from_session", d.CallerSession)
+}
+
 func (d *Dispatcher) pool() (*acp.SessionPool, error) {
 	if d.Pool == nil {
 		return nil, ErrNoPool
@@ -139,6 +151,15 @@ func (d *Dispatcher) callTool(ctx context.Context, name string, args map[string]
 		}
 		sessions, _ := d.Board.ListSessions(false)
 		disc := agents.Discover(d.DefaultCwd, sessions, tasks)
+		alive, err := d.Board.ListAgentSessionsFiltered(board.AgentSessionFilter{
+			AliveOnly: true,
+			Agent:     strArg(args, "agent_id", ""),
+			Cwd:       strArg(args, "cwd", ""),
+		})
+		if err != nil {
+			return nil, err
+		}
+		disc.AgentSessions = alive
 		disc.Coordinator, err = d.Board.GetCoordinator()
 		if err != nil {
 			return nil, err
@@ -178,6 +199,10 @@ func (d *Dispatcher) callTool(ctx context.Context, name string, args map[string]
 		return d.callSessionControl(args)
 	case "a2a_send_message":
 		return d.callSendMessage(ctx, args)
+	case "a2a_request_work":
+		return d.callRequestWork(ctx, args)
+	case "a2a_rollcall":
+		return d.callRollcall(ctx, args)
 	case "a2a_register_session":
 		return d.callRegisterSession(ctx, args)
 	case "a2a_list_sessions":
@@ -187,21 +212,7 @@ func (d *Dispatcher) callTool(ctx context.Context, name string, args map[string]
 	case "a2a_wait_message":
 		return d.callWaitMessage(ctx, args)
 	case "a2a_receive_messages":
-		agentID := strArg(args, "agent_id", "agy")
-		// order 는 생략했을 때만 newest 로 본다. 빈 문자열·다른 타입은 읽음 처리 전에 거절한다(PR #94 리뷰).
-		order := "newest"
-		if v, ok := args["order"]; ok {
-			s, isStr := v.(string)
-			if !isStr || (s != "newest" && s != "oldest") {
-				return nil, fmt.Errorf("a2a_receive_messages: order 는 newest 또는 oldest 입니다: %v", v)
-			}
-			order = s
-		}
-		in, err := d.Board.ReceiveInbox(agentID, boolArg(args, "unread_only", true), boolArg(args, "mark_read", true), 20, order == "oldest")
-		if err != nil {
-			return nil, err
-		}
-		return ReceiveResponse{AgentID: agentID, Count: len(in.Messages), Total: in.Total, Truncated: in.Truncated, Messages: in.Messages}, nil
+		return d.callReceiveMessages(args)
 	case "a2a_task_status":
 		return d.callTaskStatus(args)
 	case "a2a_task_queue":

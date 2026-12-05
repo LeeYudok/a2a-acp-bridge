@@ -23,6 +23,12 @@ func (b *Board) ReceiveMessages(agentID string, unreadOnly, markRead bool, limit
 // true 면 가장 오래된 것을 고른다. 결과는 어느 쪽이든 오래된 순으로 정렬하고, 돌려준 메시지만 읽음 처리한다.
 // 예전에는 오래된 순으로 limit 에서 멈춰, 오래된 미읽음이 쌓이면 새 메시지가 결과에 들어오지 못했다(#90).
 func (b *Board) ReceiveInbox(agentID string, unreadOnly, markRead bool, limit int, oldestFirst bool) (Inbox, error) {
+	return b.ReceiveInboxForSession(agentID, "", unreadOnly, markRead, limit, oldestFirst)
+}
+
+// ReceiveInboxForSession 은 자기 세션 앞(to_session) 메시지와 종류 전체 앞 메시지를 함께 조회한다(#89).
+// sessionID 가 비어 있으면 기존 ReceiveInbox 와 동일하게 agentID 기준으로만 조회한다.
+func (b *Board) ReceiveInboxForSession(agentID, sessionID string, unreadOnly, markRead bool, limit int, oldestFirst bool) (Inbox, error) {
 	in := Inbox{Messages: []Message{}}
 	err := b.withLock(func() error {
 		st, err := b.load()
@@ -32,7 +38,10 @@ func (b *Board) ReceiveInbox(agentID string, unreadOnly, markRead bool, limit in
 		var idx []int
 		for i := range st.Messages {
 			m := &st.Messages[i]
-			if m.ToAgent != agentID || (unreadOnly && m.ReadAt > 0) {
+			if unreadOnly && m.ReadAt > 0 {
+				continue
+			}
+			if !waitMatches(*m, sessionID, agentID) {
 				continue
 			}
 			idx = append(idx, i)
@@ -237,6 +246,12 @@ func normalizeBoardState(st boardState) boardState {
 	}
 	if st.Sessions == nil {
 		st.Sessions = []NamedSession{}
+	}
+	if st.WorkRequests == nil {
+		st.WorkRequests = []WorkRequest{}
+	}
+	if st.Rollcalls == nil {
+		st.Rollcalls = []Rollcall{}
 	}
 	if st.AgentSessions == nil {
 		st.AgentSessions = []AgentSession{}

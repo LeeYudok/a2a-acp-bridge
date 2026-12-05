@@ -14,7 +14,10 @@ import (
 	"github.com/LeeYudok/dok3orchestrator/internal/dispatch"
 )
 
-const defaultWatchInterval = 1 * time.Second
+const (
+	defaultWatchInterval   = 1 * time.Second
+	watchHeartbeatInterval = 30 * time.Second
+)
 
 type watchEvent struct {
 	Type        string                  `json:"type"`
@@ -22,10 +25,14 @@ type watchEvent struct {
 	MessageID   string                  `json:"message_id,omitempty"`
 	FromAgent   string                  `json:"from_agent,omitempty"`
 	ToAgent     string                  `json:"to_agent,omitempty"`
+	ToSession   string                  `json:"to_session,omitempty"`
 	TaskID      string                  `json:"task_id,omitempty"`
+	Intent      string                  `json:"intent,omitempty"`
 	State       string                  `json:"state,omitempty"`
 	Content     string                  `json:"content,omitempty"`
 	Coordinator *board.CoordinatorLease `json:"coordinator,omitempty"`
+	WorkRequest *board.WorkRequest      `json:"work_request,omitempty"`
+	Rollcall    *board.Rollcall         `json:"rollcall,omitempty"`
 	// 근거·계약·채점(#95·#102). 새 메시지 이벤트에만 붙는다
 	ReplyTo         string                `json:"reply_to,omitempty"`
 	Evidence        string                `json:"evidence,omitempty"`
@@ -37,6 +44,7 @@ type watchEvent struct {
 func runWatchCmd(ctx context.Context, d *dispatch.Dispatcher, rest []string) error {
 	fs := flag.NewFlagSet("watch", flag.ContinueOnError)
 	agent := fs.String("agent", "", "볼 에이전트 (agy|codex|claude|user, 기본: A2A_AGENT_ID 또는 user)")
+	session := fs.String("session", "", "감시할 대화형 세션 ID(자기 세션 앞 + 종류 전체 앞 이벤트를 받는다, #89)")
 	interval := fs.Duration("interval", defaultWatchInterval, "보드 폴링 주기")
 	all := fs.Bool("all", false, "에이전트 필터 없이 전체 변화를 본다")
 	timeout := fs.Duration("timeout", 0, "감시 지속 시간 (예: 3m, 10m). 0이면 종료 시그널까지 감시한다")
@@ -49,12 +57,9 @@ func runWatchCmd(ctx context.Context, d *dispatch.Dispatcher, rest []string) err
 	if fs.NArg() != 0 {
 		return fmt.Errorf("watch는 위치 인자를 받지 않습니다")
 	}
-	target := *agent
-	if target == "" {
-		target = d.Caller
-	}
-	if target == "" {
-		target = "user"
+	target, sessionID, err := resolveWatchTarget(d, *agent, *session)
+	if err != nil {
+		return err
 	}
 	watchCtx, cancel := ctx, func() {}
 	if *timeout > 0 {
@@ -63,12 +68,17 @@ func runWatchCmd(ctx context.Context, d *dispatch.Dispatcher, rest []string) err
 	defer cancel()
 	sigCtx, stop := signal.NotifyContext(watchCtx, os.Interrupt)
 	defer stop()
+	var lastBeat time.Time
+	if sessionID != "" {
+		_, _ = d.Board.TouchAgentSessionContext(sigCtx, sessionID)
+		lastBeat = time.Now()
+	}
 	prev, prevSlots, err := d.WatchSnapshot()
 	if err != nil {
 		return err
 	}
 	startSlots := prevSlots
-	printWatchEvent(watchEvent{Type: "watch", Op: "started", ToAgent: target, FreeSlots: &startSlots})
+	printWatchEvent(watchEvent{Type: "watch", Op: "started", ToAgent: target, ToSession: sessionID, FreeSlots: &startSlots})
 	ticker := time.NewTicker(*interval)
 	defer ticker.Stop()
 	for {
@@ -76,11 +86,15 @@ func runWatchCmd(ctx context.Context, d *dispatch.Dispatcher, rest []string) err
 		case <-sigCtx.Done():
 			return nil
 		case <-ticker.C:
+			if sessionID != "" && time.Since(lastBeat) >= watchHeartbeatInterval {
+				_, _ = d.Board.TouchAgentSessionContext(sigCtx, sessionID)
+				lastBeat = time.Now()
+			}
 			cur, curSlots, err := d.WatchSnapshot()
 			if err != nil {
 				return err
 			}
-			for _, ev := range diffBoard(prev, cur, target, *all) {
+			for _, ev := range diffBoardForSession(prev, cur, target, sessionID, *all) {
 				printWatchEvent(ev)
 			}
 			if ev, ok := diffPoolSlots(prevSlots, curSlots); ok {
@@ -89,6 +103,27 @@ func runWatchCmd(ctx context.Context, d *dispatch.Dispatcher, rest []string) err
 			prev, prevSlots = cur, curSlots
 		}
 	}
+}
+
+func resolveWatchTarget(d *dispatch.Dispatcher, agentFlag, sessionFlag string) (string, string, error) {
+	if sessionFlag != "" {
+		sess, err := d.Board.ResolveAgentSession(sessionFlag)
+		if err != nil {
+			return "", "", fmt.Errorf("watch -session: %w", err)
+		}
+		if agentFlag != "" && agentFlag != sess.Agent {
+			return "", "", fmt.Errorf("watch: -session %s 의 에이전트는 %s 인데 -agent=%s 입니다", sessionFlag, sess.Agent, agentFlag)
+		}
+		return sess.Agent, sess.SessionID, nil
+	}
+	target := agentFlag
+	if target == "" {
+		target = d.Caller
+	}
+	if target == "" {
+		target = "user"
+	}
+	return target, "", nil
 }
 
 func printWatchEvent(ev watchEvent) {
@@ -102,6 +137,11 @@ func printWatchEvent(ev watchEvent) {
 
 // diffBoard 는 이전 스냅샷과 현재 스냅샷을 비교해 새 메시지·읽음·태스크 상태 변화를 이벤트로 돌려준다
 func diffBoard(prev, cur board.Snapshot, agent string, all bool) []watchEvent {
+	return diffBoardForSession(prev, cur, agent, "", all)
+}
+
+// diffBoardForSession 은 sessionID 가 있으면 자기 세션 앞 이벤트와 종류 전체 앞 메시지만 고른다(#89).
+func diffBoardForSession(prev, cur board.Snapshot, agent, sessionID string, all bool) []watchEvent {
 	var out []watchEvent
 	prevMsgs := map[string]board.Message{}
 	for _, m := range prev.Messages {
@@ -109,22 +149,21 @@ func diffBoard(prev, cur board.Snapshot, agent string, all bool) []watchEvent {
 	}
 	for _, m := range cur.Messages {
 		old, seen := prevMsgs[m.MessageID]
-		relevant := all || m.ToAgent == agent || m.FromAgent == agent
-		if !relevant {
+		if !watchMessageRelevant(m, agent, sessionID, all) {
 			continue
 		}
 		if !seen {
 			out = append(out, watchEvent{
 				Type: "message", Op: "new", MessageID: m.MessageID,
-				FromAgent: m.FromAgent, ToAgent: m.ToAgent,
-				TaskID: m.TaskID, Content: m.Content,
+				FromAgent: m.FromAgent, ToAgent: m.ToAgent, ToSession: m.ToSession,
+				TaskID: m.TaskID, Intent: m.Intent, Content: m.Content,
 				ReplyTo: m.ReplyTo, Evidence: m.Evidence, ContractMissing: m.ContractMissing, Score: m.Score,
 			})
 		}
 		if m.ReadAt > 0 && (!seen || old.ReadAt == 0) {
 			out = append(out, watchEvent{
 				Type: "message", Op: "read", MessageID: m.MessageID,
-				FromAgent: m.FromAgent, ToAgent: m.ToAgent, TaskID: m.TaskID,
+				FromAgent: m.FromAgent, ToAgent: m.ToAgent, ToSession: m.ToSession, TaskID: m.TaskID,
 			})
 		}
 	}
@@ -134,19 +173,46 @@ func diffBoard(prev, cur board.Snapshot, agent string, all bool) []watchEvent {
 	}
 	for _, t := range cur.Tasks {
 		old, seen := prevTasks[t.TaskID]
-		relevant := all || t.Creator == agent || t.Assignee == agent
-		if !relevant || (seen && old.State == t.State) {
+		if !watchTaskRelevant(t, agent, sessionID, all) || (seen && old.State == t.State) {
 			continue
 		}
 		out = append(out, watchEvent{
 			Type: "task", Op: "state", TaskID: t.TaskID,
-			FromAgent: t.Creator, ToAgent: t.Assignee, State: t.State, Content: t.Title,
+			FromAgent: t.Creator, ToAgent: t.Assignee, ToSession: t.CreatorSession, State: t.State, Content: t.Title,
 		})
 	}
 	if ev, ok := diffCoordinator(prev.Coordinator, cur.Coordinator, agent, all); ok {
 		out = append(out, ev)
 	}
+	out = append(out, diffWorkRequests(prev.WorkRequests, cur.WorkRequests, agent, all)...)
+	out = append(out, diffRollcalls(prev.Rollcalls, cur.Rollcalls, agent, all)...)
 	return out
+}
+
+func watchMessageRelevant(m board.Message, agent, sessionID string, all bool) bool {
+	if all {
+		return true
+	}
+	if sessionID == "" {
+		return m.ToAgent == agent || m.FromAgent == agent
+	}
+	if m.ToSession != "" {
+		return m.ToSession == sessionID
+	}
+	return m.ToAgent == agent
+}
+
+func watchTaskRelevant(t board.Task, agent, sessionID string, all bool) bool {
+	if all {
+		return true
+	}
+	if sessionID == "" {
+		return t.Creator == agent || t.Assignee == agent
+	}
+	if t.CreatorSession != "" {
+		return t.CreatorSession == sessionID
+	}
+	return t.Creator == agent || t.Assignee == agent
 }
 
 func diffCoordinator(prev, cur *board.CoordinatorLease, agent string, all bool) (watchEvent, bool) {

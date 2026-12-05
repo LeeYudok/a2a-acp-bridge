@@ -36,6 +36,8 @@ type jobsConfig struct {
 	MessageContract string `json:"message_contract,omitempty"`
 	// RequireEvidence 는 위임 작업의 최종 답에 EVIDENCE 가 없을 때 같은 세션에 되물을지다. 기본 true(#95)
 	RequireEvidence *bool `json:"require_evidence,omitempty"`
+	// WorkAssignment 는 양방향 일 배정(pull 요청·점호·진척 확인) 설정이다(#112)
+	WorkAssignment *workAssignmentConfig `json:"work_assignment,omitempty"`
 	// CoordinatorAbsentAfter 는 지휘자 마지막 heartbeat 이후 부재 박탈까지 기다리는 시간이다. 기본 180s(#105)
 	CoordinatorAbsentAfter string `json:"coordinator_absent_after,omitempty"`
 	// CoordinatorSuccession 은 coord.json 승인 목록이 비어 있을 때 보조로 쓰는 사전 승인 승계 우선순위 목록이다(#105)
@@ -46,6 +48,86 @@ type jobsConfig struct {
 	ReviewAgents []string `json:"review_agents,omitempty"`
 	// ParallelSplit 은 한 프롬프트에 독립 항목이 여러 개일 때 단일 위임 경고/차단 모드다(#97): warn(기본)·enforce·off.
 	ParallelSplit string `json:"parallel_split,omitempty"`
+}
+
+// workAssignmentConfig 는 jobs.json 의 work_assignment 설정이다(#112).
+type workAssignmentConfig struct {
+	AutoRequestWork    bool   `json:"auto_request_work,omitempty"`
+	IdleThreshold      string `json:"idle_threshold,omitempty"`
+	ResponseTimeout    string `json:"response_timeout,omitempty"`
+	RollcallInterval   string `json:"rollcall_interval,omitempty"`
+	RollcallTimeout    string `json:"rollcall_timeout,omitempty"`
+	ProgressCheckAfter string `json:"progress_check_after,omitempty"`
+	DeputyAgent        string `json:"deputy_agent,omitempty"`
+}
+
+func (c jobsConfig) autoRequestWork() bool {
+	return c.WorkAssignment != nil && c.WorkAssignment.AutoRequestWork
+}
+
+func (c jobsConfig) workResponseTimeout() time.Duration {
+	if c.WorkAssignment != nil {
+		if d, err := time.ParseDuration(c.WorkAssignment.ResponseTimeout); err == nil && d > 0 {
+			return d
+		}
+	}
+	return board.DefaultWorkResponseTimeout
+}
+
+func (c jobsConfig) idleThreshold() time.Duration {
+	if c.WorkAssignment != nil {
+		if d, err := time.ParseDuration(c.WorkAssignment.IdleThreshold); err == nil && d > 0 {
+			return d
+		}
+	}
+	return board.DefaultIdleThreshold
+}
+
+func (c jobsConfig) rollcallTimeout() time.Duration {
+	if c.WorkAssignment != nil {
+		if d, err := time.ParseDuration(c.WorkAssignment.RollcallTimeout); err == nil && d > 0 {
+			return d
+		}
+	}
+	return board.DefaultRollcallTimeout
+}
+
+func (c jobsConfig) progressCheckAfter() time.Duration {
+	if c.WorkAssignment != nil {
+		if d, err := time.ParseDuration(c.WorkAssignment.ProgressCheckAfter); err == nil && d > 0 {
+			return d
+		}
+	}
+	return board.DefaultProgressCheckAfter
+}
+
+func (c jobsConfig) deputyAgent() string {
+	if c.WorkAssignment != nil {
+		return c.WorkAssignment.DeputyAgent
+	}
+	return ""
+}
+
+func validateWorkAssignment(wa *workAssignmentConfig) error {
+	if wa == nil {
+		return nil
+	}
+	checks := []struct{ name, raw string }{
+		{"idle_threshold", wa.IdleThreshold},
+		{"response_timeout", wa.ResponseTimeout},
+		{"rollcall_interval", wa.RollcallInterval},
+		{"rollcall_timeout", wa.RollcallTimeout},
+		{"progress_check_after", wa.ProgressCheckAfter},
+	}
+	for _, item := range checks {
+		if item.raw == "" {
+			continue
+		}
+		if d, err := time.ParseDuration(item.raw); err != nil || d <= 0 {
+			return fmt.Errorf("jobs.json work_assignment.%s must be a positive duration: %q", item.name, item.raw)
+		}
+	}
+	return nil
 }
 
 func (c jobsConfig) coordinatorAbsentAfter() (time.Duration, error) {
@@ -155,6 +237,9 @@ func loadJobsConfig() (jobsConfig, error) {
 	}
 	if err := board.SetMessageContract(cfg.MessageContract); err != nil {
 		return jobsConfig{}, fmt.Errorf("jobs.json %w", err)
+	}
+	if err := validateWorkAssignment(cfg.WorkAssignment); err != nil {
+		return jobsConfig{}, err
 	}
 	if len(cfg.NotifyRaw) > 0 && string(cfg.NotifyRaw) != "null" {
 		var nc notify.Config

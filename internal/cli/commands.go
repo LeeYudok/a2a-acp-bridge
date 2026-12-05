@@ -150,7 +150,7 @@ func runSendCmd(ctx context.Context, d *dispatch.Dispatcher, rest []string) erro
 	fs := flag.NewFlagSet("send", flag.ContinueOnError)
 	from := fs.String("from", "", "발신 에이전트 (agy|codex|claude|user, 기본: A2A_AGENT_ID 또는 user)")
 	to := fs.String("to", "codex", "수신 에이전트 (agy|codex|claude)")
-	intent := fs.String("intent", "", "메시지 의도 (delegate|review|reply|chat|sync)")
+	intent := fs.String("intent", "", "메시지 의도 (delegate|review|reply|chat|sync|request_work|rollcall|progress_check)")
 	taskID := fs.String("task-id", "", "태스크 ID")
 	replyTo := fs.String("reply-to", "", "답하는 메시지 ID. 주면 그 메시지의 task_id 를 이어 쓴다(#95)")
 	toSession := fs.String("to-session", "", "대상 대화형 세션 ID(a2a_register_session). 주면 그 창 하나로만 라우팅된다(#91)")
@@ -161,8 +161,8 @@ func runSendCmd(ctx context.Context, d *dispatch.Dispatcher, rest []string) erro
 		return fmt.Errorf("send: 메시지 본문이 필요합니다")
 	}
 	toAgent := *to
-	if *replyTo != "" {
-		toAgent = explicitFlag(fs, "to", *to) // -to 를 안 줬으면 원 발신자에게 보낸다
+	if *replyTo != "" || *toSession != "" {
+		toAgent = explicitFlag(fs, "to", *to) // -to 를 안 줬으면 원 발신자 또는 대상 세션의 에이전트로 보낸다
 	}
 	cmdCtx, cancel := context.WithTimeout(ctx, defaultCommandTimeout)
 	defer cancel()
@@ -183,6 +183,7 @@ func runInboxCmd(ctx context.Context, d *dispatch.Dispatcher, rest []string) err
 	all := fs.Bool("all", false, "읽은 메시지 포함 조회")
 	peek := fs.Bool("peek", false, "읽음 표시 없이 조회(mark_read=false)")
 	oldest := fs.Bool("oldest", false, "20건을 넘으면 가장 최근 대신 가장 오래된 것부터 조회(order=oldest)")
+	session := fs.String("session", "", "수신할 대화형 세션 ID(자기 세션 앞 + 종류 전체 앞 메시지 조회, #89)")
 	if err := fs.Parse(rest); err != nil {
 		return err
 	}
@@ -190,13 +191,18 @@ func runInboxCmd(ctx context.Context, d *dispatch.Dispatcher, rest []string) err
 	if *oldest {
 		order = "oldest"
 	}
-	if fs.NArg() < 1 {
-		return fmt.Errorf("inbox: 에이전트 ID(agy|codex|claude|user 등)가 필요합니다")
+	agentID := ""
+	if fs.NArg() > 0 {
+		agentID = fs.Arg(0)
+	}
+	if agentID == "" && *session == "" {
+		return fmt.Errorf("inbox: 에이전트 ID(agy|codex|claude|user 등) 또는 -session 이 필요합니다")
 	}
 	cmdCtx, cancel := context.WithTimeout(ctx, defaultCommandTimeout)
 	defer cancel()
 	res, err := d.CallTool(cmdCtx, "a2a_receive_messages", map[string]any{
-		"agent_id":    fs.Arg(0),
+		"agent_id":    agentID,
+		"session_id":  *session,
 		"unread_only": !*all,
 		"mark_read":   !*peek,
 		"order":       order,

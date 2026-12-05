@@ -68,6 +68,10 @@ var methodTools = map[string]string{
 	"a2a_pool":               "a2a_pool",
 	"a2a/role":               "a2a_agent_role",
 	"a2a_agent_role":         "a2a_agent_role",
+	"a2a/request_work":       "a2a_request_work",
+	"a2a_request_work":       "a2a_request_work",
+	"a2a/rollcall":           "a2a_rollcall",
+	"a2a_rollcall":           "a2a_rollcall",
 	"a2a/coord":              "a2a_coordinator_lease",
 	"a2a_coordinator_lease":  "a2a_coordinator_lease",
 	// 대화형 세션 레지스트리와 Long-Poll 대기(#91)
@@ -83,7 +87,14 @@ func NewMux(d *dispatch.Dispatcher) *http.ServeMux {
 	mux := http.NewServeMux()
 	monitorSnapshots := &monitorCache{}
 	handleCards := func(w http.ResponseWriter, r *http.Request) {
-		res, err := d.CallTool(r.Context(), "a2a_discover_agents", map[string]any{})
+		params := map[string]any{}
+		if cwd := r.URL.Query().Get("cwd"); cwd != "" {
+			params["cwd"] = cwd
+		}
+		if agentID := r.URL.Query().Get("agent_id"); agentID != "" {
+			params["agent_id"] = agentID
+		}
+		res, err := d.CallTool(r.Context(), "a2a_discover_agents", params)
 		if err != nil {
 			status := dispatchErrorStatus(err, http.StatusInternalServerError)
 			writeJSON(w, status, map[string]any{"error": err.Error()})
