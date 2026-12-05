@@ -2,6 +2,7 @@ package dispatch
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"time"
 
@@ -56,6 +57,21 @@ func (d *Dispatcher) notifyTask(policy *jobsConfig, task board.Task, state, summ
 		Cwd:      cwd,
 		Summary:  summary,
 		Duration: taskDuration(task),
+	})
+}
+
+// notifyCoordinator 는 지휘권 변경(claim·handoff·만료) 이벤트를 #93 알림 훅으로 비동기 전송한다(#103).
+func (d *Dispatcher) notifyCoordinator(agentID string, term uint64, summary string) {
+	taskID := "coord"
+	if term > 0 {
+		taskID = fmt.Sprintf("term-%d", term)
+	}
+	d.sendJobNotify(nil, notify.Event{
+		TaskID:  taskID,
+		Agent:   agentID,
+		State:   notify.StateCoordinator,
+		Cwd:     d.DefaultCwd,
+		Summary: summary,
 	})
 }
 

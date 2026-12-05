@@ -18,10 +18,8 @@ func (d *Dispatcher) runJobTurn(ctx context.Context, r *jobRun, job board.TaskJo
 		r.reviewMode = true
 		d.prepareReviewTurn(ctx, r, job)
 	}
-	if job.UntilDone {
-		prompt = withDoneContract(prompt)
-	}
-	prompt = withContractAppendix(prompt, job.Verify) // 검증·보고 형식은 자동으로 붙인다(#98)
+	// 완료 계약·현재 지휘자 정보·검증·보고 형식은 자동으로 붙인다(#67·#98·#103·#114).
+	prompt = d.prepareTurnPrompt(prompt, job, t.from)
 	if job.ReadOnly {
 		prompt = withReviewAppendix(prompt, r.reviewEvidence)
 	}

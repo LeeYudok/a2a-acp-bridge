@@ -91,11 +91,11 @@ func TestSessionSubcommandSendInboxAndWatchSession(t *testing.T) {
 	ctx := context.Background()
 
 	// `session register` CLI 서브커맨드와 -name·-cwd 지원 확인(#89)
-	if err := dispatchSubcommand(ctx, d, d.DefaultCwd, "session", []string{"register", "-agent", "agy", "-name", "term-1", "-cwd", "/work/jex3"}); err != nil {
+	if err := dispatchSubcommand(ctx, d, d.DefaultCwd, "session", []string{"register", "-agent", "agy", "-name", "term-1", "-cwd", "/work/demo-ws"}); err != nil {
 		t.Fatalf("session register 실패: %v", err)
 	}
 	sessions, err := d.Board.ListAgentSessions(false)
-	if err != nil || len(sessions) != 1 || sessions[0].Name != "term-1" || sessions[0].Workspace != "/work/jex3" {
+	if err != nil || len(sessions) != 1 || sessions[0].Name != "term-1" || sessions[0].Workspace != "/work/demo-ws" {
 		t.Fatalf("등록된 세션 불일치: %+v (err=%v)", sessions, err)
 	}
 	sid := sessions[0].SessionID
@@ -103,7 +103,7 @@ func TestSessionSubcommandSendInboxAndWatchSession(t *testing.T) {
 	if err := dispatchSubcommand(ctx, d, d.DefaultCwd, "session", []string{"heartbeat", sid}); err != nil {
 		t.Fatalf("session heartbeat 실패: %v", err)
 	}
-	if err := dispatchSubcommand(ctx, d, d.DefaultCwd, "session", []string{"list", "-cwd", "/work/jex3", "-alive"}); err != nil {
+	if err := dispatchSubcommand(ctx, d, d.DefaultCwd, "session", []string{"list", "-cwd", "/work/demo-ws", "-alive"}); err != nil {
 		t.Fatalf("session list 실패: %v", err)
 	}
 

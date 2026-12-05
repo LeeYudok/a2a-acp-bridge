@@ -73,20 +73,22 @@ type Session struct {
 
 // Coordinator is the monitor view of the orchestration lease.
 type Coordinator struct {
-	Status        string   `json:"status"`
-	Leader        string   `json:"leader,omitempty"`
-	Term          uint64   `json:"term,omitempty"`
-	LeaseUntil    string   `json:"lease_until,omitempty"`
-	UpdatedAt     string   `json:"updated_at,omitempty"`
-	LastHeartbeat string   `json:"last_heartbeat,omitempty"`
-	AssignedBy    string   `json:"assigned_by,omitempty"`
-	Revoked       string   `json:"revoked,omitempty"`
-	Deputy        string   `json:"deputy,omitempty"`
-	ActiveAgents  []string `json:"active_agents"`
+	Status          string   `json:"status"`
+	Leader          string   `json:"leader,omitempty"`
+	Term            uint64   `json:"term,omitempty"`
+	LeaseUntil      string   `json:"lease_until,omitempty"`
+	UpdatedAt       string   `json:"updated_at,omitempty"`
+	LastHeartbeat   string   `json:"last_heartbeat,omitempty"`
+	AssignedBy      string   `json:"assigned_by,omitempty"`
+	Revoked         string   `json:"revoked,omitempty"`
+	Deputy          string   `json:"deputy,omitempty"`
+	ActiveAgents    []string `json:"active_agents"`
+	CapableOverride bool     `json:"coordinator_capable_override,omitempty"`
 }
 
 // Snapshot is a read-only monitoring response. Empty collections are encoded as [].
 type Snapshot struct {
+	Coordinator         *Coordinator     `json:"coordinator,omitempty"`
 	Pool                board.PoolStatus `json:"pool"`
 	GeneratedAt         string           `json:"generated_at"`
 	StaleAfterSeconds   int              `json:"stale_after_seconds"`
@@ -96,7 +98,6 @@ type Snapshot struct {
 	Sessions            []Session        `json:"sessions"`
 	PendingWorkRequests []WorkRequest    `json:"pending_work_requests"`
 	Rollcalls           []Rollcall       `json:"rollcalls"`
-	Coordinator         *Coordinator     `json:"coordinator,omitempty"`
 	Scheduler           *Scheduler       `json:"scheduler,omitempty"`
 }
 
@@ -194,16 +195,22 @@ func Build(raw board.Snapshot, cards []agents.Card, now time.Time, staleAfter ti
 			deputy = raw.Policy.Deputy
 		}
 		out.Coordinator = &Coordinator{
-			Status:        board.CoordinatorStatus(&lease, now),
-			Leader:        lease.Leader,
-			Term:          lease.Term,
-			LeaseUntil:    formatSeconds(lease.LeaseUntil),
-			UpdatedAt:     formatSeconds(lease.UpdatedAt),
-			LastHeartbeat: formatSeconds(lease.LastHeartbeat),
-			AssignedBy:    lease.AssignedBy,
-			Revoked:       lease.Revoked,
-			Deputy:        deputy,
-			ActiveAgents:  append([]string{}, lease.ActiveAgents...),
+			Status:          board.CoordinatorStatus(&lease, now),
+			Leader:          lease.Leader,
+			Term:            lease.Term,
+			LeaseUntil:      formatSeconds(lease.LeaseUntil),
+			UpdatedAt:       formatSeconds(lease.UpdatedAt),
+			LastHeartbeat:   formatSeconds(lease.LastHeartbeat),
+			AssignedBy:      lease.AssignedBy,
+			Revoked:         lease.Revoked,
+			Deputy:          deputy,
+			ActiveAgents:    append([]string{}, lease.ActiveAgents...),
+			CapableOverride: lease.CapableOverride,
+		}
+	} else {
+		out.Coordinator = &Coordinator{
+			Status:       "vacant",
+			ActiveAgents: []string{},
 		}
 	}
 

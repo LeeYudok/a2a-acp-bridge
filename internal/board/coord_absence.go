@@ -156,6 +156,10 @@ func validateClaim(cur *CoordinatorLease, policy *CoordinatorPolicy, agentID str
 		return "", fmt.Errorf("현재=%d, 요청=%d: %w", curTerm, expectedTerm, ErrTermMismatch)
 	}
 	if cur != nil {
+		// 현 지휘자의 같은 임기 재선점은 리스 갱신과 같은 의미이므로 허용한다(#103 active_agents 갱신).
+		if CoordinatorStatus(cur, now) == "active" && cur.Leader == agentID {
+			return "self", nil
+		}
 		if CoordinatorStatus(cur, now) == "active" {
 			return "", fmt.Errorf("leader=%s, term=%d: %w", cur.Leader, cur.Term, ErrLeaseActive)
 		}

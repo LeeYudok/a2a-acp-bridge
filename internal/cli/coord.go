@@ -44,13 +44,13 @@ func runCoordAction(ctx context.Context, d *dispatch.Dispatcher, action string, 
 	clearFlag := fs.Bool("clear", false, "지정 부지휘자 해제 (deputy 전용)")
 	expectedTerm := fs.Uint64("expected-term", 0, "CAS 검증용 현재 term 번호")
 	ttl := fs.Duration("ttl", board.DefaultLeaseTTL, "리스 유효 시간 (예: 60m, 15m)")
-	reason := fs.String("reason", "", "선점·승계·이양 사유")
-	agentsList := fs.String("agents", "", "활성 에이전트 목록 (쉼표 구분, 예: agy,codex,claude,hermes)")
+	reason := fs.String("reason", "", "지정·승계·이양·부지휘자·선점 사유 (coordinator_capable=false force 우회 시 필수)")
+	agentsList := fs.String("agents", "", "활성 에이전트 또는 승계 우선순위 목록 (쉼표 구분, 예: agy,codex,claude,hermes)")
 	orderList := fs.String("order", "", "승계 우선순위 목록 (set_succession 전용, 쉼표 구분)")
 	availability := fs.String("availability", "", "에이전트 가용성 (available|limited|unavailable|unknown)")
 	resumeAt := fs.String("resume-at", "", "가용성 재개 시각 (RFC3339)")
 	statusReason := fs.String("status-reason", "", "가용성 상태 사유")
-	force := fs.Bool("force", false, "강제 승계 요청 (비지휘자는 거절됨)")
+	force := fs.Bool("force", false, "coordinator_capable=false 대상 강제 허용 (reason 필수). 비지휘자의 강제 승계는 거절됨")
 	if err := fs.Parse(rest); err != nil {
 		return err
 	}
