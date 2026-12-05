@@ -40,6 +40,9 @@ func (d *Dispatcher) runJobTurn(ctx context.Context, r *jobRun, job board.TaskJo
 		return res, d.turnError(ctx, r, job, err)
 	}
 	t.sid = res.SessionID
+	if ctx.Err() == nil && res.StopReason != "cancelled" {
+		d.recordTurnUsage(t.taskID, res.Usage)
+	}
 	if t.sessionName != "" && res.SessionID != "" {
 		model := res.Model
 		if model == "" {
@@ -68,6 +71,9 @@ func (d *Dispatcher) runJobTurn(ctx context.Context, r *jobRun, job board.TaskJo
 		out, err := d.closeJob(r, res, "canceled", res.Response, nil) // 취소는 성공 완료와 구분한다(#59)
 		return res, turnOutcome{done: true, out: out, err: err}
 	case job.UntilDone && !done:
+		if metric, reason, ok := evaluatePreemptiveThreshold(res.Usage, r.sessionPolicy); ok {
+			return res, d.preemptiveHandoff(ctx, r, job, res, metric, reason)
+		}
 		return res, d.continueUntilDone(r, job, res) // 완료 표시가 없으면 verify 를 돌리지 않고 이어 간다
 	case job.Verify != "" && !job.ReadOnly:
 		return res, turnOutcome{verify: true}
@@ -101,6 +107,11 @@ func (d *Dispatcher) runJobVerify(ctx context.Context, r *jobRun, job board.Task
 	case job.Attempts >= job.MaxAttempts:
 		reason := fmt.Sprintf("완료 조건 검증 실패(%d/%d회): %s\n%s", job.Attempts, job.MaxAttempts, job.Verify, out)
 		oc := d.exhaustJob(r, job, res, "failed", reason)
+		return oc.out, oc.done, oc.err
+	}
+	if metric, reason, ok := evaluatePreemptiveThreshold(res.Usage, r.sessionPolicy); ok {
+		job.LastError = fmt.Sprintf("검증 실패(%s): %s", job.Verify, clip(out))
+		oc := d.preemptiveHandoff(ctx, r, job, res, metric, reason)
 		return oc.out, oc.done, oc.err
 	}
 	r.prompt = verifyRetryPrompt(r.t.prompt, job.Verify, out)

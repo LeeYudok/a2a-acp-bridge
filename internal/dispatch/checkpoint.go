@@ -90,20 +90,16 @@ func checkpointRef(taskID, commit string) string {
 }
 
 func (d *Dispatcher) callRestoreCheckpoint(ctx context.Context, args map[string]any) (board.Task, error) {
-	source, err := d.checkpointSource(strArg(args, "task_id", ""))
-	if err != nil {
-		return board.Task{}, err
-	}
 	commit := strArg(args, "commit", "")
 	if _, err := hex.DecodeString(commit); (len(commit) != 40 && len(commit) != 64) || err != nil {
 		return board.Task{}, fmt.Errorf("checkpoint commit must be a full object ID")
 	}
+	source, repo, err := d.restoreCheckpointSource(strArg(args, "task_id", ""), commit)
+	if err != nil {
+		return board.Task{}, err
+	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	repo := source.Worktree.Path
-	if repo == "" {
-		repo = source.Worktree.GitDir
-	}
 	resolved, err := gitWorktree(ctx, repo, "rev-parse", "--verify", "--end-of-options", checkpointRef(source.TaskID, commit)+"^{commit}")
 	if err != nil {
 		return board.Task{}, err
@@ -125,6 +121,45 @@ func (d *Dispatcher) callRestoreCheckpoint(ctx context.Context, args map[string]
 		return board.Task{}, errors.Join(err, stateErr)
 	}
 	return d.Board.UpsertTask(task.Creator, task.Assignee, task.Title, "completed", task.TaskID, "")
+}
+
+func (d *Dispatcher) restoreCheckpointSource(id, commit string) (board.Task, string, error) {
+	task, err := d.Board.GetTask(id)
+	if err != nil {
+		return board.Task{}, "", err
+	}
+	if task.Job != nil && hasHandoffCheckpoint(task.Job, commit) {
+		repo := task.Job.Cwd
+		if task.Worktree != nil && task.Worktree.Path != "" {
+			repo = task.Worktree.Path
+		} else if task.Worktree != nil && task.Worktree.GitDir != "" {
+			repo = task.Worktree.GitDir
+		}
+		if repo != "" {
+			return task, repo, nil
+		}
+	}
+	source, err := d.checkpointSource(id)
+	if err != nil {
+		return board.Task{}, "", err
+	}
+	repo := source.Worktree.Path
+	if repo == "" {
+		repo = source.Worktree.GitDir
+	}
+	return source, repo, nil
+}
+
+func hasHandoffCheckpoint(job *board.TaskJob, commit string) bool {
+	if job.Handoff != nil && job.Handoff.CheckpointCommit == commit {
+		return true
+	}
+	for _, h := range job.HandoffHistory {
+		if h.CheckpointCommit == commit {
+			return true
+		}
+	}
+	return false
 }
 
 func prepareCheckpointIndex(sourceGit, run func(...string) (string, error), temporaryIndex, parent string) error {

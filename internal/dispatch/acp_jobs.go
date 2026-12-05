@@ -101,6 +101,14 @@ func (d *Dispatcher) runJobLoop(ctx context.Context, r *jobRun) (AgyDelegateResu
 		if err != nil {
 			return AgyDelegateResult{}, err
 		}
+		if job.Phase == board.JobHandingOff && job.Handoff != nil {
+			oc := d.runHandoff(ctx, r, job, res, *job.Handoff)
+			if oc.done {
+				return oc.out, oc.err
+			}
+			skipTurn = false
+			continue
+		}
 		if job.Phase == board.JobSettling && job.Settlement != nil {
 			oc := d.runSettlement(ctx, r, job, res)
 			if oc.done {

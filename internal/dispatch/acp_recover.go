@@ -142,20 +142,21 @@ func (d *Dispatcher) resumeJob(t board.Task) string {
 	j := t.Job
 	verifyFirst := j.Phase == board.JobVerifying && j.Verify != "" && j.VerifyRuns < j.MaxAttempts
 	settling := j.Phase == board.JobSettling && j.Settlement != nil
+	handingOff := j.Phase == board.JobHandingOff && j.Handoff != nil
 	fresh := j.FreshResume && t.SessionRef == "" // 세션이 생기기 전에 한도로 보류한 작업은 새로 시작한다
 	// 세션 ID 없이 끊겨도 작업 폴더에 결과가 남았으면 같은 checkout 에서 새 세션으로 다시 시작한다(#99).
 	// 남긴 것도 없으면 처음부터 다시 해 봐야 같으므로 사람 확인으로 넘긴다.
 	restart := !settling && !verifyFirst && !fresh && t.SessionRef == "" && checkoutHasWork(j.Cwd)
 	switch {
-	case j.Resume != board.ResumeSession:
+	case !handingOff && j.Resume != board.ResumeSession:
 		return "재개 정책이 manual 이라 자동으로 다시 실행하지 않음"
-	case !settling && !verifyFirst && !fresh && t.SessionRef == "" && !restart:
+	case !handingOff && !settling && !verifyFirst && !fresh && t.SessionRef == "" && !restart:
 		return "런타임 세션 ID 가 기록되지 않아 재연결할 수 없음"
-	case !settling && !verifyFirst && j.Attempts >= j.MaxAttempts:
+	case !handingOff && !settling && !verifyFirst && j.Attempts >= j.MaxAttempts:
 		return fmt.Sprintf("시도 횟수 %d/%d 를 모두 씀", j.Attempts, j.MaxAttempts)
 	}
 	backend, mode, err := d.backendFor(j.Agent, *j)
-	if err != nil {
+	if err != nil && !handingOff {
 		return err.Error()
 	}
 	prompt := resumePrompt(j.Prompt)
@@ -184,7 +185,7 @@ func (d *Dispatcher) resumeJob(t board.Task) string {
 		}
 	}
 	r := jobRun{
-		agentID: j.Agent, backend: backend, prompt: prompt, verifyFirst: verifyFirst, strict: !fresh && !restart,
+		agentID: j.Agent, backend: backend, prompt: prompt, verifyFirst: verifyFirst, strict: !fresh && !handingOff && !restart,
 		t: agyTurn{
 			from: t.Creator, cwd: j.Cwd, prompt: j.Prompt, sid: sid, newSession: newSession,
 			sessionName: j.SessionName, mode: mode, model: j.Model, taskID: t.TaskID,

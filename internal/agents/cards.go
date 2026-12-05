@@ -26,6 +26,7 @@ type Card struct {
 	AvailabilityUpdatedAt string          `json:"availability_updated_at,omitempty"`
 	CoordinatorCapable    bool            `json:"coordinator_capable"`
 	Family                string          `json:"family,omitempty"`
+	QuotaGroup            string          `json:"quota_group,omitempty"`
 	ID                    string          `json:"id"`
 	Name                  string          `json:"name"`
 	Version               string          `json:"version"`
