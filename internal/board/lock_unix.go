@@ -19,7 +19,7 @@ func tryLockFile(path string) (func(), error) {
 }
 
 func lockFileMode(path string, mode int) (func(), error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, fmt.Errorf("파일 락 디렉터리 생성 실패: %w", err)
 	}
 	f, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o600)

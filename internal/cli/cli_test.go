@@ -17,6 +17,8 @@ import (
 
 func TestMain(m *testing.M) {
 	_ = os.Setenv("A2A_JOBS_FILE", "/nonexistent/dok3orchestrator-test/jobs.json") // 개발 머신 jobs.json 격리(#71 교훈)
+	_ = os.Unsetenv("A2A_AGENT_CREDENTIALS_FILE")
+	_ = os.Unsetenv("A2A_AGENT_TOKEN")
 	acptest.Main(m)
 }
 
