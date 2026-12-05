@@ -31,13 +31,13 @@ func TestDiscoverAndListSessionsByCwdAndHeartbeat(t *testing.T) {
 	otherRepo := initSessionTestRepo(t)
 
 	raw, err := d.CallTool(ctx, "a2a_register_session", map[string]any{
-		"agent_id": "agy", "name": "jex3-agy", "cwd": sub,
+		"agent_id": "agy", "name": "demo-ws-agy", "cwd": sub,
 	})
 	if err != nil {
 		t.Fatalf("agy 등록 실패: %v", err)
 	}
 	agySess := raw.(AgentSession).Session
-	if agySess.Name != "jex3-agy" || agySess.LastSeenAt <= 0 {
+	if agySess.Name != "demo-ws-agy" || agySess.LastSeenAt <= 0 {
 		t.Fatalf("세션 메타데이터 불일치: %+v", agySess)
 	}
 
@@ -148,7 +148,7 @@ func TestDelegationRoutesCompletionReplyToFromSession(t *testing.T) {
 	d := newTestDispatcher(t, newMockPool(t))
 	ctx := context.Background()
 
-	s1 := mustRegisterSession(t, d, "claude", "main-win", "/repo/jex3")
+	s1 := mustRegisterSession(t, d, "claude", "main-win", "/repo/demo-ws")
 	s2 := mustRegisterSession(t, d, "claude", "other-win", "/repo/other")
 
 	// s1 세션으로 위임한다. 완료 reply 는 s1 앞(to_session)으로 남아야 한다.

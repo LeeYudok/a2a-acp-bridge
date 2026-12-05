@@ -47,23 +47,52 @@ type PendingHandoff struct {
 
 // CoordinatorLease 는 Split-Brain 없는 단일 오케스트레이터 지휘권 리스다
 type CoordinatorLease struct {
-	Leader           string          `json:"leader"`
-	Term             uint64          `json:"term"`
-	LeaseUntil       float64         `json:"lease_until"`
-	UpdatedAt        float64         `json:"updated_at"`
-	LastHeartbeat    float64         `json:"last_heartbeat,omitempty"`
-	PreviousLeader   string          `json:"previous_leader,omitempty"`
-	AssignedBy       string          `json:"assigned_by,omitempty"`
-	Revoked          string          `json:"revoked,omitempty"`
-	RevokedAt        float64         `json:"revoked_at,omitempty"`
-	Reason           string          `json:"reason,omitempty"`
-	ActiveAgents     []string        `json:"active_agents,omitempty"`
-	HandedOffTo      string          `json:"handed_off_to,omitempty"`
+	Leader         string   `json:"leader"`
+	Term           uint64   `json:"term"`
+	LeaseUntil     float64  `json:"lease_until"`
+	UpdatedAt      float64  `json:"updated_at"`
+	LastHeartbeat  float64  `json:"last_heartbeat,omitempty"`
+	PreviousLeader string   `json:"previous_leader,omitempty"`
+	AssignedBy     string   `json:"assigned_by,omitempty"`
+	Revoked        string   `json:"revoked,omitempty"`
+	RevokedAt      float64  `json:"revoked_at,omitempty"`
+	Reason         string   `json:"reason,omitempty"`
+	ActiveAgents   []string `json:"active_agents,omitempty"`
+	HandedOffTo    string   `json:"handed_off_to,omitempty"`
+	// CapableOverride 는 coordinator_capable=false 카드에 운영자가 force 로 지휘권을 넘긴 사실이다(#103).
+	CapableOverride bool `json:"coordinator_capable_override,omitempty"`
+	// Warnings 는 선점·이양 시 발생한 경고다. coord.json 에는 저장하지 않고 응답에만 싣는다(#103).
+	Warnings []string `json:"warnings,omitempty"`
+	// 부지휘자·승계 목록·2단계 인계는 #107 에서 추가된 필드다.
 	Deputy           string          `json:"deputy,omitempty"`
 	DeputyAssignedBy string          `json:"deputy_assigned_by,omitempty"`
 	DeputyUpdatedAt  float64         `json:"deputy_updated_at,omitempty"`
 	SuccessionOrder  []string        `json:"succession_order,omitempty"`
 	PendingHandoff   *PendingHandoff `json:"pending_handoff,omitempty"`
+}
+
+// CoordinatorClaimOptions 는 ClaimCoordinatorWithOptions 의 입력이다(#103).
+type CoordinatorClaimOptions struct {
+	AgentID            string
+	ExpectedTerm       uint64
+	TTL                time.Duration
+	Reason             string
+	ActiveAgents       []string
+	Force              bool
+	CapableOverride    bool
+	Eligible           map[string]AgentEligibility
+	FallbackSuccession []string
+}
+
+// CoordinatorHandoffOptions 는 HandoffCoordinatorWithOptions 의 입력이다(#103).
+type CoordinatorHandoffOptions struct {
+	FromAgent       string
+	ToAgent         string
+	ExpectedTerm    uint64
+	Reason          string
+	TTL             time.Duration
+	ActiveAgents    []string
+	CapableOverride bool
 }
 
 // GetCoordinator 는 coord.json에 기록된 오케스트레이터 지휘 리스를 반환한다(없으면 nil).
@@ -150,12 +179,24 @@ func (b *Board) AssignCoordinator(actor, agentID, reason string, ttl time.Durati
 // ClaimCoordinator 는 공석·만료·박탈·개방 이양 상태에서 승계 규칙을 통과한 에이전트에게만 term+1 리스를 부여한다(#105).
 // 활성 리스에 대한 claim 과 비지휘자의 force 요청은 모두 거절한다.
 func (b *Board) ClaimCoordinator(agentID string, expectedTerm uint64, ttl time.Duration, reason string, activeAgents []string, force bool, eligible map[string]AgentEligibility, fallbackSuccession []string) (CoordinatorLease, error) {
-	if !isValidSlug(agentID) || agentID == "user" {
-		return CoordinatorLease{}, fmt.Errorf("%q: %w", agentID, ErrInvalidAgentID)
+	return b.ClaimCoordinatorWithOptions(CoordinatorClaimOptions{
+		AgentID:            agentID,
+		ExpectedTerm:       expectedTerm,
+		TTL:                ttl,
+		Reason:             reason,
+		ActiveAgents:       activeAgents,
+		Force:              force,
+		Eligible:           eligible,
+		FallbackSuccession: fallbackSuccession,
+	})
+}
+
+// ClaimCoordinatorWithOptions 는 확장 옵션(CapableOverride 등)을 포함해 새 지휘권 리스를 부여한다(#103·#105).
+func (b *Board) ClaimCoordinatorWithOptions(opts CoordinatorClaimOptions) (CoordinatorLease, error) {
+	if !isValidSlug(opts.AgentID) || opts.AgentID == "user" {
+		return CoordinatorLease{}, fmt.Errorf("%q: %w", opts.AgentID, ErrInvalidAgentID)
 	}
-	if force {
-		return CoordinatorLease{}, fmt.Errorf("요청=%s: %w", agentID, ErrForceForbidden)
-	}
+	ttl := opts.TTL
 	if ttl <= 0 {
 		ttl = DefaultLeaseTTL
 	}
@@ -170,7 +211,12 @@ func (b *Board) ClaimCoordinator(agentID string, expectedTerm uint64, ttl time.D
 		}
 		nowTime := time.Now()
 		now := float64(nowTime.UnixNano()) / 1e9
-		assignedBy, err := validateClaim(st.Coordinator, st.Policy, agentID, expectedTerm, nowTime, eligible, fallbackSuccession)
+		// 비지휘자의 force 승계는 유효한 리스에 대한 탈취이므로 거절한다(#105 규칙 1).
+		// 선점 자체가 필요 없는 경우(공석·만료·박탈·개방 이양·같은 지휘자)에는 force 를 무시한다.
+		if opts.Force && st.Coordinator != nil && st.Coordinator.Leader != opts.AgentID && CoordinatorStatus(st.Coordinator, nowTime) == "active" {
+			return fmt.Errorf("요청=%s: %w", opts.AgentID, ErrForceForbidden)
+		}
+		assignedBy, err := validateClaim(st.Coordinator, st.Policy, opts.AgentID, opts.ExpectedTerm, nowTime, opts.Eligible, opts.FallbackSuccession)
 		if err != nil {
 			return err
 		}
@@ -179,7 +225,7 @@ func (b *Board) ClaimCoordinator(agentID string, expectedTerm uint64, ttl time.D
 		var deputy, deputyBy string
 		var deputyAt float64
 		var succession []string
-		baseAgents := activeAgents
+		baseAgents := opts.ActiveAgents
 		if st.Coordinator != nil {
 			curTerm = st.Coordinator.Term
 			prevLeader = st.Coordinator.Leader
@@ -192,15 +238,16 @@ func (b *Board) ClaimCoordinator(agentID string, expectedTerm uint64, ttl time.D
 			}
 		}
 		next := CoordinatorLease{
-			Leader:           agentID,
+			Leader:           opts.AgentID,
 			Term:             curTerm + 1,
 			LeaseUntil:       now + ttl.Seconds(),
 			UpdatedAt:        now,
 			LastHeartbeat:    now,
 			PreviousLeader:   prevLeader,
 			AssignedBy:       assignedBy,
-			Reason:           strings.TrimSpace(reason),
-			ActiveAgents:     cleanAgents(baseAgents, agentID),
+			Reason:           strings.TrimSpace(opts.Reason),
+			ActiveAgents:     cleanAgents(baseAgents, opts.AgentID),
+			CapableOverride:  opts.CapableOverride,
 			Deputy:           deputy,
 			DeputyAssignedBy: deputyBy,
 			DeputyUpdatedAt:  deputyAt,
@@ -252,12 +299,24 @@ func (b *Board) RenewCoordinator(agentID string, expectedTerm uint64, ttl time.D
 // HandoffCoordinator 는 현 지휘자가 유효한 리스를 정상 이양(권한 부여)한다.
 // toAgent 가 지정되면 즉시 해당 에이전트로 term+1 리스를 넘기고, 비어 있으면 개방 이양("*")으로 만료시킨다.
 func (b *Board) HandoffCoordinator(fromAgent, toAgent string, expectedTerm uint64, reason string, ttl time.Duration) (CoordinatorLease, error) {
-	if !isValidSlug(fromAgent) || fromAgent == "user" {
-		return CoordinatorLease{}, fmt.Errorf("%q: %w", fromAgent, ErrInvalidAgentID)
+	return b.HandoffCoordinatorWithOptions(CoordinatorHandoffOptions{
+		FromAgent:    fromAgent,
+		ToAgent:      toAgent,
+		ExpectedTerm: expectedTerm,
+		Reason:       reason,
+		TTL:          ttl,
+	})
+}
+
+// HandoffCoordinatorWithOptions 는 확장 옵션(ActiveAgents·CapableOverride)을 포함해 리스를 이양한다(#103).
+func (b *Board) HandoffCoordinatorWithOptions(opts CoordinatorHandoffOptions) (CoordinatorLease, error) {
+	if !isValidSlug(opts.FromAgent) || opts.FromAgent == "user" {
+		return CoordinatorLease{}, fmt.Errorf("%q: %w", opts.FromAgent, ErrInvalidAgentID)
 	}
-	if toAgent != "" && (!isValidSlug(toAgent) || toAgent == "user") {
-		return CoordinatorLease{}, fmt.Errorf("%q: %w", toAgent, ErrInvalidAgentID)
+	if opts.ToAgent != "" && (!isValidSlug(opts.ToAgent) || opts.ToAgent == "user") {
+		return CoordinatorLease{}, fmt.Errorf("%q: %w", opts.ToAgent, ErrInvalidAgentID)
 	}
+	ttl := opts.TTL
 	if ttl <= 0 {
 		ttl = DefaultLeaseTTL
 	}
@@ -271,22 +330,27 @@ func (b *Board) HandoffCoordinator(fromAgent, toAgent string, expectedTerm uint6
 			return err
 		}
 		now := nowSeconds()
-		if err := validateLeaderCAS(st.Coordinator, fromAgent, expectedTerm, now); err != nil {
+		if err := validateLeaderCAS(st.Coordinator, opts.FromAgent, opts.ExpectedTerm, now); err != nil {
 			return err
 		}
 		cur := st.Coordinator
 		var next CoordinatorLease
-		if toAgent != "" {
+		if opts.ToAgent != "" {
+			agentsList := cur.ActiveAgents
+			if len(opts.ActiveAgents) > 0 {
+				agentsList = opts.ActiveAgents
+			}
 			next = CoordinatorLease{
-				Leader:           toAgent,
+				Leader:           opts.ToAgent,
 				Term:             cur.Term + 1,
 				LeaseUntil:       now + ttl.Seconds(),
 				UpdatedAt:        now,
 				LastHeartbeat:    now,
-				PreviousLeader:   fromAgent,
+				PreviousLeader:   opts.FromAgent,
 				AssignedBy:       "handoff",
-				Reason:           strings.TrimSpace(reason),
-				ActiveAgents:     cleanAgents(cur.ActiveAgents, toAgent),
+				Reason:           strings.TrimSpace(opts.Reason),
+				ActiveAgents:     cleanAgents(agentsList, opts.ToAgent),
+				CapableOverride:  opts.CapableOverride,
 				Deputy:           cur.Deputy,
 				DeputyAssignedBy: cur.DeputyAssignedBy,
 				DeputyUpdatedAt:  cur.DeputyUpdatedAt,
@@ -294,14 +358,14 @@ func (b *Board) HandoffCoordinator(fromAgent, toAgent string, expectedTerm uint6
 			}
 		} else {
 			next = CoordinatorLease{
-				Leader:           fromAgent,
+				Leader:           opts.FromAgent,
 				Term:             cur.Term,
 				LeaseUntil:       0,
 				UpdatedAt:        now,
 				LastHeartbeat:    cur.EffectiveHeartbeat(),
 				PreviousLeader:   cur.PreviousLeader,
 				AssignedBy:       cur.AssignedBy,
-				Reason:           strings.TrimSpace(reason),
+				Reason:           strings.TrimSpace(opts.Reason),
 				ActiveAgents:     slices.Clone(cur.ActiveAgents),
 				HandedOffTo:      "*",
 				Deputy:           cur.Deputy,

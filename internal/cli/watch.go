@@ -251,6 +251,7 @@ func coordinatorEqual(a, b *board.CoordinatorLease) bool {
 		a.RevokedAt == b.RevokedAt &&
 		a.Reason == b.Reason &&
 		a.HandedOffTo == b.HandedOffTo &&
+		a.CapableOverride == b.CapableOverride &&
 		slices.Equal(a.ActiveAgents, b.ActiveAgents)
 }
 

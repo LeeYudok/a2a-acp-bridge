@@ -42,7 +42,7 @@ func (d *Dispatcher) revokeIfAbsentOnly(now time.Time, cfg jobsConfig) (board.Ab
 		return res, err
 	}
 	msg := fmt.Sprintf("지휘자 부재 박탈(revoked: absent): 전임 %s(term %d, %s 무응답). 복귀한 전임 지휘자는 handoff 또는 운영자 assign 으로만 복귀할 수 있습니다.", res.AbsentLeader, res.AbsentTerm, absentAfter)
-	d.announceCoordinatorChange(agents.User, msg, true)
+	d.broadcastCoordinatorNotice(agents.User, msg, true)
 	return res, nil
 }
 
@@ -56,14 +56,14 @@ func (d *Dispatcher) announceAbsenceResult(res board.AbsenceResult, absentAfter 
 			"지휘자 부재 박탈 및 자동 승계(revoked: absent): 전임 %s(term %d, %s 무응답) → 신임 %s(term %d, 경로: %s). 복귀한 전임 지휘자는 handoff 또는 운영자 assign 으로만 복귀할 수 있습니다.",
 			res.AbsentLeader, res.AbsentTerm, absentAfter, res.NewLease.Leader, res.NewLease.Term, sourceLabel,
 		)
-		d.announceCoordinatorChange(agents.User, msg, true)
+		d.broadcastCoordinatorNotice(agents.User, msg, true)
 		return
 	}
 	msg := fmt.Sprintf(
 		"지휘자 부재 박탈 및 공석(revoked: absent): 전임 %s(term %d, %s 무응답). 승계 자격을 충족하는 지정 부지휘자·승인 우선순위 후보가 없어 공석입니다. 운영자 지정(coord assign --by user)이 필요합니다. 실행 중인 작업은 계속 진행됩니다.",
 		res.AbsentLeader, res.AbsentTerm, absentAfter,
 	)
-	d.announceCoordinatorChange(agents.User, msg, true)
+	d.broadcastCoordinatorNotice(agents.User, msg, true)
 	d.sendJobNotify(nil, notify.Event{
 		Agent:   res.AbsentLeader,
 		State:   notify.StateInputRequired,
@@ -72,7 +72,7 @@ func (d *Dispatcher) announceAbsenceResult(res board.AbsenceResult, absentAfter 
 	})
 }
 
-func (d *Dispatcher) announceCoordinatorChange(from, content string, includeUser bool) {
+func (d *Dispatcher) broadcastCoordinatorNotice(from, content string, includeUser bool) {
 	if strings.TrimSpace(content) == "" {
 		return
 	}

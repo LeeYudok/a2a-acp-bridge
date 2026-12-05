@@ -46,7 +46,7 @@ func TestServeHandlesInitializeAndToolsList(t *testing.T) {
 
 func TestCoordinatorMutationRequiresHostIdentity(t *testing.T) {
 	agentsPath := filepath.Join(t.TempDir(), "agents.json")
-	if err := os.WriteFile(agentsPath, []byte(`[{"id":"claude","availability":"available","coordinator_capable":true}]`), 0o600); err != nil {
+	if err := os.WriteFile(agentsPath, []byte(`[{"id":"claude","availability":"available","coordinator_capable":true,"executor":{"type":"claude","command":["claude"]}}]`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("A2A_AGENTS_FILE", agentsPath)

@@ -7,12 +7,14 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 )
 
 type coordState struct {
-	Coordinator *CoordinatorLease         `json:"coordinator,omitempty"`
-	Policy      *CoordinatorPolicy        `json:"policy,omitempty"`
-	Heartbeats  map[string]AgentHeartbeat `json:"heartbeats,omitempty"`
+	Coordinator         *CoordinatorLease         `json:"coordinator,omitempty"`
+	Policy              *CoordinatorPolicy        `json:"policy,omitempty"`
+	Heartbeats          map[string]AgentHeartbeat `json:"heartbeats,omitempty"`
+	ExpiredNotifiedTerm uint64                    `json:"expired_notified_term,omitempty"`
 }
 
 func (b *Board) coordPath() string {
@@ -58,8 +60,43 @@ func (b *Board) loadCoordFile() (*CoordinatorLease, bool, error) {
 	return st.Coordinator, exists, nil
 }
 
+func (b *Board) saveCoordFile(lease *CoordinatorLease) error {
+	return b.saveCoordState(coordState{Coordinator: lease})
+}
+
 func (b *Board) saveCoordState(st coordState) error {
-	return writeAtomicJSON(b.coordPath(), cloneCoordState(st), "coord")
+	cloned := cloneCoordState(st)
+	if cloned.Coordinator != nil {
+		cloned.Coordinator.Warnings = nil
+	}
+	return writeAtomicJSON(b.coordPath(), cloned, "coord")
+}
+
+// MarkCoordinatorExpiredNotified 는 만료된 현재 임기의 공지 기록을 원자적으로 1회 선점한다(#103).
+// 아직 만료 공지를 보내지 않은 만료 리스면 true 와 해당 리스를 돌려준다.
+func (b *Board) MarkCoordinatorExpiredNotified(now time.Time) (*CoordinatorLease, bool, error) {
+	if err := b.ensureCoordMigrated(); err != nil {
+		return nil, false, err
+	}
+	var expired *CoordinatorLease
+	var marked bool
+	err := b.withCoordLock(func() error {
+		st, _, err := b.loadCoordState()
+		if err != nil || st.Coordinator == nil {
+			return err
+		}
+		if CoordinatorStatus(st.Coordinator, now) != "expired" || st.ExpiredNotifiedTerm == st.Coordinator.Term {
+			return nil
+		}
+		st.ExpiredNotifiedTerm = st.Coordinator.Term
+		if err := b.saveCoordState(st); err != nil {
+			return err
+		}
+		expired = cloneCoordinator(st.Coordinator)
+		marked = true
+		return nil
+	})
+	return expired, marked, err
 }
 
 // ensureCoordMigrated 는 #20 이전 보드의 리스를 coord.json 으로 한 번만 옮긴다.
@@ -94,9 +131,10 @@ func (b *Board) ensureCoordMigrated() error {
 
 func cloneCoordState(st coordState) coordState {
 	return coordState{
-		Coordinator: cloneCoordinator(st.Coordinator),
-		Policy:      clonePolicy(st.Policy),
-		Heartbeats:  cloneHeartbeats(st.Heartbeats),
+		Coordinator:         cloneCoordinator(st.Coordinator),
+		Policy:              clonePolicy(st.Policy),
+		Heartbeats:          cloneHeartbeats(st.Heartbeats),
+		ExpiredNotifiedTerm: st.ExpiredNotifiedTerm,
 	}
 }
 
@@ -106,6 +144,7 @@ func cloneCoordinator(lease *CoordinatorLease) *CoordinatorLease {
 	}
 	copied := *lease
 	copied.ActiveAgents = slices.Clone(lease.ActiveAgents)
+	copied.Warnings = slices.Clone(lease.Warnings)
 	copied.SuccessionOrder = slices.Clone(lease.SuccessionOrder)
 	if lease.PendingHandoff != nil {
 		pending := *lease.PendingHandoff

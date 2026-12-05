@@ -14,6 +14,15 @@ import (
 	"github.com/LeeYudok/dok3orchestrator/internal/board"
 )
 
+func writeCoordTestAgents(t *testing.T, payload string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "agents.json")
+	if err := os.WriteFile(path, []byte(payload), 0o600); err != nil {
+		t.Fatalf("agents.json 쓰기 실패: %v", err)
+	}
+	t.Setenv("A2A_AGENTS_FILE", path)
+}
+
 func setupCoordTestEnv(t *testing.T, agentsJSON string) (*Dispatcher, context.Context) {
 	t.Helper()
 	dir := t.TempDir()
