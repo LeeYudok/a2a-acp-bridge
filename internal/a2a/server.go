@@ -68,6 +68,10 @@ var methodTools = map[string]string{
 	"a2a_pool":               "a2a_pool",
 	"a2a/role":               "a2a_agent_role",
 	"a2a_agent_role":         "a2a_agent_role",
+	"a2a/request_work":       "a2a_request_work",
+	"a2a_request_work":       "a2a_request_work",
+	"a2a/rollcall":           "a2a_rollcall",
+	"a2a_rollcall":           "a2a_rollcall",
 	"a2a/coord":              "a2a_coordinator_lease",
 	"a2a_coordinator_lease":  "a2a_coordinator_lease",
 	// 대화형 세션 레지스트리와 Long-Poll 대기(#91)
