@@ -19,7 +19,7 @@ func (l *CoordinatorLease) EffectiveHeartbeat() float64 {
 
 // CoordinatorStatus 는 리스 상태를 vacant, active, expired, handed_off, revoked 가운데 하나로 돌려준다.
 func CoordinatorStatus(lease *CoordinatorLease, now time.Time) string {
-	if lease == nil {
+	if lease == nil || lease.Leader == "" {
 		return "vacant"
 	}
 	if lease.Revoked != "" {
