@@ -59,6 +59,9 @@ type Dispatcher struct {
 	AsyncTimeout time.Duration
 	// Notifier 는 알림 백엔드를 직접 주입할 때 쓴다. nil 이면 jobs.json 의 notify 설정으로 만든다.
 	Notifier notify.Notifier
+	// HandoffAcceptor 는 사전 인계 제안에 대한 후보 에이전트의 인수 의사를 확인한다(#106).
+	// nil 이면 실행 가능하고 살아 있는 후보가 자동 인수한다.
+	HandoffAcceptor func(ctx context.Context, offer HandoffOffer) (accepted bool, reason string)
 	// IssueLister·IssueClaimer 는 미응답 시 자율 이슈 집기(#112)에서 GitHub 이슈를 조회·담당 지정한다.
 	// nil 이면 gh CLI 를 실행한다. 테스트에서 주입해 외부 네트워크 없이 검증한다.
 	IssueLister  func(ctx context.Context, cwd string) ([]board.OpenIssue, error)
@@ -187,6 +190,8 @@ func (d *Dispatcher) callTool(ctx context.Context, name string, args map[string]
 		return d.CallPool(args, d.PoolActor)
 	case "a2a_coordinator_lease":
 		return d.callCoordinatorLease(ctx, args)
+	case "a2a_handoff":
+		return d.callHandoff(ctx, args)
 	case "acp_delegate_to_agy":
 		return d.callDelegateAgy(ctx, args)
 	case "a2a_delegate_to_codex":

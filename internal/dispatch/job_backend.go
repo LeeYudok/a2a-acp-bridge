@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 
 	"github.com/LeeYudok/dok3orchestrator/internal/acp"
 	"github.com/LeeYudok/dok3orchestrator/internal/agents"
@@ -23,6 +24,7 @@ type jobTurn struct {
 	AllMessages []string
 	CostUSD     float64
 	Model       string
+	Usage       *board.UsageMetrics
 }
 
 // jobBackend 는 작업 루프(runJob)가 쓰는 실행기 하나다(#68)
@@ -38,7 +40,7 @@ type acpBackend struct{ pool *acp.SessionPool }
 
 func (b acpBackend) turn(ctx context.Context, t *agyTurn, prompt string, onSession func(string)) (jobTurn, error) {
 	res, err := b.pool.PromptNotify(ctx, t.cwd, prompt, t.sid, t.mode, t.model, onSession)
-	return jobTurn{TurnResult: res}, err
+	return jobTurn{TurnResult: res, Usage: unknownUsage(agyProtocol)}, err
 }
 
 func (b acpBackend) reconnect(ctx context.Context, cwd, sid string) error {
@@ -56,7 +58,10 @@ func (b codexBackend) turn(ctx context.Context, t *agyTurn, prompt string, onSes
 	if err != nil {
 		return jobTurn{}, err
 	}
-	return finishTurn(t, res.ThreadID, res.Response, "end_turn", onSession, jobTurn{AllMessages: res.AllMessages}), nil
+	return finishTurn(t, res.ThreadID, res.Response, "end_turn", onSession, jobTurn{
+		AllMessages: res.AllMessages,
+		Usage:       codexUsageToBoard(res.Usage),
+	}), nil
 }
 
 func (codexBackend) reconnect(context.Context, string, string) error { return nil }
@@ -69,7 +74,10 @@ func (b claudeBackend) turn(ctx context.Context, t *agyTurn, prompt string, onSe
 	if err != nil {
 		return jobTurn{}, err
 	}
-	return finishTurn(t, res.SessionID, res.Response, res.StopReason, onSession, jobTurn{CostUSD: res.CostUSD}), nil
+	return finishTurn(t, res.SessionID, res.Response, res.StopReason, onSession, jobTurn{
+		CostUSD: res.CostUSD,
+		Usage:   unknownUsage(claudeProtocol),
+	}), nil
 }
 
 func (claudeBackend) reconnect(context.Context, string, string) error { return nil }
@@ -87,7 +95,11 @@ func (b piBackend) turn(ctx context.Context, t *agyTurn, prompt string, onSessio
 	if err != nil {
 		return jobTurn{}, err
 	}
-	return finishTurn(t, res.SessionID, res.Response, res.StopReason, onSession, jobTurn{CostUSD: res.CostUSD, Model: res.Model}), nil
+	return finishTurn(t, res.SessionID, res.Response, res.StopReason, onSession, jobTurn{
+		CostUSD: res.CostUSD,
+		Model:   res.Model,
+		Usage:   unknownUsage(piProtocol),
+	}), nil
 }
 
 func (piBackend) reconnect(context.Context, string, string) error { return nil }
@@ -116,7 +128,10 @@ func (b commandBackend) turn(ctx context.Context, t *agyTurn, prompt string, _ f
 	if err := cmd.Run(); err != nil {
 		return jobTurn{}, fmt.Errorf("%s: %w (%s)", b.card.ID, err, strings.TrimSpace(stderr.String()))
 	}
-	return jobTurn{TurnResult: acp.TurnResult{Response: strings.TrimSpace(stdout.String()), StopReason: "end_turn", ToolCalls: []string{}}}, nil
+	return jobTurn{
+		TurnResult: acp.TurnResult{Response: strings.TrimSpace(stdout.String()), StopReason: "end_turn", ToolCalls: []string{}},
+		Usage:      unknownUsage("CLI-oneshot"),
+	}, nil
 }
 
 func (commandBackend) reconnect(context.Context, string, string) error { return nil }
@@ -185,6 +200,44 @@ func acpModeFor(job board.TaskJob, readOnly bool) string {
 		return "plan"
 	}
 	return job.Mode
+}
+
+func unknownUsage(source string) *board.UsageMetrics {
+	return &board.UsageMetrics{
+		ContextStatus: board.MetricUnknown,
+		AccountStatus: board.MetricUnknown,
+		Source:        source,
+		ObservedAt:    float64(time.Now().UnixNano()) / 1e9,
+	}
+}
+
+func codexUsageToBoard(u *codex.Usage) *board.UsageMetrics {
+	out := unknownUsage("codex")
+	if u == nil {
+		return out
+	}
+	if u.Source != "" {
+		out.Source = u.Source
+	}
+	if u.ContextUsedPercent != nil {
+		used := *u.ContextUsedPercent
+		rem := 100.0 - used
+		if rem < 0 {
+			rem = 0
+		}
+		out.ContextStatus = board.MetricKnown
+		out.ContextUsedTokens = u.ContextUsedTokens
+		out.ContextWindowTokens = u.ContextWindowTokens
+		out.ContextUsedPercent = &used
+		out.ContextRemainingPercent = &rem
+	}
+	if u.AccountUsedPercent != nil {
+		used := *u.AccountUsedPercent
+		out.AccountStatus = board.MetricKnown
+		out.AccountUsedPercent = &used
+		out.AccountResetsAt = u.AccountResetsAt
+	}
+	return out
 }
 
 // sandboxFor 는 저장된 샌드박스를 쓰고, 없으면 쓰기 의도로 정한다. Pi 는 danger-full-access 를 쓰지 않는다.

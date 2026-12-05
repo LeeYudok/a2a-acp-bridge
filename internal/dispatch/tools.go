@@ -61,6 +61,7 @@ func Tools() []ToolSchema {
 	return append([]ToolSchema{
 		poolTool(),
 		roleTool(),
+		handoffTool(),
 		queueTool(),
 		{
 			Name:        "a2a_discover_agents",

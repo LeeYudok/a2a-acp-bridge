@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"os"
 	"slices"
 	"time"
@@ -36,6 +37,8 @@ type jobsConfig struct {
 	MessageContract string `json:"message_contract,omitempty"`
 	// RequireEvidence 는 위임 작업의 최종 답에 EVIDENCE 가 없을 때 같은 세션에 되물을지다. 기본 true(#95)
 	RequireEvidence *bool `json:"require_evidence,omitempty"`
+	// HandoffThresholds 는 컨텍스트 잔량·계정 사용 한도 사전 인계 임계값이다(#106)
+	HandoffThresholds *HandoffThresholds `json:"handoff_thresholds,omitempty"`
 	// WorkAssignment 는 양방향 일 배정(pull 요청·점호·진척 확인) 설정이다(#112)
 	WorkAssignment *workAssignmentConfig `json:"work_assignment,omitempty"`
 	// CoordinatorAbsentAfter 는 지휘자 마지막 heartbeat 이후 부재 박탈까지 기다리는 시간이다. 기본 180s(#105)
@@ -48,6 +51,59 @@ type jobsConfig struct {
 	ReviewAgents []string `json:"review_agents,omitempty"`
 	// ParallelSplit 은 한 프롬프트에 독립 항목이 여러 개일 때 단일 위임 경고/차단 모드다(#97): warn(기본)·enforce·off.
 	ParallelSplit string `json:"parallel_split,omitempty"`
+}
+
+const (
+	defaultContextRemainingThreshold = 20.0
+	defaultAccountUsedThreshold      = 85.0
+)
+
+// HandoffThresholds configures preemptive handoff thresholds before hitting hard limits (#106).
+type HandoffThresholds struct {
+	ContextRemainingPercent *float64 `json:"context_remaining_percent,omitempty"`
+	ContextUsedPercent      *float64 `json:"context_used_percent,omitempty"`
+	AccountUsedPercent      *float64 `json:"account_used_percent,omitempty"`
+}
+
+func (c jobsConfig) contextRemainingThreshold() float64 {
+	if c.HandoffThresholds != nil {
+		if c.HandoffThresholds.ContextRemainingPercent != nil {
+			return *c.HandoffThresholds.ContextRemainingPercent
+		}
+		if c.HandoffThresholds.ContextUsedPercent != nil {
+			return 100.0 - *c.HandoffThresholds.ContextUsedPercent
+		}
+	}
+	return defaultContextRemainingThreshold
+}
+
+func (c jobsConfig) accountUsedThreshold() float64 {
+	if c.HandoffThresholds != nil && c.HandoffThresholds.AccountUsedPercent != nil {
+		return *c.HandoffThresholds.AccountUsedPercent
+	}
+	return defaultAccountUsedThreshold
+}
+
+func validateHandoffThresholds(t *HandoffThresholds) error {
+	if t == nil {
+		return nil
+	}
+	check := func(name string, p *float64) error {
+		if p == nil {
+			return nil
+		}
+		if math.IsNaN(*p) || math.IsInf(*p, 0) || *p <= 0 || *p > 100 {
+			return fmt.Errorf("jobs.json handoff_thresholds.%s must be in (0, 100]: %v", name, *p)
+		}
+		return nil
+	}
+	if err := check("context_remaining_percent", t.ContextRemainingPercent); err != nil {
+		return err
+	}
+	if err := check("context_used_percent", t.ContextUsedPercent); err != nil {
+		return err
+	}
+	return check("account_used_percent", t.AccountUsedPercent)
 }
 
 // workAssignmentConfig 는 jobs.json 의 work_assignment 설정이다(#112).
@@ -237,6 +293,9 @@ func loadJobsConfig() (jobsConfig, error) {
 	}
 	if err := board.SetMessageContract(cfg.MessageContract); err != nil {
 		return jobsConfig{}, fmt.Errorf("jobs.json %w", err)
+	}
+	if err := validateHandoffThresholds(cfg.HandoffThresholds); err != nil {
+		return jobsConfig{}, err
 	}
 	if err := validateWorkAssignment(cfg.WorkAssignment); err != nil {
 		return jobsConfig{}, err
