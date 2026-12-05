@@ -8,7 +8,13 @@ Created by [LeeYudok](https://github.com/LeeYudok). Released under [Apache Licen
 
 - **Built-in executors**: `agy` (persistent ACP session pool), `codex` (`codex exec --json`), `claude` (`claude -p --output-format json`)
 - **Dynamic executors (`agents.json`)**: `pi` (`pi -p --mode json --session-id` multi-turn & session resume), `hermes` (`hermes acp --accept-hooks` persistent ACP), and generic `command` CLIs
-- **Interfaces**: MCP stdio server (`dok3orchestrator mcp`), A2A HTTP server (`serve-a2a`), CLI (`ask-agent`, `ask-agy`, `ask-codex`, `ask-claude`, `coord`, `pool`, `cards`)
+- **Interfaces**: MCP stdio server (`dok3orchestrator mcp`), A2A HTTP server (`serve-a2a`), CLI (`ask-agent`, `ask-agy`, `ask-codex`, `ask-claude`, `coord`, `pool`, `cards`, `credentials`, `audit`)
+
+### Per-agent authentication, authorization, and audit
+
+Set `A2A_AGENT_CREDENTIALS_FILE` to enable strict per-agent authentication for a loopback `serve-a2a` listener, MCP stdio, and CLI. Manage individual agent/session credentials with `dok3orchestrator credentials issue|rotate|revoke|list` (mode `0600` JSON storing only SHA-256 digests; `admin` is reserved for `agent_id: "user"`).
+
+In strict mode, the server binds message senders, scopes inbox/task/delegation/cancel/checkpoint operations to participants, blocks arbitrary coordinator self-promotion, requires operator `assign` or two-step `handoff` → `accept` (and #105 `set_deputy` / `set_succession` / `succeed` on absence), verifies owner-only (`0700`/`0600`) storage isolation, and writes sanitized audit records (`audit.jsonl`, excluding tokens and message bodies). Direct agent CLI commands are denied; agents use MCP or loopback HTTP with `A2A_AGENT_TOKEN`.
 
 MCP stdio tools run concurrently, so messages can be sent while a delegation is running. `notifications/cancelled` cancels the request with the matching ID. The server checks for cancellation immediately before committing a message or role change. Committed changes remain in effect. Repeating a request ID in the same MCP session does not send the message twice.
 - **Zero external dependencies**: Built with Go 1.22+ standard library only (no Node.js, Python, or third-party Go packages). Copy one binary to run anywhere, including air-gapped Linux or SSH hosts.
