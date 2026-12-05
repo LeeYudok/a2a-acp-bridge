@@ -4,6 +4,7 @@ package claude
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -42,6 +43,17 @@ type printOutput struct {
 	TotalCostUSD float64 `json:"total_cost_usd"`
 }
 
+// NewSessionID 는 Claude Code 에 미리 배정할 UUID 세션 ID를 만든다.
+func NewSessionID() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", fmt.Errorf("claude 세션 ID 생성 실패: %w", err)
+	}
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
+}
+
 // ParseOutput 은 `claude -p --output-format json` 의 stdout 을 해석한다
 func ParseOutput(stdout []byte) (Result, error) {
 	var out printOutput
@@ -57,15 +69,25 @@ func ParseOutput(stdout []byte) (Result, error) {
 	return Result{SessionID: out.SessionID, Response: out.Result, StopReason: out.StopReason, CostUSD: out.TotalCostUSD}, nil
 }
 
-// Run 은 Claude Code 에 프롬프트를 보낸다. sessionID 가 있으면 그 세션을 이어간다.
+// Run 은 Claude Code 에 프롬프트를 보낸다. resume 이 true 면 sessionID 세션을 이어가고,
+// false 면 sessionID 를 새 세션 ID로 배정한다.
 // 프롬프트는 stdin 으로 넘겨 '-' 로 시작하는 글도 플래그로 오인되지 않게 한다.
-func Run(ctx context.Context, cwd, permissionMode, prompt, sessionID string) (Result, error) {
+func Run(ctx context.Context, cwd, permissionMode, prompt, sessionID string, resume bool) (Result, error) {
+	return RunEnv(ctx, cwd, permissionMode, prompt, sessionID, resume, nil)
+}
+
+// RunEnv 는 자식 프로세스 환경변수를 덧붙여 실행한다. 리뷰 작업의 임시 폴더를 여는 데 쓴다(#96).
+func RunEnv(ctx context.Context, cwd, permissionMode, prompt, sessionID string, resume bool, env []string) (Result, error) {
 	if permissionMode == "" {
 		permissionMode = DefaultPermissionMode
 	}
 	args := []string{"-p", "--output-format", "json", "--permission-mode", permissionMode}
 	if sessionID != "" {
-		args = append(args, "--resume", sessionID)
+		flag := "--session-id"
+		if resume {
+			flag = "--resume"
+		}
+		args = append(args, flag, sessionID)
 	}
 	cmdName := "claude"
 	if parts := strings.Fields(os.Getenv("A2A_CLAUDE_COMMAND")); len(parts) > 0 {
@@ -75,6 +97,9 @@ func Run(ctx context.Context, cwd, permissionMode, prompt, sessionID string) (Re
 	cmd := exec.CommandContext(ctx, cmdName, args...)
 	turnwatch.IsolateCommand(cmd)
 	cmd.Dir = cwd
+	if len(env) > 0 {
+		cmd.Env = append(os.Environ(), env...)
+	}
 	cmd.Stdin = strings.NewReader(prompt)
 	// 취소 뒤 claude 의 자식 프로세스가 stdout 을 붙잡고 있어도 Wait 가 끝나게 한다
 	cmd.WaitDelay = waitDelay

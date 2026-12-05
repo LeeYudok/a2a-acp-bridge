@@ -110,3 +110,19 @@ func TestQuotaPattern(t *testing.T) {
 type errString string
 
 func (e errString) Error() string { return string(e) }
+
+func TestStartJobReroutesCooledDownAgent(t *testing.T) {
+	writeCards(t, quotaCards)
+	writeJobsOffContract(t, `{}`)
+	d := newTestDispatcher(t, nil)
+	if err := d.Board.SetCooldown("limited", float64(time.Now().Add(10*time.Minute).UnixNano())/1e9); err != nil {
+		t.Fatal(err)
+	}
+	task := delegateCard(t, d, map[string]any{"agent_id": "limited", "prompt": "일", "fallback": "finisher"})
+	if task.State != "completed" || task.Assignee != "finisher" {
+		t.Fatalf("쿨다운 우회 = %s/%s, want completed/finisher", task.State, task.Assignee)
+	}
+	if len(task.Job.Handoffs) != 1 || !strings.HasPrefix(task.Job.Handoffs[0], "limited→finisher:") {
+		t.Fatalf("handoffs = %+v", task.Job.Handoffs)
+	}
+}

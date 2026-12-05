@@ -30,12 +30,13 @@ func withDoneContract(prompt string) string {
 		"모든 작업과 확인이 끝났을 때만 응답의 마지막 줄에 `" + doneMarker + "` 한 줄을 쓴다. 남은 일이 있으면 그 줄을 쓰지 않는다."
 }
 
-// withContractAppendix 는 위임자가 빠뜨려도 작업자가 검증 명령과 보고 형식을 받게 한다(#98).
+// withContractAppendix 는 위임자가 빠뜨려도 작업자가 자율 실행 원칙·검증 명령·보고 형식을 받게 한다(#98·#114).
 // 완료 계약(doneMarker)처럼 작업자 프롬프트 뒤에 덧붙인다. verify 명령이 있으면 명령을 알려 주고,
 // 없으면 EVIDENCE 로 직접 확인한 근거를 남기게 한다.
 func withContractAppendix(prompt, verify string) string {
 	b := &strings.Builder{}
 	b.WriteString(prompt)
+	b.WriteString("\n\n---\n자율 실행 원칙(#114):\n" + autonomousExecutionBody)
 	b.WriteString("\n\n---\n보고 계약: 응답에서 확인한 결과는 `EVIDENCE: <명령 출력·파일 경로와 내용·로그 줄>` 로 남기고, " +
 		"직접 확인하지 못한 것은 `UNVERIFIED: <항목 — 확인 못 한 이유>` 로 구분해 적는다(#95)." +
 		"\n작업 보고에는 무엇을 했는지와 함께 브랜치·커밋 SHA·PR URL 을 적는다.")
@@ -167,15 +168,16 @@ func (d *Dispatcher) suspendJob(r *jobRun, job board.TaskJob, res jobTurn, reaso
 	}
 	resumable := job.Resume == board.ResumeSession &&
 		((phase == board.JobVerifying && job.VerifyRuns < job.MaxAttempts) ||
-			(phase != board.JobVerifying && job.Attempts < job.MaxAttempts && r.t.sid != "") ||
+			(phase != board.JobVerifying && job.Attempts < job.MaxAttempts) || // 세션이 아직 없으면 새 세션으로 다시 시작한다(#99)
 			len(job.Fallback) > 0) // 스스로 잇지 못해도 복구가 대체 에이전트로 넘긴다
 	if !resumable {
 		d.interruptJob(r.t.taskID, reason+". 자동으로 이어 갈 수 없음(재개 정책·시도 횟수·세션 확인)")
 		out.StopReason = "interrupted"
 		return turnOutcome{done: true, out: out}
 	}
+	fresh := r.t.sid == "" // 기록된 세션이 없으면 재개가 새 세션으로 처음부터 다시 한다(#82·#99)
 	task, err := d.Board.UpdateOwnedJob(r.t.taskID, runnerID, func(t *board.Task) error {
-		t.Job.Phase, t.Job.LastError = phase, "보류: "+reason
+		t.Job.Phase, t.Job.LastError, t.Job.FreshResume = phase, "보류: "+reason, fresh
 		return nil
 	})
 	if err != nil {
@@ -207,7 +209,15 @@ func (d *Dispatcher) WatchJobs(ctx context.Context, interval time.Duration, repo
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
+		_, _ = d.CheckCoordinatorAbsence(time.Now())
 		rep, err := d.RecoverJobs()
+		srep, serr := d.ScheduleTasks()
+		for _, item := range srep.Dispatched {
+			rep.Scheduled = append(rep.Scheduled, item.TaskID)
+		}
+		if err == nil && serr != nil {
+			err = serr
+		}
 		if report != nil {
 			report(rep, err)
 		}

@@ -45,6 +45,9 @@ type Message struct {
 	Score *ReplyScore `json:"score,omitempty"`
 	// Warnings 는 보낼 때 받은 계약 경고다. 보드에는 저장하지 않고 응답에만 싣는다
 	Warnings []string `json:"warnings,omitempty"`
+	// ToSession 은 대화형 세션(a2a_register_session)을 지정해 보낸 메시지의 대상 세션 ID 다(#91).
+	// 있으면 수신은 세션 단위로 라우팅되고, 없으면 예전처럼 to_agent 로만 나뉜다.
+	ToSession string `json:"to_session,omitempty"`
 }
 
 // Task 는 공유 A2A 작업 단위다
@@ -52,6 +55,7 @@ type Task struct {
 	GroupID    string        `json:"group_id,omitempty"`
 	Worktree   *TaskWorktree `json:"worktree,omitempty"`
 	Job        *TaskJob      `json:"job,omitempty"`
+	Queue      *TaskQueue    `json:"queue,omitempty"`
 	TaskID     string        `json:"task_id"`
 	Creator    string        `json:"creator"`
 	Assignee   string        `json:"assignee"`
@@ -82,8 +86,14 @@ type boardState struct {
 	Tasks    []Task                     `json:"tasks"`
 	Messages []Message                  `json:"messages"`
 	Sessions []NamedSession             `json:"sessions"`
+	// AgentSessions 는 사용자가 열어 둔 대화형 에이전트 창이다(#91)
+	AgentSessions []AgentSession `json:"agent_sessions,omitempty"`
 	// Cooldowns 는 사용량 한도에 걸린 에이전트가 다시 쓰일 수 있는 시각(Unix 초)이다(#82)
 	Cooldowns map[string]float64 `json:"cooldowns,omitempty"`
+	// Scheduler 는 자동 배정 스케줄러(#108)의 최근 평가 상태다
+	Scheduler *SchedulerState `json:"scheduler,omitempty"`
+	// ReportedScopes 는 완료 보고를 마친 사용자 범위(scope -> Unix 초)다(#108)
+	ReportedScopes map[string]float64 `json:"reported_scopes,omitempty"`
 
 	// Coordinator 는 #20 이전 보드에 남은 리스를 읽기 위한 필드다. save 는 이 값을 쓰지 않는다.
 	Coordinator *CoordinatorLease `json:"coordinator,omitempty"`
@@ -93,6 +103,7 @@ type boardState struct {
 type Board struct {
 	mu      sync.Mutex
 	coordMu sync.Mutex
+	auditMu sync.Mutex
 	path    string
 }
 
@@ -105,7 +116,7 @@ func DefaultPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", fmt.Errorf("보드 디렉터리 생성 실패: %w", err)
 	}
 	return filepath.Join(dir, "a2a_board.json"), nil
@@ -230,10 +241,10 @@ func (b *Board) recordMessage(ctx context.Context, fromAgent, toAgent, content, 
 }
 
 func addMessage(st *boardState, from, to, content, intent, taskID, state, session string) (Message, error) {
-	return addMessageReply(st, from, to, content, intent, taskID, state, session, "", MessageContract())
+	return addMessageReply(st, from, to, content, intent, taskID, state, session, "", "", MessageContract())
 }
 
-func addMessageReply(st *boardState, from, to, content, intent, taskID, state, session, replyTo, mode string) (Message, error) {
+func addMessageReply(st *boardState, from, to, content, intent, taskID, state, session, replyTo, toSession, mode string) (Message, error) {
 	now := nowSeconds()
 	// 끝난 작업에 남기는 메시지는 상태를 되돌리지 않는다. 상태는 a2a_task_status·작업 실행기만 바꾼다(#116)
 	if i := findTask(st.Tasks, taskID); i >= 0 && terminalState(st.Tasks[i].State) && !terminalState(state) {
@@ -249,7 +260,7 @@ func addMessageReply(st *boardState, from, to, content, intent, taskID, state, s
 	}
 	msg := Message{
 		MessageID: id, TaskID: task.TaskID, FromAgent: from, ToAgent: to,
-		Intent: intent, Content: content, CreatedAt: now, ReplyTo: replyTo,
+		Intent: intent, Content: content, CreatedAt: now, ReplyTo: replyTo, ToSession: toSession,
 	}
 	annotateMessage(st, &msg, mode)
 	st.Messages = append(st.Messages, msg)

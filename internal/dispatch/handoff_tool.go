@@ -51,7 +51,7 @@ func (d *Dispatcher) callHandoff(ctx context.Context, args map[string]any) (any,
 	case "initiate":
 		return d.handoffInitiate(ctx, taskID, args)
 	case "respond":
-		return d.handoffRespond(taskID, args)
+		return d.handoffRespond(ctx, taskID, args)
 	default:
 		return nil, fmt.Errorf("a2a_handoff: 알 수 없는 action %q (status|initiate|respond)", action)
 	}
@@ -157,7 +157,7 @@ func (d *Dispatcher) offerAndFinalizeManualHandoff(ctx context.Context, taskID s
 			return nil, err
 		}
 		if accepted {
-			task, ferr := d.finalizeManualAcceptedHandoff(taskID, job, rec)
+			task, ferr := d.finalizeManualAcceptedHandoff(ctx, taskID, job, rec)
 			if ferr != nil {
 				return nil, ferr
 			}
@@ -167,7 +167,7 @@ func (d *Dispatcher) offerAndFinalizeManualHandoff(ctx context.Context, taskID s
 	return d.failManualHandoffNoCandidate(taskID, rec, cfg)
 }
 
-func (d *Dispatcher) handoffRespond(taskID string, args map[string]any) (any, error) {
+func (d *Dispatcher) handoffRespond(ctx context.Context, taskID string, args map[string]any) (any, error) {
 	handoffID := strArg(args, "handoff_id", "")
 	if handoffID == "" {
 		return nil, fmt.Errorf("a2a_handoff respond: handoff_id 인자가 필요합니다")
@@ -192,17 +192,17 @@ func (d *Dispatcher) handoffRespond(taskID string, args map[string]any) (any, er
 	if err != nil || task.Job == nil {
 		return nil, fmt.Errorf("%s: 작업 조회 실패: %w", taskID, errors.Join(err, board.ErrNoJob))
 	}
-	completed, err := d.finalizeManualAcceptedHandoff(taskID, *task.Job, rec)
+	completed, err := d.finalizeManualAcceptedHandoff(ctx, taskID, *task.Job, rec)
 	if err != nil {
 		return nil, err
 	}
 	return map[string]any{"handoff": completed.Job.Handoff, "task": completed, "accepted": true}, nil
 }
 
-func (d *Dispatcher) finalizeManualAcceptedHandoff(taskID string, job board.TaskJob, rec board.HandoffRecord) (board.Task, error) {
+func (d *Dispatcher) finalizeManualAcceptedHandoff(ctx context.Context, taskID string, job board.TaskJob, rec board.HandoffRecord) (board.Task, error) {
 	cand := rec.ToAgent
 	if rec.WasCoordinator {
-		d.transferCoordinatorForHandoff(&rec, cand)
+		d.transferCoordinatorForHandoff(ctx, &rec, cand)
 	}
 	summary := fmt.Sprintf("사전 인계(%s): %s", rec.TriggerMetric, rec.TriggerReason)
 	return d.Board.CompleteJobHandoff(taskID, "", rec.ID, func(t *board.Task, h *board.HandoffRecord) {

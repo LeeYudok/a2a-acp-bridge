@@ -8,7 +8,9 @@ import (
 	"strings"
 
 	"github.com/LeeYudok/dok3orchestrator/internal/agents"
+	"github.com/LeeYudok/dok3orchestrator/internal/board"
 	"github.com/LeeYudok/dok3orchestrator/internal/dispatch"
+	"github.com/LeeYudok/dok3orchestrator/internal/identity"
 	"github.com/LeeYudok/dok3orchestrator/internal/jsonrpc"
 )
 
@@ -19,7 +21,9 @@ func Handle(ctx context.Context, d *dispatch.Dispatcher, req jsonrpc.Request) ma
 	}
 	switch req.Method {
 	case "initialize":
-		rememberClient(d, req.Params)
+		if _, authenticated := identity.FromContext(ctx); !authenticated {
+			rememberClient(d, req.Params)
+		}
 		return result(req.ID, map[string]any{
 			"protocolVersion": "2024-11-05",
 			"capabilities":    map[string]any{"tools": map[string]any{}},
@@ -68,9 +72,9 @@ func callTool(ctx context.Context, d *dispatch.Dispatcher, reqID any, params map
 	if args == nil {
 		args = map[string]any{}
 	}
-	if name == "a2a_coordinator_lease" {
+	if _, authenticated := identity.FromContext(ctx); !authenticated && name == "a2a_coordinator_lease" {
 		action, _ := args["action"].(string)
-		if action != "" && action != "status" {
+		if action != "" && action != "status" && action != "check_absence" {
 			actor := d.PrivilegedActor(ctx)
 			requested, _ := args["agent_id"].(string)
 			if actor == "" || actor == "user" || (requested != "" && actor != requested) {
@@ -79,18 +83,46 @@ func callTool(ctx context.Context, d *dispatch.Dispatcher, reqID any, params map
 			args["agent_id"] = actor
 		}
 	}
-	res, err := d.CallTool(ctx, name, args)
-	if err != nil {
-		return result(reqID, textContent("Error: "+err.Error(), true))
+	if remoteRes, warn, handled, rerr := tryDaemonCall(ctx, d, name, args); handled {
+		if rerr != nil {
+			return result(reqID, textContent("Error: "+rerr.Error(), true))
+		}
+		b, _ := json.MarshalIndent(remoteRes, "", "  ")
+		return result(reqID, textContent(string(b), false))
+	} else {
+		res, err := d.CallTool(ctx, name, args)
+		if err != nil {
+			return result(reqID, textContent("Error: "+err.Error(), true))
+		}
+		res = attachDaemonWarning(res, warn)
+		b, _ := json.MarshalIndent(res, "", "  ")
+		return result(reqID, textContent(string(b), false))
 	}
-	b, _ := json.MarshalIndent(res, "", "  ")
-	return result(reqID, textContent(string(b), false))
 }
 
 // Serve 는 in 에서 줄 단위 JSON-RPC 요청을 읽어 out 에 응답을 쓴다. 끝나면 Dispatcher 를 닫는다.
 func Serve(ctx context.Context, d *dispatch.Dispatcher, in io.Reader, out io.Writer) error {
 	defer d.Close()
-	return serveRequests(ctx, in, out, func(requestCtx context.Context, req jsonrpc.Request) map[string]any {
+	auth := func(parent context.Context) (context.Context, error) {
+		principal, reg, strict, err := identity.FromEnvironmentWithRegistry()
+		if err != nil {
+			if d != nil && d.Board != nil {
+				_ = d.Board.RecordAudit(board.AuditEntry{
+					Event: "auth.denied", Actor: "anonymous", Target: "mcp", Outcome: "denied", Reason: err.Error(),
+				})
+			}
+			return parent, err
+		}
+		if strict {
+			return identity.WithRegistry(identity.WithPrincipal(parent, principal), reg), nil
+		}
+		return parent, nil
+	}
+	var err error
+	if ctx, err = auth(ctx); err != nil {
+		return err
+	}
+	return serveRequestsWithAuth(ctx, in, out, auth, func(requestCtx context.Context, req jsonrpc.Request) map[string]any {
 		return Handle(requestCtx, d, req)
 	})
 }

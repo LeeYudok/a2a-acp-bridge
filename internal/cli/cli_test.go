@@ -17,6 +17,8 @@ import (
 
 func TestMain(m *testing.M) {
 	_ = os.Setenv("A2A_JOBS_FILE", "/nonexistent/dok3orchestrator-test/jobs.json") // 개발 머신 jobs.json 격리(#71 교훈)
+	_ = os.Unsetenv("A2A_AGENT_CREDENTIALS_FILE")
+	_ = os.Unsetenv("A2A_AGENT_TOKEN")
 	acptest.Main(m)
 }
 
@@ -90,8 +92,28 @@ func TestInboxPeekAndCoordCLI(t *testing.T) {
 		t.Fatalf("inbox -peek 후에도 미읽음 1건이 남아야 합니다: len=%d, err=%v", len(unread), err)
 	}
 
-	if err := runCoordCmd(ctx, d, []string{"claim", "-agent", "agy", "-expected-term", "0", "-ttl", "30m", "-reason", "초기"}); err != nil {
-		t.Fatalf("coord claim 실패: %v", err)
+	// 승계 승인 없이 비지휘자 claim 은 거절돼야 함(#105)
+	if err := runCoordCmd(ctx, d, []string{"claim", "-agent", "agy", "-expected-term", "0", "-ttl", "30m", "-reason", "초기"}); err == nil {
+		t.Fatal("승인 없는 coord claim 은 실패해야 합니다")
+	}
+	// --by user 없는 assign 거절
+	if err := runCoordCmd(ctx, d, []string{"assign", "-to", "agy", "-reason", "지휘자는 너야"}); err == nil {
+		t.Fatal("--by user 없는 coord assign 은 실패해야 합니다")
+	}
+	// 운영자 CLI coord assign --by user 성공
+	if err := runCoordCmd(ctx, d, []string{"assign", "-by", "user", "-to", "agy", "-ttl", "30m", "-reason", "지휘자는 너야"}); err != nil {
+		t.Fatalf("coord assign 실패: %v", err)
+	}
+	// 에이전트(PoolActor=codex)가 --by user 를 붙여도 assign 거절
+	agentD := &dispatch.Dispatcher{Board: b, Caller: "codex", PoolActor: "codex", DefaultCwd: d.DefaultCwd}
+	if err := runCoordCmd(ctx, agentD, []string{"assign", "-by", "user", "-to", "codex", "-reason", "사칭"}); err == nil {
+		t.Fatal("에이전트 PoolActor 로 coord assign --by user 는 실패해야 합니다")
+	}
+	if err := runCoordCmd(ctx, d, []string{"deputy", "-by", "user", "-to", "codex", "-reason", "부지휘자"}); err != nil {
+		t.Fatalf("coord deputy 실패: %v", err)
+	}
+	if err := runCoordCmd(ctx, d, []string{"succession", "-by", "user", "-agents", "codex,claude"}); err != nil {
+		t.Fatalf("coord succession 실패: %v", err)
 	}
 	if err := runCoordCmd(ctx, d, []string{"renew", "-agent", "agy", "-expected-term", "1", "-ttl", "45m"}); err != nil {
 		t.Fatalf("coord renew 실패: %v", err)
@@ -100,7 +122,7 @@ func TestInboxPeekAndCoordCLI(t *testing.T) {
 		t.Fatalf("coord handoff 실패: %v", err)
 	}
 	cur, err := b.GetCoordinator()
-	if err != nil || cur == nil || cur.Leader != "hermes" || cur.Term != 2 {
+	if err != nil || cur == nil || cur.Leader != "hermes" || cur.Term != 2 || cur.AssignedBy != "handoff" {
 		t.Fatalf("coord handoff 결과 불일치: cur=%+v, err=%v", cur, err)
 	}
 }
@@ -125,5 +147,19 @@ func TestJobFlagsOnlyPassExplicitAttempts(t *testing.T) {
 	_ = fs2.Parse([]string{"-max-attempts", "5"})
 	if v := j2.apply(fs2, map[string]any{})["max_attempts"]; v != float64(5) {
 		t.Fatalf("max_attempts = %v, 원하는 값 5", v)
+	}
+}
+
+func TestStatusMineCLI(t *testing.T) {
+	b := board.New(filepath.Join(t.TempDir(), "board.json"))
+	if _, err := b.UpsertTask("claude", "codex", "my task", "working", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	d := &dispatch.Dispatcher{Board: b, Caller: "claude", DefaultCwd: t.TempDir()}
+	if err := runSessionCtrlCmd(context.Background(), d, d.DefaultCwd, "status", []string{"-mine"}); err != nil {
+		t.Fatalf("status -mine failed: %v", err)
+	}
+	if err := runSessionCtrlCmd(context.Background(), d, d.DefaultCwd, "status", []string{"--mine", "-state", "working"}); err != nil {
+		t.Fatalf("status --mine -state working failed: %v", err)
 	}
 }

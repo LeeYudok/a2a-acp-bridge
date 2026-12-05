@@ -89,14 +89,20 @@ func Run(ctx context.Context, cwd, sandbox, promptText, threadID string) (Result
 
 // RunAgent starts or resumes a worker using the registered command and identity.
 func RunAgent(ctx context.Context, cwd, sandbox, promptText, threadID, agentID string, command []string) (Result, error) {
+	return RunAgentEnv(ctx, cwd, sandbox, promptText, threadID, agentID, command, nil)
+}
+
+// RunAgentEnv 은 자식 프로세스 환경변수를 덧붙여 실행한다. 리뷰 작업의 임시 폴더(TMPDIR·GOCACHE)를
+// 열어 주는 데 쓴다(#96). env 는 같은 이름의 부모 값을 덮어쓴다.
+func RunAgentEnv(ctx context.Context, cwd, sandbox, promptText, threadID, agentID string, command, env []string) (Result, error) {
 	sandbox = EffectiveSandbox(sandbox, threadID)
-	tid, msgs, usage, err := runOnceWithUsage(ctx, cwd, sandbox, promptText, threadID, agentID, command)
+	tid, msgs, usage, err := runOnceWithUsage(ctx, cwd, sandbox, promptText, threadID, agentID, command, env)
 	if err != nil {
 		return Result{}, err
 	}
 	last := lastMessage(msgs)
 	if user := gate.ActiveUser(cwd); user != "" && tid != "" && gate.NeedsReply(last) {
-		tid2, msgs2, usage2, err := runOnceWithUsage(ctx, cwd, sandbox, gate.Followup(user, promptText), tid, agentID, command)
+		tid2, msgs2, usage2, err := runOnceWithUsage(ctx, cwd, sandbox, gate.Followup(user, promptText), tid, agentID, command, env)
 		if err != nil {
 			return Result{}, err
 		}
@@ -118,12 +124,12 @@ func lastMessage(msgs []string) string {
 	return msgs[len(msgs)-1]
 }
 
-func runOnce(ctx context.Context, cwd, sandbox, promptText, threadID, agentID string, command []string) (string, []string, error) {
-	tid, msgs, _, err := runOnceWithUsage(ctx, cwd, sandbox, promptText, threadID, agentID, command)
+func runOnce(ctx context.Context, cwd, sandbox, promptText, threadID, agentID string, command, env []string) (string, []string, error) {
+	tid, msgs, _, err := runOnceWithUsage(ctx, cwd, sandbox, promptText, threadID, agentID, command, env)
 	return tid, msgs, err
 }
 
-func runOnceWithUsage(ctx context.Context, cwd, sandbox, promptText, threadID, agentID string, command []string) (string, []string, *Usage, error) {
+func runOnceWithUsage(ctx context.Context, cwd, sandbox, promptText, threadID, agentID string, command, env []string) (string, []string, *Usage, error) {
 	sandbox = EffectiveSandbox(sandbox, threadID)
 	if len(command) == 0 {
 		command = strings.Fields(os.Getenv("A2A_CODEX_COMMAND"))
@@ -163,7 +169,7 @@ func runOnceWithUsage(ctx context.Context, cwd, sandbox, promptText, threadID, a
 	cmd := exec.CommandContext(ctx, cmdName, args...)
 	turnwatch.IsolateCommand(cmd)
 	cmd.Dir = cwd
-	cmd.Env = childEnv(cwd)
+	cmd.Env = withEnv(childEnv(cwd), env)
 	cmd.WaitDelay = turnwatch.PipeWait
 	stdout := turnwatch.ObserveJSONL(ctx, func(line []byte) { observeEvent(ctx, line) })
 	var stderr bytes.Buffer
@@ -196,6 +202,27 @@ func EffectiveSandbox(sandbox, threadID string) string {
 		return "read-only"
 	}
 	return "workspace-write"
+}
+
+// withEnv 는 같은 이름의 값을 덮어쓰며 env 를 덧붙인다(#96).
+func withEnv(base, extra []string) []string {
+	if len(extra) == 0 {
+		return base
+	}
+	override := make(map[string]bool, len(extra))
+	for _, entry := range extra {
+		key, _, _ := strings.Cut(entry, "=")
+		override[key] = true
+	}
+	out := make([]string, 0, len(base)+len(extra))
+	for _, entry := range base {
+		key, _, _ := strings.Cut(entry, "=")
+		if override[key] {
+			continue
+		}
+		out = append(out, entry)
+	}
+	return append(out, extra...)
 }
 
 // childEnv 는 부모 Codex 의 실행 문맥을 자식에게 넘기지 않고, 필요하면 대상 CODEX_HOME 만 교체한다.

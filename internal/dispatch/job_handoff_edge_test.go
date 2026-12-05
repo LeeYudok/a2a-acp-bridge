@@ -44,9 +44,7 @@ printf '%s\n' '{"type":"event_msg","payload":{"type":"token_count","info":{"last
 printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"인계 필요"}}'
 `)
 	d := newTestDispatcher(t, nil)
-	if _, err := d.Board.ClaimCoordinator("codex", 0, time.Hour, "지휘자", []string{"codex", "cand1", "cand2"}, false); err != nil {
-		t.Fatal(err)
-	}
+	claimTestCoordinator(t, d.Board, "codex", 0, []string{"codex", "cand1", "cand2"})
 	d.HandoffAcceptor = func(_ context.Context, offer HandoffOffer) (bool, string) {
 		if offer.Candidate == "cand1" {
 			return false, "다른 작업 진행 중"
@@ -86,9 +84,7 @@ printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"�
 	recNotify := &handoffTestNotifier{}
 	d := newTestDispatcher(t, nil)
 	d.Notifier = recNotify
-	if _, err := d.Board.ClaimCoordinator("codex", 0, time.Hour, "지휘자", []string{"codex", "busy"}, false); err != nil {
-		t.Fatal(err)
-	}
+	claimTestCoordinator(t, d.Board, "codex", 0, []string{"codex", "busy"})
 	res, err := d.callDelegateCodex(context.Background(), map[string]any{
 		"prompt": "이슈 #106 후보 부재 테스트", "cwd": repo, "fallback": []any{"busy"},
 	})
@@ -122,13 +118,11 @@ printf '%s\n' '{"type":"event_msg","payload":{"type":"token_count","info":{"last
 printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"term 변경 경합 테스트"}}'
 `)
 	d := newTestDispatcher(t, nil)
-	if _, err := d.Board.ClaimCoordinator("codex", 0, time.Hour, "지휘자", []string{"codex", "agy", "finisher"}, false); err != nil {
-		t.Fatal(err)
-	}
+	claimTestCoordinator(t, d.Board, "codex", 0, []string{"codex", "agy", "finisher"})
 	d.HandoffAcceptor = func(_ context.Context, _ HandoffOffer) (bool, string) {
-		// 수신 확인 도중 다른 에이전트가 지휘권을 승계해 term 이 2 로 증가한다
-		if _, err := d.Board.ClaimCoordinator("agy", 1, time.Hour, "긴급 승계", []string{"agy", "finisher"}, true); err != nil {
-			t.Errorf("강제 승계 실패: %v", err)
+		// 수신 확인 도중 운영자 지정 승계로 지휘권이 agy 로 넘어가 term 이 2 로 증가한다
+		if _, err := d.Board.AssignCoordinator("user", "agy", "긴급 승계", time.Hour, []string{"agy", "finisher"}); err != nil {
+			t.Errorf("운영자 승계 실패: %v", err)
 		}
 		return true, "수락"
 	}
@@ -155,9 +149,7 @@ func TestHandoffDuplicateSignalsAndLateAckPreventOverwrite(t *testing.T) {
 		{"id":"cand2","executor":{"type":"command","command":["sh","-c","echo ok"],"prompt_mode":"stdin"}}
 	]`)
 	d := newTestDispatcher(t, nil)
-	if _, err := d.Board.ClaimCoordinator("codex", 0, time.Hour, "지휘자", []string{"codex", "cand1", "cand2"}, false); err != nil {
-		t.Fatal(err)
-	}
+	claimTestCoordinator(t, d.Board, "codex", 0, []string{"codex", "cand1", "cand2"})
 	task, err := d.Board.UpsertTask("user", "codex", "이슈 #106 중복/늦은 확인", "working", "", "th-1")
 	if err != nil {
 		t.Fatal(err)
@@ -259,9 +251,7 @@ fi
 	t.Run("mid-handoff process crash recovers from saved handoff record", func(t *testing.T) {
 		writeCards(t, finisherCard)
 		d := newTestDispatcher(t, nil)
-		if _, err := d.Board.ClaimCoordinator("codex", 0, time.Hour, "지휘자", []string{"codex", "finisher"}, false); err != nil {
-			t.Fatal(err)
-		}
+		claimTestCoordinator(t, d.Board, "codex", 0, []string{"codex", "finisher"})
 		task, err := d.Board.UpsertTask("user", "codex", "이슈 #106 프로세스 중단 복구", "working", "", "")
 		if err != nil {
 			t.Fatal(err)

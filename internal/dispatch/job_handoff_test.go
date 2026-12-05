@@ -12,6 +12,21 @@ import (
 	"github.com/LeeYudok/dok3orchestrator/internal/board"
 )
 
+// claimTestCoordinator 는 테스트의 참여 에이전트를 모두 승계 적격으로 등록해 지휘권을 claim 한다(#105).
+// 실제 claim 은 승계 규칙(등록·가용·지휘 가능)을 통과한 후보만 허용하므로 테스트에서 적격 맵을 만든다.
+func claimTestCoordinator(t *testing.T, b *board.Board, agentID string, expectedTerm uint64, activeAgents []string) board.CoordinatorLease {
+	t.Helper()
+	eligible := make(map[string]board.AgentEligibility, len(activeAgents))
+	for _, id := range activeAgents {
+		eligible[id] = board.AgentEligibility{Registered: true, Available: true, CoordinatorCapable: true}
+	}
+	lease, err := b.ClaimCoordinator(agentID, expectedTerm, time.Hour, "테스트 지휘자", activeAgents, false, eligible, activeAgents)
+	if err != nil {
+		t.Fatalf("지휘권 claim 실패(%s@%d): %v", agentID, expectedTerm, err)
+	}
+	return lease
+}
+
 func writeFakeCodexScript(t *testing.T, body string) string {
 	t.Helper()
 	script := filepath.Join(t.TempDir(), "fake-codex")
@@ -200,9 +215,7 @@ printf '%s\n' '{"type":"event_msg","payload":{"type":"token_count","info":{"last
 printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"지휘자 작업 진행 중"}}'
 `)
 		d := newTestDispatcher(t, nil)
-		if _, err := d.Board.ClaimCoordinator("codex", 0, time.Hour, "초기 지휘자", []string{"codex", "agy", "finisher"}, false); err != nil {
-			t.Fatal(err)
-		}
+		claimTestCoordinator(t, d.Board, "codex", 0, []string{"codex", "agy", "finisher"})
 		res, err := d.callDelegateCodex(context.Background(), map[string]any{
 			"prompt": "이슈 #106 지휘자 인계", "fallback": []any{"finisher"},
 		})
@@ -232,9 +245,7 @@ printf '%s\n' '{"type":"event_msg","payload":{"type":"token_count","info":{"last
 printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"일반 작업자 진행 중"}}'
 `)
 		d := newTestDispatcher(t, nil)
-		if _, err := d.Board.ClaimCoordinator("agy", 0, time.Hour, "현 지휘자", []string{"agy", "codex", "finisher"}, false); err != nil {
-			t.Fatal(err)
-		}
+		claimTestCoordinator(t, d.Board, "agy", 0, []string{"agy", "codex", "finisher"})
 		res, err := d.callDelegateCodex(context.Background(), map[string]any{
 			"prompt": "이슈 #106 일반 작업자 인계", "fallback": []any{"finisher"},
 		})

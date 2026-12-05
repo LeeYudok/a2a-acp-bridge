@@ -8,7 +8,13 @@
 
 - **内置执行器**：`agy`（ACP 常驻会话池）、`codex`（`codex exec --json`）、`claude`（`claude -p --output-format json`）
 - **动态执行器（`agents.json`）**：`pi`（`pi -p --mode json --session-id` 多轮对话与会话恢复）、`hermes`（`hermes acp --accept-hooks` ACP 常驻会话）、通用 `command` CLI
-- **接口**：MCP stdio 服务器（`dok3orchestrator mcp`）、A2A HTTP 服务器（`serve-a2a`）、CLI（`ask-agent`、`ask-agy`、`ask-codex`、`ask-claude`、`coord`、`pool`、`cards`）
+- **接口**：MCP stdio 服务器（`dok3orchestrator mcp`）、A2A HTTP 服务器（`serve-a2a`）、CLI（`ask-agent`、`ask-agy`、`ask-codex`、`ask-claude`、`coord`、`pool`、`cards`、`credentials`、`audit`）
+
+### 按代理身份验证、权限控制与审计日志
+
+设置 `A2A_AGENT_CREDENTIALS_FILE` 可在回环地址上的 `serve-a2a`、MCP stdio 与 CLI 启用严格认证。可通过 `dok3orchestrator credentials issue|rotate|revoke|list` 签发、轮换或吊销单个代理与会话凭据，权限为 `0600` 的 JSON 文件仅保存 SHA-256 摘要（`admin` 仅限 `agent_id: "user"`）。
+
+严格模式下，服务器绑定消息发件人，将收件箱、任务、委派、取消和检查点操作限定在参与范围内；指挥权仅允许用户直接指定（`assign`）、两阶段交接（`handoff`→`accept`）、副指挥指定（`set_deputy`）以及缺席继任（`succeed`），禁止任意自升；存储目录与文件按所有者独占（`0700`/`0600`）隔离，并在 `audit.jsonl` 中记录注册、吊销、权限拒绝与指挥权变更（不含凭据和消息正文）。普通代理禁止直接执行本地 CLI 命令。
 
 MCP stdio 并发执行工具，因此可以在委派期间发送消息。`notifications/cancelled` 会取消指定 ID 的请求。服务器在提交消息或角色更改前检查请求是否已取消。已提交的更改仍然有效。同一个 MCP 会话内重复发送请求 ID，消息也只记录一次。
 - **零外部依赖**：仅使用 Go 1.22+ 标准库（无需 Node.js、Python 或第三方 Go 包）。只需复制单个二进制文件即可在离线 Linux 或 SSH 环境中直接运行。
@@ -129,6 +135,9 @@ dok3orchestrator ask-claude -s review "检查最近提交是否遗漏错误包�
 | `session_idle_ttl` | `"30m"` | 空闲达到指定时长时终止工作进程。`"0"` 禁用空闲清理。有正在执行或排队请求的进程会继续保留。 |
 | `message_contract` | `"warn"` | 看板消息契约（#102）。`delegate` 需要目标、依据材料、要问的事、约束和回复格式，`review`/`reply` 需要具体的 `EVIDENCE:` 和 `UNVERIFIED:`，还要接在提问方的线程上（`thread`），被要求决定时需要 `DECISION:`（`decision`）。`warn` 记录 `contract_missing` 并返回 `warnings`，`enforce` 拒绝，`off` 不检查也不评分。`chat`/`sync` 不检查。 |
 | `require_evidence` | `true` | 智能体任务（一次性 command 执行器除外）的最终回复没有 `EVIDENCE:` 时，在同一会话中再次要求依据和 `UNVERIFIED:`（#95）。尝试次数用完则为 `input-required`。`verify` 通过时把该命令记为依据行。 |
+| `review_quorum` | `2` | 审查自动分组委派、`a2a_delegate_group` 默认 quorum 及并行 `judge` 的最小工作节点数（#97）。结论分歧时附带各方 `EVIDENCE:` 上报委派者。 |
+| `review_agents` | `default_fallback` | 审查自动分组候选顺序（#97），留空时回退到 `default_fallback`。 |
+| `parallel_split` | `"warn"` | 单次委派包含多个独立事项时的防护（#97）。`warn` 返回 `a2a_delegate_group` 建议与空闲槽位，`enforce` 拒绝，`off` 跳过。 |
 | `notify` | 禁用 | 通过已注册的后端（当前为 `notify_queue`）发送任务状态通知（`completed`、`failed`、`input-required`、`suspended`）。失败后重试一次，仅记录日志，不阻塞任务状态转换。关闭时最多等待 5 秒让进行中的通知完成，超时后取消剩余发送。 |
 
 `jobs.json` 通知配置示例（`notify_queue` 通过 `ssh pig` 以 base64 编码写入 `doksamlabs.public.notify_queue`，按 `git-common-dir` 解析的项目名为有效的 1–32 位小写 slug（`[a-z0-9_-]{1,32}`）时路由到 `discord:<project>`，无效时回退到 `discord`；编排器不保存 Webhook URL 或数据库凭据）：

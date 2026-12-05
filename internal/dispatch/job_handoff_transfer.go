@@ -122,7 +122,7 @@ func (d *Dispatcher) checkHandoffAcceptance(ctx context.Context, offer HandoffOf
 	return true, "인수 확인"
 }
 
-func (d *Dispatcher) finalizeAcceptedHandoff(_ context.Context, r *jobRun, job board.TaskJob, res jobTurn, rec board.HandoffRecord) turnOutcome {
+func (d *Dispatcher) finalizeAcceptedHandoff(ctx context.Context, r *jobRun, job board.TaskJob, res jobTurn, rec board.HandoffRecord) turnOutcome {
 	cand := rec.ToAgent
 	nextJob := job
 	nextJob.ReadOnly = readOnlyJob(job)
@@ -132,7 +132,7 @@ func (d *Dispatcher) finalizeAcceptedHandoff(_ context.Context, r *jobRun, job b
 		return d.handleNoHandoffCandidate(r, res, rec)
 	}
 	if rec.WasCoordinator {
-		d.transferCoordinatorForHandoff(&rec, cand)
+		d.transferCoordinatorForHandoff(ctx, &rec, cand)
 	}
 	remainingFB := removeAgent(job.Fallback, cand)
 	summary := fmt.Sprintf("사전 인계(%s): %s", rec.TriggerMetric, rec.TriggerReason)
@@ -162,7 +162,7 @@ func (d *Dispatcher) finalizeAcceptedHandoff(_ context.Context, r *jobRun, job b
 	return turnOutcome{}
 }
 
-func (d *Dispatcher) transferCoordinatorForHandoff(rec *board.HandoffRecord, cand string) {
+func (d *Dispatcher) transferCoordinatorForHandoff(ctx context.Context, rec *board.HandoffRecord, cand string) {
 	reason := fmt.Sprintf("사전 한도 인계(%s): %s -> %s (task %s)", rec.TriggerMetric, rec.FromAgent, cand, rec.TaskID)
 	if _, err := d.Board.HandoffCoordinator(rec.FromAgent, cand, rec.ExpectedTerm, reason, board.DefaultLeaseTTL); err != nil {
 		rec.LeaseHandedOff = false
@@ -172,7 +172,7 @@ func (d *Dispatcher) transferCoordinatorForHandoff(rec *board.HandoffRecord, can
 		}
 		return
 	}
-	raw, err := d.callCoordinatorLease(map[string]any{"action": "status"})
+	raw, err := d.callCoordinatorLease(ctx, map[string]any{"action": "status"})
 	if err != nil {
 		rec.LeaseError = "coord status 확인 실패: " + err.Error()
 		return
