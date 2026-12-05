@@ -18,7 +18,7 @@ func observeEvent(ctx context.Context, line []byte) {
 	switch event.Type {
 	case "thread.started":
 		turnwatch.Report(ctx, event.ThreadID)
-	case "turn.started", "turn.completed", "item.started", "item.updated", "item.completed":
+	case "turn.started", "turn.completed", "item.started", "item.updated", "item.completed", "event_msg", "token_count":
 		turnwatch.Report(ctx, "")
 	}
 }
