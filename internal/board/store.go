@@ -38,11 +38,14 @@ func (b *Board) withLock(fn func() error) error {
 func (b *Board) load() (boardState, error) {
 	st := boardState{Tasks: []Task{}, Messages: []Message{}, Sessions: []NamedSession{}}
 	raw, err := os.ReadFile(b.path)
-	if errors.Is(err, os.ErrNotExist) || len(raw) == 0 {
+	if errors.Is(err, os.ErrNotExist) {
 		return st, nil
 	}
 	if err != nil {
 		return st, fmt.Errorf("보드 파일 읽기 실패: %w", err)
+	}
+	if len(raw) == 0 {
+		return st, nil
 	}
 	if err := json.Unmarshal(raw, &st); err != nil {
 		return st, fmt.Errorf("보드 JSON 파싱 실패: %w", err)
@@ -68,7 +71,7 @@ func writeAtomicJSONContext(ctx context.Context, path string, value any, label s
 		return err
 	}
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("%s 디렉터리 생성 실패: %w", label, err)
 	}
 	raw, err := json.MarshalIndent(value, "", "  ")

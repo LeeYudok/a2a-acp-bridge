@@ -73,6 +73,11 @@ func ParseOutput(stdout []byte) (Result, error) {
 // false 면 sessionID 를 새 세션 ID로 배정한다.
 // 프롬프트는 stdin 으로 넘겨 '-' 로 시작하는 글도 플래그로 오인되지 않게 한다.
 func Run(ctx context.Context, cwd, permissionMode, prompt, sessionID string, resume bool) (Result, error) {
+	return RunEnv(ctx, cwd, permissionMode, prompt, sessionID, resume, nil)
+}
+
+// RunEnv 는 자식 프로세스 환경변수를 덧붙여 실행한다. 리뷰 작업의 임시 폴더를 여는 데 쓴다(#96).
+func RunEnv(ctx context.Context, cwd, permissionMode, prompt, sessionID string, resume bool, env []string) (Result, error) {
 	if permissionMode == "" {
 		permissionMode = DefaultPermissionMode
 	}
@@ -92,6 +97,9 @@ func Run(ctx context.Context, cwd, permissionMode, prompt, sessionID string, res
 	cmd := exec.CommandContext(ctx, cmdName, args...)
 	turnwatch.IsolateCommand(cmd)
 	cmd.Dir = cwd
+	if len(env) > 0 {
+		cmd.Env = append(os.Environ(), env...)
+	}
 	cmd.Stdin = strings.NewReader(prompt)
 	// 취소 뒤 claude 의 자식 프로세스가 stdout 을 붙잡고 있어도 Wait 가 끝나게 한다
 	cmd.WaitDelay = waitDelay
