@@ -41,6 +41,9 @@ func (d *Dispatcher) startJob(ctx context.Context, args map[string]any, agentID 
 	if err != nil {
 		return AgyDelegateResult{}, err
 	}
+	if t.from, t.fromSession, err = d.resolveFromSession(args, t.from); err != nil {
+		return AgyDelegateResult{}, err
+	}
 	spec, err := jobSpec(agentID, args, cfg)
 	if err != nil {
 		return AgyDelegateResult{}, err
@@ -125,6 +128,9 @@ func (d *Dispatcher) startJob(ctx context.Context, args map[string]any, agentID 
 	extraWarning := joinWarnings(splitRep.Warning, reviewWarn)
 	r := jobRun{agentID: agentID, backend: backend, t: t, prompt: t.prompt, sessionPolicy: &cfg, contract: contract, extraWarning: extraWarning}
 	if _, err := d.Board.UpdateTaskJob(t.taskID, &spec, func(task *board.Task) error {
+		if t.fromSession != "" {
+			task.CreatorSession = t.fromSession
+		}
 		if t.sid != "" {
 			task.SessionRef = t.sid // 결정적 Pi 세션처럼 시작 전에 정한 세션도 복구가 볼 수 있게 남긴다
 		}

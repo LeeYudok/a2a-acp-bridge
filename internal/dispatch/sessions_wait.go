@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/LeeYudok/dok3orchestrator/internal/agents"
 	"github.com/LeeYudok/dok3orchestrator/internal/board"
 )
 
@@ -38,28 +39,97 @@ type SessionListResponse struct {
 	Sessions []board.AgentSession `json:"sessions"`
 }
 
-// callRegisterSession 은 대화형 세션을 등록한다(#91).
-// session_id 가 비어 있으면 같은 에이전트·작업 폴더의 열린 세션을 재사용하거나 새로 만든다.
+// callRegisterSession 은 대화형 세션을 등록한다(#89·#91).
+// session_id 가 비어 있으면 같은 에이전트·작업 폴더·이름의 열린 세션을 재사용하거나 새로 만든다.
 func (d *Dispatcher) callRegisterSession(ctx context.Context, args map[string]any) (any, error) {
 	agentID := strArg(args, "agent_id", "")
 	if agentID == "" {
 		agentID = d.caller(args)
 	}
-	workspace := strArg(args, "workspace", d.DefaultCwd)
-	sess, err := d.Board.RegisterAgentSessionContext(ctx, strArg(args, "session_id", ""), agentID, workspace)
+	workspace := strArg(args, "workspace", "")
+	if workspace == "" {
+		workspace = strArg(args, "cwd", d.DefaultCwd)
+	}
+	sess, err := d.Board.RegisterAgentSessionInputContext(ctx, board.AgentSessionInput{
+		SessionID: strArg(args, "session_id", ""),
+		Agent:     agentID,
+		Name:      strArg(args, "name", ""),
+		Workspace: workspace,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("a2a_register_session: %w", err)
 	}
 	return AgentSession{Session: sess, Waiting: true}, nil
 }
 
-// callListSessions 는 등록된 대화형 세션 목록을 돌려준다
+// callListSessions 는 등록된 대화형 세션 목록을 돌려준다(#89·#91)
 func (d *Dispatcher) callListSessions(args map[string]any) (any, error) {
-	sessions, err := d.Board.ListAgentSessions(boolArg(args, "include_closed", false))
+	sessions, err := d.Board.ListAgentSessionsFiltered(board.AgentSessionFilter{
+		IncludeClosed: boolArg(args, "include_closed", false),
+		AliveOnly:     boolArg(args, "alive_only", false),
+		Agent:         strArg(args, "agent_id", ""),
+		Cwd:           strArg(args, "cwd", ""),
+	})
 	if err != nil {
 		return nil, err
 	}
 	return SessionListResponse{Sessions: sessions}, nil
+}
+
+// callReceiveMessages 는 에이전트 또는 대화형 세션 기준으로 수신함을 조회한다(#89).
+// session_id 가 있으면 자기 세션 앞 메시지와 종류 전체 앞 메시지를 함께 돌려주고 heartbeat 를 갱신한다.
+func (d *Dispatcher) callReceiveMessages(args map[string]any) (any, error) {
+	// order 는 생략했을 때만 newest 로 본다. 빈 문자열·다른 타입은 읽음 처리 전에 거절한다(PR #94 리뷰).
+	order := "newest"
+	if v, ok := args["order"]; ok {
+		s, isStr := v.(string)
+		if !isStr || (s != "newest" && s != "oldest") {
+			return nil, fmt.Errorf("a2a_receive_messages: order 는 newest 또는 oldest 입니다: %v", v)
+		}
+		order = s
+	}
+	sessionID := strArg(args, "session_id", "")
+	agentID := strArg(args, "agent_id", "")
+	if sessionID != "" {
+		sess, err := d.Board.ResolveAgentSession(sessionID)
+		if err != nil {
+			return nil, fmt.Errorf("a2a_receive_messages: session_id: %w", err)
+		}
+		if agentID != "" && agentID != sess.Agent {
+			return nil, fmt.Errorf("a2a_receive_messages: session_id %s 의 에이전트는 %s 인데 agent_id=%s 입니다", sessionID, sess.Agent, agentID)
+		}
+		agentID = sess.Agent
+		_, _ = d.Board.TouchAgentSession(sessionID)
+	} else if agentID == "" {
+		agentID = "agy"
+	}
+	in, err := d.Board.ReceiveInboxForSession(agentID, sessionID, boolArg(args, "unread_only", true), boolArg(args, "mark_read", true), 20, order == "oldest")
+	if err != nil {
+		return nil, err
+	}
+	return ReceiveResponse{
+		AgentID: agentID, SessionID: sessionID,
+		Count: len(in.Messages), Total: in.Total, Truncated: in.Truncated, Messages: in.Messages,
+	}, nil
+}
+
+// resolveFromSession 은 위임 요청의 from_session(또는 CallerSession)을 검증하고 발신 에이전트를 보완한다(#89).
+func (d *Dispatcher) resolveFromSession(args map[string]any, from string) (string, string, error) {
+	sid := d.callerSession(args)
+	if sid == "" {
+		return from, "", nil
+	}
+	sess, err := d.Board.ResolveAgentSession(sid)
+	if err != nil {
+		return "", "", fmt.Errorf("from_session %s: %w", sid, err)
+	}
+	if from != "" && from != agents.User && from != sess.Agent {
+		return "", "", fmt.Errorf("from_session %s 의 에이전트는 %s 인데 from_agent=%s 입니다", sid, sess.Agent, from)
+	}
+	if from == "" || from == agents.User {
+		from = sess.Agent
+	}
+	return from, sess.SessionID, nil
 }
 
 // callCloseSession 은 대화형 세션을 닫힘 처리한다

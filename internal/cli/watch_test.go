@@ -110,3 +110,28 @@ func TestDiffPoolSlotsEmitsEventOnChange(t *testing.T) {
 		t.Fatalf("슬롯 변동 이벤트 불일치: ok=%v ev=%+v", ok, ev)
 	}
 }
+
+func TestDiffBoardForSessionFiltersOwnAndBroadcastEvents(t *testing.T) {
+	prev := board.Snapshot{}
+	cur := board.Snapshot{
+		Messages: []board.Message{
+			{MessageID: "m-mine", FromAgent: "codex", ToAgent: "claude", ToSession: "sess-1", Content: "내 창 앞"},
+			{MessageID: "m-other", FromAgent: "codex", ToAgent: "claude", ToSession: "sess-2", Content: "남의 창 앞"},
+			{MessageID: "m-broad", FromAgent: "agy", ToAgent: "claude", Content: "종류 전체 앞"},
+			{MessageID: "m-out", FromAgent: "claude", ToAgent: "agy", Content: "다른 세션이 보낸 것"},
+		},
+		Tasks: []board.Task{
+			{TaskID: "t-mine", Creator: "claude", CreatorSession: "sess-1", Assignee: "agy", State: "completed", Title: "내 작업"},
+			{TaskID: "t-other", Creator: "claude", CreatorSession: "sess-2", Assignee: "agy", State: "completed", Title: "남의 작업"},
+		},
+	}
+	evs := diffBoardForSession(prev, cur, "claude", "sess-1", false)
+	if len(evs) != 3 {
+		t.Fatalf("sess-1 이벤트 수 = %d, 원하는 값 3 (m-mine, m-broad, t-mine): %+v", len(evs), evs)
+	}
+	if evs[0].MessageID != "m-mine" || evs[0].ToSession != "sess-1" ||
+		evs[1].MessageID != "m-broad" || evs[1].ToSession != "" ||
+		evs[2].TaskID != "t-mine" || evs[2].ToSession != "sess-1" {
+		t.Fatalf("sess-1 이벤트 내용 불일치: %+v", evs)
+	}
+}

@@ -117,13 +117,14 @@ scripts/check-agents-yaml.sh   # AGENTS.yaml 검증(python3 + PyYAML)
 - **3분 부재 박탈 및 승인 목록 승계**: 지휘자는 짧은 주기(권장 60초, `hold_lease` 작업 중 자동 갱신)로 `renew`/`heartbeat`를 보낸다. 마지막 heartbeat 뒤 `jobs.json`의 `coordinator_absent_after`(기본 `180s`)가 지나면 리스를 `revoked: absent`로 박탈하고 모든 등록 에이전트와 `user`에게 공지한다. 복귀한 전임 지휘자는 자동으로 되찾지 못하며 `handoff` 또는 운영자 `assign`으로만 복귀한다. 승계 순서는 ① 지정 부지휘자(`coord deputy`, 운영자 또는 활성 지휘자 지정)가 등록·가용(쿨다운 제외, 24시간 지난 수동 값은 `unknown`, `heartbeat` 가용성 반영)·`coordinator_capable=true`를 충족하면 1순위 승계, ② 불가 시 운영자가 승인한 우선순위 목록(`coord succession --by user` 또는 `jobs.json` `coordinator_succession`)의 첫 적격 등록 에이전트가 승계, ③ 적격 후보가 없으면 공석으로 기록하고 `user`에게 보드 공지·외부 알림(`input-required`)을 보내며 실행 중인 작업은 계속 진행한다.
 - **에이전트별 엄격 인증·인가·감사(#107)**: `A2A_AGENT_CREDENTIALS_FILE`을 설정하면 루프백 `serve-a2a`·MCP·CLI가 개별 자격증명(`A2A_AGENT_TOKEN`)으로 인증하고 공통 권한 검사를 적용한다. 서버가 발신자·수신함·참여 작업/위임/취소/체크포인트 권한을 검증하며, 지휘권은 사용자 직접 지정(`assign`), 2단계 인계(`handoff`→`accept`), 부지휘자 지정(`set_deputy`), #105 부재 승계(`succeed`)로만 변경된다. 저장소 디렉터리(`0700`)와 상태·자격증명·감사 파일(`0600`)은 소유자 전용으로 격리하고, `audit.jsonl`에 등록·폐기·권한 거절·지휘권 변경(주체·대상·결과·term, 자격증명·본문 제외)을 기록한다. `credentials`·`audit` CLI로 관리한다.
 
-### 대화형 세션 레지스트리와 Long-Poll 대기(#91)
+### 대화형 세션 레지스트리·세션 주소 지정·Long-Poll 대기(#89·#91)
 
-- 사용자가 열어 둔 대화형 창은 `a2a_register_session`(CLI `dialog register`)으로 보드에 등록한다. 기록은 보드 파일(`agent_sessions`)에 남고 `session_id`·`agent_id`·`workspace`만 쓴다.
-- 등록한 창은 `a2a_wait_message`(CLI `wait -session <id> [-timeout 5m]`)를 백그라운드 태스크로 한 번 띄워 둔다. 대상 앞으로 메시지가 오면 태스크가 끝나며 사용자 입력 없이 깨어난다(Reactive Wakeup).
-- 같은 에이전트의 여러 창을 구분하려면 `a2a_send_message`(CLI `send -to-session <id>`)에 `to_session`을 준다. `to_session`이 없는 메시지는 예전처럼 `to_agent` 단위로 모든 창이 받는다.
-- 대기는 보드 파일 폴링(200ms)이라 메시지 도착 즉시가 아니라 다음 주기에 깨고, 상한은 10분이다. 시간이 지나면 `timed_out: true`로 돌아오므로 창은 다시 대기 태스크를 띄운다.
-- `a2a_list_sessions`/`a2a_close_session`(CLI `dialog list`·`dialog close`)으로 대기 창을 확인·정리한다. 모니터 스냅샷에는 세션 ID를 싣지 않는다.
+- 사용자가 열어 둔 대화형 창은 `a2a_register_session`(CLI `session register` 또는 `dialog register`)으로 보드에 등록한다. 기록은 보드 파일(`agent_sessions`)에 남고 `session_id`·`agent`·`name`·`workspace`(`cwd`)·`repo_root`·`created_at`·`last_seen_at`(heartbeat)을 저장한다. 기존 `session_id`를 다른 에이전트로 덮어쓰려는 요청은 거절한다.
+- `a2a_discover_agents`(CLI `cards [-cwd <경로>]`)는 마지막 heartbeat 기준 5분 이내로 살아 있는 대화형 세션(`agent_sessions`)을 함께 돌려준다. `a2a_discover_agents`·`a2a_list_sessions`(CLI `session list -cwd <경로> -alive`)는 `cwd` 또는 같은 `git rev-parse --show-toplevel` 기준으로 레포를 공유하는 세션을 찾는다.
+- 같은 에이전트의 여러 창을 구분하려면 `a2a_send_message`(CLI `send -to-session <id>`)에 `to_session`을 준다. `to_agent`를 생략하면 대상 세션의 에이전트로 채우고, 다르면 거절한다. `a2a_receive_messages`(CLI `inbox -session <id>`)·`a2a_wait_message`·`watch -session <id>`는 자기 세션 앞(`to_session`) 메시지와 `to_session`이 없는 종류 전체 앞 메시지를 함께 받으며 heartbeat를 갱신한다.
+- 위임 시 `from_session`(CLI `-from-session` 또는 환경변수 `A2A_SESSION_ID`)을 주면 태스크에 `creator_session`을 남기고, 작업 완료 `reply`를 그 세션 앞(`to_session`)으로 보낸다. `watch -session <id>`는 자기 세션이 맡긴 작업 상태 변화와 자기 앞 메시지만 받는다.
+- 등록한 창은 `a2a_wait_message`(CLI `wait -session <id> [-timeout 5m]`)를 백그라운드 태스크로 띄워 두면 메시지 도착 시 사용자 입력 없이 깨어난다(200ms 폴링, 상한 10분, 만료 시 `timed_out: true`).
+- `a2a_list_sessions`/`a2a_close_session`(CLI `session heartbeat|list|close`, `dialog list|close`)으로 대기 창을 갱신·확인·정리한다. 모니터 스냅샷에는 세션 ID를 싣지 않는다.
 
 ### 모니터 가용성
 
