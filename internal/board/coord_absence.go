@@ -181,18 +181,20 @@ func cleanAgents(agents []string, include string) []string {
 	seen := map[string]bool{}
 	out := []string{}
 	for _, a := range agents {
-		if isValidSlug(a) && !seen[a] {
+		if IsValidSlug(a) && !seen[a] {
 			seen[a] = true
 			out = append(out, a)
 		}
 	}
-	if isValidSlug(include) && !seen[include] {
+	if IsValidSlug(include) && !seen[include] {
 		out = append(out, include)
 	}
 	return out
 }
 
-func isValidSlug(id string) bool {
+func isValidSlug(id string) bool { return IsValidSlug(id) }
+
+func IsValidSlug(id string) bool {
 	if len(id) == 0 || len(id) > 24 {
 		return false
 	}
@@ -217,7 +219,7 @@ func validateSuccessionList(agentIDs []string) ([]string, error) {
 		if id == "" {
 			continue
 		}
-		if !isValidSlug(id) || id == "user" {
+		if !IsValidSlug(id) || id == "user" {
 			return nil, fmt.Errorf("%q: %w", id, ErrInvalidAgentID)
 		}
 		if !seen[id] {
