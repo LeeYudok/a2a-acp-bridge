@@ -217,6 +217,9 @@ func (d *Dispatcher) closeJob(r *jobRun, res jobTurn, state, content string, mut
 		}
 		d.notifyCoordinatorOnFinish(r.t.taskID, r.agentID, r.t.from, state, content)
 		d.notifyJob(r.sessionPolicy, r.t.taskID, r.agentID, state, r.t.cwd, content)
+		if state == "completed" {
+			d.autoRequestWorkOnComplete(r.sessionPolicy, r.agentID, r.t.sessionName, r.t.cwd)
+		}
 	}
 	return out, nil
 }

@@ -14,7 +14,7 @@ type ToolSchema struct {
 
 var (
 	modeEnum   = []string{"auto", "accept-edits", "plan"}
-	intentEnum = []string{"delegate", "review", "reply", "chat", "sync"}
+	intentEnum = []string{"delegate", "review", "reply", "chat", "sync", "request_work", "rollcall", "progress_check"}
 	stateEnum  = []string{"submitted", "working", "input-required", "completed", "failed", "canceled"}
 )
 
@@ -244,5 +244,5 @@ func Tools() []ToolSchema {
 				"limit":      map[string]any{"type": "integer", "description": "목록 최대 건수 (1~200, 기본 20)"},
 			}),
 		},
-	}, workflowTools()...)
+	}, append(workflowTools(), assignmentTools()...)...)
 }

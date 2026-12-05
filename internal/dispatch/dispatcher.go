@@ -62,18 +62,22 @@ type Dispatcher struct {
 	// HandoffAcceptor 는 사전 인계 제안에 대한 후보 에이전트의 인수 의사를 확인한다(#106).
 	// nil 이면 실행 가능하고 살아 있는 후보가 자동 인수한다.
 	HandoffAcceptor func(ctx context.Context, offer HandoffOffer) (accepted bool, reason string)
-	asyncWG         sync.WaitGroup
-	notifyWG        sync.WaitGroup
-	notifyMu        sync.Mutex
-	notifyCtx       context.Context
-	notifyCancel    context.CancelFunc
-	extraPoolsMu    sync.Mutex
-	extraPools      map[string]*acp.SessionPool
-	watchMu         sync.Mutex
-	watchStop       func()
-	closing         atomic.Bool
-	activeMu        sync.Mutex
-	activeJobs      map[string]context.CancelFunc
+	// IssueLister·IssueClaimer 는 미응답 시 자율 이슈 집기(#112)에서 GitHub 이슈를 조회·담당 지정한다.
+	// nil 이면 gh CLI 를 실행한다. 테스트에서 주입해 외부 네트워크 없이 검증한다.
+	IssueLister  func(ctx context.Context, cwd string) ([]board.OpenIssue, error)
+	IssueClaimer func(ctx context.Context, cwd string, issueNumber int, agentID, branch string) error
+	asyncWG      sync.WaitGroup
+	notifyWG     sync.WaitGroup
+	notifyMu     sync.Mutex
+	notifyCtx    context.Context
+	notifyCancel context.CancelFunc
+	extraPoolsMu sync.Mutex
+	extraPools   map[string]*acp.SessionPool
+	watchMu      sync.Mutex
+	watchStop    func()
+	closing      atomic.Bool
+	activeMu     sync.Mutex
+	activeJobs   map[string]context.CancelFunc
 }
 
 var notifyWaitTimeout = 5 * time.Second
@@ -199,6 +203,10 @@ func (d *Dispatcher) callTool(ctx context.Context, name string, args map[string]
 		return d.callSessionControl(args)
 	case "a2a_send_message":
 		return d.callSendMessage(ctx, args)
+	case "a2a_request_work":
+		return d.callRequestWork(ctx, args)
+	case "a2a_rollcall":
+		return d.callRollcall(ctx, args)
 	case "a2a_register_session":
 		return d.callRegisterSession(ctx, args)
 	case "a2a_list_sessions":

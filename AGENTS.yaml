@@ -31,7 +31,7 @@ environments:
 
 nodes:
 - {id: cmd, type: go-binary, label: 'Entry point only', path: cmd/dok3orchestrator, module: go.mod}
-- {id: cli, type: go-package, label: 'Subcommands and flags, watch, session/dialog, coord, handoff, queue, recover', path: internal/cli}
+- {id: cli, type: go-package, label: 'Subcommands and flags, watch, session/dialog, coord, handoff, queue, recover, ask-work, rollcall', path: internal/cli}
 - {id: mcp, type: go-package, label: 'MCP stdio server with concurrent tools, request cancellation and serve-a2a daemon proxy mode', path: internal/mcp}
 - {id: a2a, type: go-package, label: 'A2A HTTP server (serve-a2a), Bearer token auth, monitor snapshot', path: internal/a2a}
 - {id: identity, type: go-package, label: 'Per-agent credential registry, lifecycle management and authenticated principal for HTTP, MCP and CLI', path: internal/identity}
@@ -129,6 +129,8 @@ commands:
     cleanup_merged_worktrees: 'dok3orchestrator cleanup-worktree --merged'
     ask_agy: 'dok3orchestrator ask-agy -from claude "<prompt>"'
     session_register: 'dok3orchestrator session register -agent claude -name main -cwd .'
+    ask_work: 'dok3orchestrator ask-work -from agy -capabilities 구현,리뷰'
+    rollcall: 'dok3orchestrator rollcall -from claude'
   checks:
     agents_yaml: scripts/check-agents-yaml.sh
     commit_msg_hook: scripts/commit-msg.sh
