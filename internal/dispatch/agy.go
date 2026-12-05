@@ -27,7 +27,9 @@ const agyProtocol = "ACP-stdio-jsonrpc-2.0"
 
 type agyTurn struct {
 	from, fromSession, cwd, prompt, sid, sessionName, mode, model, taskID string
-	newSession                                                            bool
+	// env 는 자식 프로세스에 덧붙일 환경변수다. 리뷰 작업의 임시 폴더(TMPDIR·GOCACHE)를 여는 데 쓴다(#96).
+	env        []string
+	newSession bool
 }
 
 func (d *Dispatcher) callDelegateAgy(ctx context.Context, args map[string]any) (AgyDelegateResult, error) {

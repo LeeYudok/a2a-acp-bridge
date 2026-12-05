@@ -13,17 +13,37 @@ import (
 	"github.com/LeeYudok/dok3orchestrator/internal/acp"
 	"github.com/LeeYudok/dok3orchestrator/internal/board"
 	"github.com/LeeYudok/dok3orchestrator/internal/dispatch"
+	"github.com/LeeYudok/dok3orchestrator/internal/identity"
 	"github.com/LeeYudok/dok3orchestrator/internal/mcp"
 )
 
 const defaultCommandTimeout = 3 * time.Minute
 
-const usage = "서브커맨드가 필요합니다 (mcp | serve-a2a | cards | ask-agent | ask-group | group | checkpoint | restore | cleanup-worktree | ask-agy | agy-sessions | ask-codex | ask-claude | sessions | cancel | set-mode | set-model | close | send | msg-template | prompt-template | inbox | wait | session | dialog | coord | pool | role | queue | watch | recover)"
+const usage = "서브커맨드가 필요합니다 (mcp | serve-a2a | cards | ask-agent | ask-group | group | checkpoint | restore | cleanup-worktree | ask-agy | agy-sessions | ask-codex | ask-claude | sessions | cancel | set-mode | set-model | close | send | msg-template | prompt-template | inbox | wait | dialog | coord | pool | role | queue | credentials | audit | watch | recover)"
 
 // Run 은 os.Args[1:] 를 받아 서브커맨드를 실행한다
 func Run(args []string) error {
 	if len(args) == 0 {
 		return fmt.Errorf("%s", usage)
+	}
+	ctx := context.Background()
+	var strictPrincipal identity.Principal
+	var strictMode bool
+	if args[0] != "serve-a2a" {
+		principal, reg, strict, err := identity.FromEnvironmentWithRegistry()
+		if err != nil {
+			recordCLIAuthAudit("auth.denied", "anonymous", "", "cli:"+args[0], err.Error())
+			return err
+		}
+		if strict {
+			strictMode = true
+			strictPrincipal = principal
+			if principal.Role != identity.RoleAdmin && args[0] != "mcp" {
+				recordCLIAuthAudit("authz.denied", principal.AgentID, principal.SessionID, "cli:"+args[0], "direct CLI denied in strict mode")
+				return dispatch.ErrToolForbidden
+			}
+			ctx = identity.WithRegistry(identity.WithPrincipal(ctx, principal), reg)
+		}
 	}
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -34,16 +54,29 @@ func Run(args []string) error {
 		return err
 	}
 	d := &dispatch.Dispatcher{
-		Board:         board.New(storePath),
-		Pool:          acp.NewSessionPool(nil),
-		DefaultCwd:    cwd,
-		Caller:        os.Getenv("A2A_AGENT_ID"),
-		CallerSession: os.Getenv("A2A_SESSION_ID"),
-		PoolActor:     os.Getenv("A2A_AGENT_ID"),
+		Board:      board.New(storePath),
+		Pool:       acp.NewSessionPool(nil),
+		DefaultCwd: cwd,
+		Caller:     os.Getenv("A2A_AGENT_ID"),
+		PoolActor:  os.Getenv("A2A_AGENT_ID"),
+	}
+	if strictMode && strictPrincipal.Role == identity.RoleAdmin {
+		d.Caller = strictPrincipal.AgentID
+		d.PoolActor = strictPrincipal.AgentID
 	}
 	defer d.Close()
 
-	return dispatchSubcommand(context.Background(), d, cwd, args[0], args[1:])
+	return dispatchSubcommand(ctx, d, cwd, args[0], args[1:])
+}
+
+func recordCLIAuthAudit(event, actor, sessionID, target, reason string) {
+	storePath, err := board.DefaultPath()
+	if err != nil {
+		return
+	}
+	_ = board.New(storePath).RecordAudit(board.AuditEntry{
+		Event: event, Actor: actor, SessionID: sessionID, Target: target, Outcome: "denied", Reason: reason,
+	})
 }
 
 func dispatchSubcommand(ctx context.Context, d *dispatch.Dispatcher, cwd, sub string, rest []string) error {
@@ -61,7 +94,10 @@ func dispatchSubcommand(ctx context.Context, d *dispatch.Dispatcher, cwd, sub st
 	case "serve-a2a":
 		return runServeCmd(d, rest)
 	case "cards":
-		return runCardsCmd(ctx, d, rest)
+		cmdCtx, cancel := context.WithTimeout(ctx, defaultCommandTimeout)
+		defer cancel()
+		res, err := d.CallTool(cmdCtx, "a2a_discover_agents", map[string]any{})
+		return printResult(res, err)
 	case "ask-group":
 		return runGroupCmd(ctx, d, cwd, rest)
 	case "group", "checkpoint", "restore", "cleanup-worktree":
@@ -86,7 +122,9 @@ func dispatchSubcommand(ctx context.Context, d *dispatch.Dispatcher, cwd, sub st
 		return runInboxCmd(ctx, d, rest)
 	case "wait":
 		return runWaitCmd(ctx, d, rest)
-	case "session", "dialog":
+	case "session":
+		return runDialogCmd(ctx, d, cwd, rest)
+	case "dialog":
 		return runDialogCmd(ctx, d, cwd, rest)
 	case "watch":
 		return runWatchCmd(ctx, d, rest)
@@ -98,25 +136,13 @@ func dispatchSubcommand(ctx context.Context, d *dispatch.Dispatcher, cwd, sub st
 		return runQueueCmd(ctx, d, cwd, rest)
 	case "coord":
 		return runCoordCmd(ctx, d, rest)
+	case "credentials":
+		return runCredentialsCmd(ctx, d, rest)
+	case "audit":
+		return runAuditCmd(d, rest)
 	default:
 		return fmt.Errorf("알 수 없는 서브커맨드: %s", sub)
 	}
-}
-
-func runCardsCmd(ctx context.Context, d *dispatch.Dispatcher, rest []string) error {
-	fs := flag.NewFlagSet("cards", flag.ContinueOnError)
-	cwd := fs.String("cwd", "", "이 경로(또는 같은 git toplevel)에서 작업 중인 살아 있는 대화형 세션만 조회(#89)")
-	agent := fs.String("agent", "", "특정 에이전트의 살아 있는 대화형 세션만 조회(#89)")
-	if err := fs.Parse(rest); err != nil {
-		return err
-	}
-	cmdCtx, cancel := context.WithTimeout(ctx, defaultCommandTimeout)
-	defer cancel()
-	res, err := d.CallTool(cmdCtx, "a2a_discover_agents", map[string]any{
-		"cwd":      *cwd,
-		"agent_id": *agent,
-	})
-	return printResult(res, err)
 }
 
 func runServeCmd(d *dispatch.Dispatcher, rest []string) error {

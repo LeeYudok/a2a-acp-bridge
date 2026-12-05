@@ -24,6 +24,7 @@
 | `internal/monitor` | 공유 보드와 지휘권 리스에서 본문·제목·`cwd`·세션 ID를 뺀 읽기 전용 모니터링 스냅샷을 만든다 |
 | `internal/notify` | 작업 상태 알림(`Notifier` 인터페이스·백엔드 레지스트리·`notify_queue`·`discord`·`telegram`·`kakao`·`webhook`·`command` 백엔드, env/0600 비밀 파일 해석·비노출 마스킹) |
 | `internal/mcp`, `internal/a2a` | MCP stdio 동시 요청·취소 처리, A2A HTTP 서버 |
+| `internal/identity` | HTTP·MCP·CLI 엄격 모드의 에이전트별 자격증명 발급·교체·폐기와 인증된 요청 주체 |
 | `internal/datadir` | 데이터 폴더(`~/.local/share/dok3orchestrator`) 위치, 옛 `dok3-orchestrator` 폴더 이동(심링크 없음) |
 | `internal/jsonrpc`, `internal/gate` | 공용 JSON-RPC 요청 타입, 개인 게이트 감지 |
 
@@ -109,10 +110,12 @@ scripts/check-agents-yaml.sh   # AGENTS.yaml 검증(python3 + PyYAML)
 ### 5. 오케스트레이터 지휘권 규칙·승계(Failover) 및 다중 에이전트(N-agent) 확장 (#105)
 
 - **N-에이전트 등록**: `agy`·`codex`·`claude` 외 에이전트를 `~/.local/share/dok3orchestrator/agents.json`(`A2A_AGENTS_FILE`)에 추가할 수 있다. ID는 소문자 slug(`^[a-z0-9][a-z0-9-]{0,23}$`)를 쓴다. 파일 파싱에 실패하면 내장 에이전트는 유지되고 `a2a_discover_agents.registry_warnings`에 오류가 나온다.
-- **단일 지휘 리스(Lease)**: 단 한 명만 `term` + `lease_until` + `last_heartbeat` 리스를 보유한다. 리스와 정책(`deputy`·`approved_succession`)·CAS는 같은 디렉터리의 `coord.json`과 그 전용 flock으로 처리한다. `dok3orchestrator coord <status|assign|claim|renew|heartbeat|handoff|deputy|succession|check>` 또는 도구 `a2a_coordinator_lease`(HTTP `a2a/coord`)를 쓴다.
+- **단일 지휘 리스(Lease)**: 단 한 명만 `term` + `lease_until` + `last_heartbeat` 리스를 보유한다. 리스와 정책(`deputy`·`approved_succession`)·CAS는 같은 디렉터리의 `coord.json`과 그 전용 flock으로 처리한다. `dok3orchestrator coord <status|assign|claim|renew|heartbeat|handoff|deputy|succession|check>` 또는 도구 `a2a_coordinator_lease`(HTTP `a2a/coord`)를 쓴다. claim·renew·handoff에는 식별된 `agent_id`가 필요하다.
 - **부여로만 변경**: 지휘권은 현 지휘자의 `handoff`(권한 부여)로만 바뀐다. 비지휘자의 `claim`·`force` 요청은 거절한다. 공석·만료·박탈·개방 이양 상태에서는 아래 승계 규칙을 통과한 1순위 적격 후보의 `claim`만 허용한다.
 - **사용자 직접 지정**: 운영자(`A2A_PRIVILEGED_WRITE_TOKEN` 또는 CLI `coord assign --by user -to <agent> -reason "<사유>"`)가 지정하면 기존 리스를 즉시 끝내고 `term + 1`, `assigned_by: user`와 원문 사유를 `coord.json`과 보드 공지에 남긴다.
+- **승계·복귀**: 현 지휘자가 중단·오류·할당량 초과·리스 만료 상태면 남은 에이전트가 이어받는다. 이슈 #8 예고 후 `term + 1` 리스를 확정한다. 명령은 `dok3orchestrator coord claim -expected-term <N> [-force]`다. 복귀한 전임 지휘자는 `#8` 및 `coord.json`의 최신 `term`을 인정하고 일반 작업자/리뷰어로 합류한다.
 - **3분 부재 박탈 및 승인 목록 승계**: 지휘자는 짧은 주기(권장 60초, `hold_lease` 작업 중 자동 갱신)로 `renew`/`heartbeat`를 보낸다. 마지막 heartbeat 뒤 `jobs.json`의 `coordinator_absent_after`(기본 `180s`)가 지나면 리스를 `revoked: absent`로 박탈하고 모든 등록 에이전트와 `user`에게 공지한다. 복귀한 전임 지휘자는 자동으로 되찾지 못하며 `handoff` 또는 운영자 `assign`으로만 복귀한다. 승계 순서는 ① 지정 부지휘자(`coord deputy`, 운영자 또는 활성 지휘자 지정)가 등록·가용(쿨다운 제외, 24시간 지난 수동 값은 `unknown`, `heartbeat` 가용성 반영)·`coordinator_capable=true`를 충족하면 1순위 승계, ② 불가 시 운영자가 승인한 우선순위 목록(`coord succession --by user` 또는 `jobs.json` `coordinator_succession`)의 첫 적격 등록 에이전트가 승계, ③ 적격 후보가 없으면 공석으로 기록하고 `user`에게 보드 공지·외부 알림(`input-required`)을 보내며 실행 중인 작업은 계속 진행한다.
+- **에이전트별 엄격 인증·인가·감사(#107)**: `A2A_AGENT_CREDENTIALS_FILE`을 설정하면 루프백 `serve-a2a`·MCP·CLI가 개별 자격증명(`A2A_AGENT_TOKEN`)으로 인증하고 공통 권한 검사를 적용한다. 서버가 발신자·수신함·참여 작업/위임/취소/체크포인트 권한을 검증하며, 지휘권은 사용자 직접 지정(`assign`), 2단계 인계(`handoff`→`accept`), 부지휘자 지정(`set_deputy`), #105 부재 승계(`succeed`)로만 변경된다. 저장소 디렉터리(`0700`)와 상태·자격증명·감사 파일(`0600`)은 소유자 전용으로 격리하고, `audit.jsonl`에 등록·폐기·권한 거절·지휘권 변경(주체·대상·결과·term, 자격증명·본문 제외)을 기록한다. `credentials`·`audit` CLI로 관리한다.
 
 ### 대화형 세션 레지스트리·세션 주소 지정·Long-Poll 대기(#89·#91)
 
@@ -164,6 +167,7 @@ scripts/check-agents-yaml.sh   # AGENTS.yaml 검증(python3 + PyYAML)
 - `fallback`(대체 에이전트 목록)이 있으면 시도를 다 쓰거나 세션에 다시 붙지 못할 때 같은 작업 ID 로 다음 에이전트에 넘기고 `job.handoffs` 에 남긴다(#68). command 실행기는 `until_done` 기본값이 false 다.
 - 기본값은 `jobs.json`(데이터 폴더, 재정의 `A2A_JOBS_FILE`): `default_fallback`·`max_attempts`·`judge`·`judge_agents`(#81·#83). 사용량 한도 오류는 시도를 쓰지 않고 30분 쉬게 한 뒤 넘기고, 넘길 곳이 없으면 `job.not_before` 까지 보류한다(#82). verify 없는 쓰기 작업은 다른 에이전트가 읽기 전용으로 완료를 판정하고 CONTINUE 면 같은 세션에서 잇는다(#83). 테스트는 `A2A_JOBS_FILE` 을 격리한다.
 - `jobs.json`의 `stall_timeout`(기본 `10m`)은 ACP·Codex·Pi의 진행 이벤트 간격과 Claude의 턴 전체 시간 상한이다. 턴이 이 시간에 걸리면 런타임 오류로 처리한다(#87).
+- 리뷰(읽기 전용) 실행 모드(#96): 읽기 전용 위임도 `TMPDIR`·`GOTMPDIR` 를 작업별 임시 폴더(데이터 폴더 옆 `review/<task_id>`)로, `GOCACHE` 를 공유 캐시(`review/gocache`)로 열어 주고, 오케스트레이터가 `verify` 명령을 직접 실행해 그 출력을 리뷰 프롬프트의 근거로 붙인다. 작업 폴더는 그대로 읽기 전용이며, PR 코멘트·`gh` 처럼 네트워크가 필요한 단계는 위임자가 한다. 리뷰에 `verify` 가 없으면 `UNVERIFIED:` 로 그 사실을 적게 안내한다. 실행 불가·시간 초과·출력 없는 실패 등으로 근거를 만들지 못했고 답에도 `EVIDENCE:` 가 없으면 시도 횟수를 다 쓰지 않고 한 번에 `input-required`(단계 `interrupted`)로 넘긴다. 리뷰에서 `verify` 는 완료 조건이 아니라 근거 수집 수단이라 테스트 실패 출력도 근거로 삼고 게이트로 쓰지 않는다.
 - 위임 프롬프트 계약(#98·#114): 쓰기 위임은 목표·근거 자료·범위·금지 구역·검증·보고 형식을, 리뷰(읽기 전용) 위임은 대상 커밋·관점을 프롬프트에 적어야 한다. `## 목표` 제목이나 `목표:` 줄머리로 인식하고, 빈 틀은 `dok3orchestrator prompt-template task|review|investigate` 로 본다. `jobs.json`의 `prompt_contract` 는 `enforce`(기본, 부족하면 거절하고 목록을 알림)·`warn`(경고만 남기고 통과)·`off` 다. 오케스트레이터는 작업자 프롬프트 뒤에 자율 실행 원칙(#114, `LeeYudok/skills#304`: 1. 사용자 되묻기 금지 — 착수 여부를 묻지 말고 즉시 실행·검증·회신, 2. 질의는 지휘자 경유 — 범위·결정 모호 시 현 지휘자에게 `a2a_send_message` 로 질의, 3. 예외 — 승인 등급 C 등 사용자가 직접 결정·실행해야 하는 사안만 에스컬레이션)과 검증 명령·EVIDENCE/UNVERIFIED 보고 계약 문구를 붙이고, 점검 결과는 작업 아티팩트(`contract`)로 남는다.
 - 쓰기 작업이 시도를 다 쓰고 세션이 남아 있으면 `settling`에서 별도 예산(최대 2턴, 턴당 90초)으로 진행 기록을 쓴다. `resume=session`은 중단된 마무리를 다시 이어가며, 이미 저장한 기록을 사용한다. 판정에 실측 근거(`EVIDENCE:`)가 빠진 `DONE`은 `CONTINUE`로 처리한다(#86).
 - 작업은 끝나기 전에 멈추지 않는다(#67): `until_done`(기본 true)은 에이전트가 마지막 줄에 `DOK3_DONE` 을 쓸 때까지 같은 세션에서 계속하게 하고, 런타임 오류는 시도가 남았으면 백오프 후 재시도하며, 실행 시간 상한은 취소가 아니라 보류(`suspended`, 상태 `working`)다. `resume` 기본값은 `session` 이다.
