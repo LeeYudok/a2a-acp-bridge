@@ -84,7 +84,13 @@ func (w *responseWriter) write(ctx context.Context, response map[string]any) {
 	}
 }
 
+type requestAuth func(context.Context) (context.Context, error)
+
 func serveRequests(ctx context.Context, in io.Reader, out io.Writer, handle requestHandler) error {
+	return serveRequestsWithAuth(ctx, in, out, nil, handle)
+}
+
+func serveRequestsWithAuth(ctx context.Context, in io.Reader, out io.Writer, auth requestAuth, handle requestHandler) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	if reader, ok := in.(io.ReadCloser); ok {
@@ -103,18 +109,32 @@ func serveRequests(ctx context.Context, in io.Reader, out io.Writer, handle requ
 	}
 	scanner := bufio.NewScanner(in)
 	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
+	var authErr error
 	for ctx.Err() == nil && scanner.Scan() {
 		var req jsonrpc.Request
 		decoder := json.NewDecoder(bytes.NewReader(scanner.Bytes()))
 		decoder.UseNumber()
 		if decoder.Decode(&req) == nil {
-			stream.dispatch(ctx, req)
+			reqCtx := ctx
+			if auth != nil {
+				var err error
+				reqCtx, err = auth(ctx)
+				if err != nil {
+					authErr = err
+					cancel()
+					break
+				}
+			}
+			stream.dispatch(reqCtx, req)
 		}
 	}
 	if scanner.Err() != nil {
 		cancel()
 	}
 	stream.workers.Wait()
+	if authErr != nil {
+		return authErr
+	}
 	if stream.writer.err != nil {
 		return stream.writer.err
 	}

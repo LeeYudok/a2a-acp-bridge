@@ -37,6 +37,26 @@ func (d *Dispatcher) callCoordinatorLease(ctx context.Context, args map[string]a
 		return d.CheckCoordinatorAbsence(time.Now())
 	case "assign":
 		return d.coordAssign(ctx, args, ttl)
+	case "accept":
+		if err := requireAgentID(action, agentID); err != nil {
+			return nil, err
+		}
+		expectedTerm, err := parseExpectedTerm(args)
+		if err != nil {
+			return nil, err
+		}
+		return d.Board.AcceptHandoff(agentID, expectedTerm)
+	case "succeed":
+		if err := requireAgentID(action, agentID); err != nil {
+			return nil, err
+		}
+		expectedTerm, err := parseExpectedTerm(args)
+		if err != nil {
+			return nil, err
+		}
+		return d.Board.SucceedCoordinator(agentID, expectedTerm, ttl, strArg(args, "reason", ""), func(id string) bool {
+			return isEligibleCoordinator(ctx, id, true)
+		})
 	case "claim":
 		return d.coordClaim(agentID, args, ttl)
 	case "renew":
@@ -50,7 +70,7 @@ func (d *Dispatcher) callCoordinatorLease(ctx context.Context, args map[string]a
 	case "set_succession":
 		return d.coordSetSuccession(ctx, args)
 	default:
-		return nil, fmt.Errorf("a2a_coordinator_lease: 알 수 없는 action %q (status|assign|claim|renew|heartbeat|handoff|set_deputy|set_succession|check_absence)", action)
+		return nil, fmt.Errorf("a2a_coordinator_lease: 알 수 없는 action %q (status|assign|claim|renew|heartbeat|handoff|accept|succeed|set_deputy|set_succession|check_absence)", action)
 	}
 }
 
