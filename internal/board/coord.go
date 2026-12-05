@@ -34,20 +34,36 @@ var (
 	ErrInvalidAgentID = errors.New("에이전트 ID는 ^[a-z0-9][a-z0-9-]{0,23}$ 형식이어야 함")
 )
 
+// PendingHandoff 는 현재 지휘자가 제안하고 수신자 수락을 기다리는 2단계 인계 요청이다(#107)
+type PendingHandoff struct {
+	FromAgent  string  `json:"from_agent"`
+	ToAgent    string  `json:"to_agent"`
+	Term       uint64  `json:"term"`
+	Reason     string  `json:"reason,omitempty"`
+	TTLSeconds int64   `json:"ttl_seconds,omitempty"`
+	ProposedAt float64 `json:"proposed_at"`
+	ExpiresAt  float64 `json:"expires_at"`
+}
+
 // CoordinatorLease 는 Split-Brain 없는 단일 오케스트레이터 지휘권 리스다
 type CoordinatorLease struct {
-	Leader         string   `json:"leader"`
-	Term           uint64   `json:"term"`
-	LeaseUntil     float64  `json:"lease_until"`
-	UpdatedAt      float64  `json:"updated_at"`
-	LastHeartbeat  float64  `json:"last_heartbeat,omitempty"`
-	PreviousLeader string   `json:"previous_leader,omitempty"`
-	AssignedBy     string   `json:"assigned_by,omitempty"`
-	Revoked        string   `json:"revoked,omitempty"`
-	RevokedAt      float64  `json:"revoked_at,omitempty"`
-	Reason         string   `json:"reason,omitempty"`
-	ActiveAgents   []string `json:"active_agents,omitempty"`
-	HandedOffTo    string   `json:"handed_off_to,omitempty"`
+	Leader           string          `json:"leader"`
+	Term             uint64          `json:"term"`
+	LeaseUntil       float64         `json:"lease_until"`
+	UpdatedAt        float64         `json:"updated_at"`
+	LastHeartbeat    float64         `json:"last_heartbeat,omitempty"`
+	PreviousLeader   string          `json:"previous_leader,omitempty"`
+	AssignedBy       string          `json:"assigned_by,omitempty"`
+	Revoked          string          `json:"revoked,omitempty"`
+	RevokedAt        float64         `json:"revoked_at,omitempty"`
+	Reason           string          `json:"reason,omitempty"`
+	ActiveAgents     []string        `json:"active_agents,omitempty"`
+	HandedOffTo      string          `json:"handed_off_to,omitempty"`
+	Deputy           string          `json:"deputy,omitempty"`
+	DeputyAssignedBy string          `json:"deputy_assigned_by,omitempty"`
+	DeputyUpdatedAt  float64         `json:"deputy_updated_at,omitempty"`
+	SuccessionOrder  []string        `json:"succession_order,omitempty"`
+	PendingHandoff   *PendingHandoff `json:"pending_handoff,omitempty"`
 }
 
 // GetCoordinator 는 coord.json에 기록된 오케스트레이터 지휘 리스를 반환한다(없으면 nil).
@@ -91,24 +107,35 @@ func (b *Board) AssignCoordinator(actor, agentID, reason string, ttl time.Durati
 		now := nowSeconds()
 		var curTerm uint64
 		prevLeader := ""
+		var deputy, deputyBy string
+		var deputyAt float64
+		var succession []string
 		baseAgents := activeAgents
 		if st.Coordinator != nil {
 			curTerm = st.Coordinator.Term
 			prevLeader = st.Coordinator.Leader
+			deputy = st.Coordinator.Deputy
+			deputyBy = st.Coordinator.DeputyAssignedBy
+			deputyAt = st.Coordinator.DeputyUpdatedAt
+			succession = slices.Clone(st.Coordinator.SuccessionOrder)
 			if len(baseAgents) == 0 {
 				baseAgents = st.Coordinator.ActiveAgents
 			}
 		}
 		next := CoordinatorLease{
-			Leader:         agentID,
-			Term:           curTerm + 1,
-			LeaseUntil:     now + ttl.Seconds(),
-			UpdatedAt:      now,
-			LastHeartbeat:  now,
-			PreviousLeader: prevLeader,
-			AssignedBy:     actor,
-			Reason:         strings.TrimSpace(reason),
-			ActiveAgents:   cleanAgents(baseAgents, agentID),
+			Leader:           agentID,
+			Term:             curTerm + 1,
+			LeaseUntil:       now + ttl.Seconds(),
+			UpdatedAt:        now,
+			LastHeartbeat:    now,
+			PreviousLeader:   prevLeader,
+			AssignedBy:       actor,
+			Reason:           strings.TrimSpace(reason),
+			ActiveAgents:     cleanAgents(baseAgents, agentID),
+			Deputy:           deputy,
+			DeputyAssignedBy: deputyBy,
+			DeputyUpdatedAt:  deputyAt,
+			SuccessionOrder:  succession,
 		}
 		st.Coordinator = &next
 		if err := b.saveCoordState(st); err != nil {
@@ -149,24 +176,35 @@ func (b *Board) ClaimCoordinator(agentID string, expectedTerm uint64, ttl time.D
 		}
 		var curTerm uint64
 		prevLeader := ""
+		var deputy, deputyBy string
+		var deputyAt float64
+		var succession []string
 		baseAgents := activeAgents
 		if st.Coordinator != nil {
 			curTerm = st.Coordinator.Term
 			prevLeader = st.Coordinator.Leader
+			deputy = st.Coordinator.Deputy
+			deputyBy = st.Coordinator.DeputyAssignedBy
+			deputyAt = st.Coordinator.DeputyUpdatedAt
+			succession = slices.Clone(st.Coordinator.SuccessionOrder)
 			if len(baseAgents) == 0 {
 				baseAgents = st.Coordinator.ActiveAgents
 			}
 		}
 		next := CoordinatorLease{
-			Leader:         agentID,
-			Term:           curTerm + 1,
-			LeaseUntil:     now + ttl.Seconds(),
-			UpdatedAt:      now,
-			LastHeartbeat:  now,
-			PreviousLeader: prevLeader,
-			AssignedBy:     assignedBy,
-			Reason:         strings.TrimSpace(reason),
-			ActiveAgents:   cleanAgents(baseAgents, agentID),
+			Leader:           agentID,
+			Term:             curTerm + 1,
+			LeaseUntil:       now + ttl.Seconds(),
+			UpdatedAt:        now,
+			LastHeartbeat:    now,
+			PreviousLeader:   prevLeader,
+			AssignedBy:       assignedBy,
+			Reason:           strings.TrimSpace(reason),
+			ActiveAgents:     cleanAgents(baseAgents, agentID),
+			Deputy:           deputy,
+			DeputyAssignedBy: deputyBy,
+			DeputyUpdatedAt:  deputyAt,
+			SuccessionOrder:  succession,
 		}
 		st.Coordinator = &next
 		if err := b.saveCoordState(st); err != nil {
@@ -240,28 +278,36 @@ func (b *Board) HandoffCoordinator(fromAgent, toAgent string, expectedTerm uint6
 		var next CoordinatorLease
 		if toAgent != "" {
 			next = CoordinatorLease{
-				Leader:         toAgent,
-				Term:           cur.Term + 1,
-				LeaseUntil:     now + ttl.Seconds(),
-				UpdatedAt:      now,
-				LastHeartbeat:  now,
-				PreviousLeader: fromAgent,
-				AssignedBy:     "handoff",
-				Reason:         strings.TrimSpace(reason),
-				ActiveAgents:   cleanAgents(cur.ActiveAgents, toAgent),
+				Leader:           toAgent,
+				Term:             cur.Term + 1,
+				LeaseUntil:       now + ttl.Seconds(),
+				UpdatedAt:        now,
+				LastHeartbeat:    now,
+				PreviousLeader:   fromAgent,
+				AssignedBy:       "handoff",
+				Reason:           strings.TrimSpace(reason),
+				ActiveAgents:     cleanAgents(cur.ActiveAgents, toAgent),
+				Deputy:           cur.Deputy,
+				DeputyAssignedBy: cur.DeputyAssignedBy,
+				DeputyUpdatedAt:  cur.DeputyUpdatedAt,
+				SuccessionOrder:  slices.Clone(cur.SuccessionOrder),
 			}
 		} else {
 			next = CoordinatorLease{
-				Leader:         fromAgent,
-				Term:           cur.Term,
-				LeaseUntil:     0,
-				UpdatedAt:      now,
-				LastHeartbeat:  cur.EffectiveHeartbeat(),
-				PreviousLeader: cur.PreviousLeader,
-				AssignedBy:     cur.AssignedBy,
-				Reason:         strings.TrimSpace(reason),
-				ActiveAgents:   slices.Clone(cur.ActiveAgents),
-				HandedOffTo:    "*",
+				Leader:           fromAgent,
+				Term:             cur.Term,
+				LeaseUntil:       0,
+				UpdatedAt:        now,
+				LastHeartbeat:    cur.EffectiveHeartbeat(),
+				PreviousLeader:   cur.PreviousLeader,
+				AssignedBy:       cur.AssignedBy,
+				Reason:           strings.TrimSpace(reason),
+				ActiveAgents:     slices.Clone(cur.ActiveAgents),
+				HandedOffTo:      "*",
+				Deputy:           cur.Deputy,
+				DeputyAssignedBy: cur.DeputyAssignedBy,
+				DeputyUpdatedAt:  cur.DeputyUpdatedAt,
+				SuccessionOrder:  slices.Clone(cur.SuccessionOrder),
 			}
 		}
 		st.Coordinator = &next
