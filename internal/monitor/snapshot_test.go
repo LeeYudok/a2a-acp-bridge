@@ -60,10 +60,13 @@ func TestBuildReturnsEmptySlices(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal snapshot: %v", err)
 	}
-	for _, want := range []string{`"tasks":[]`, `"sessions":[]`} {
+	for _, want := range []string{`{"coordinator":{"status":"vacant"`, `"tasks":[]`, `"sessions":[]`} {
 		if !strings.Contains(string(encoded), want) {
 			t.Fatalf("JSON = %s, missing %s", encoded, want)
 		}
+	}
+	if !strings.HasPrefix(string(encoded), `{"coordinator":`) {
+		t.Fatalf("monitor snapshot JSON 맨 위가 coordinator 아님: %s", encoded)
 	}
 	if got.StaleAfterSeconds != int(DefaultStaleAfter/time.Second) {
 		t.Fatalf("stale_after_seconds = %d, want %d", got.StaleAfterSeconds, int(DefaultStaleAfter/time.Second))

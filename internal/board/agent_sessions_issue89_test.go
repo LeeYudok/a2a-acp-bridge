@@ -25,7 +25,7 @@ func TestRegisterAgentSessionNameHeartbeatAndOwnerCheck(t *testing.T) {
 	ctx := context.Background()
 
 	first, err := b.RegisterAgentSessionInputContext(ctx, AgentSessionInput{
-		Agent: "claude", Name: "frontend", Workspace: "/work/external-app",
+		Agent: "claude", Name: "frontend", Workspace: "/work/demo-ws",
 	})
 	if err != nil {
 		t.Fatalf("등록 실패: %v", err)
@@ -36,7 +36,7 @@ func TestRegisterAgentSessionNameHeartbeatAndOwnerCheck(t *testing.T) {
 
 	// 같은 작업 폴더라도 이름이 다르면 별도 창으로 등록된다.
 	second, err := b.RegisterAgentSessionInputContext(ctx, AgentSessionInput{
-		Agent: "claude", Name: "backend", Workspace: "/work/external-app",
+		Agent: "claude", Name: "backend", Workspace: "/work/demo-ws",
 	})
 	if err != nil {
 		t.Fatalf("두 번째 창 등록 실패: %v", err)
@@ -47,7 +47,7 @@ func TestRegisterAgentSessionNameHeartbeatAndOwnerCheck(t *testing.T) {
 
 	// 다른 에이전트가 기존 세션 ID를 덮어쓰려 하면 거절한다.
 	_, err = b.RegisterAgentSessionInputContext(ctx, AgentSessionInput{
-		SessionID: first.SessionID, Agent: "agy", Workspace: "/work/external-app",
+		SessionID: first.SessionID, Agent: "agy", Workspace: "/work/demo-ws",
 	})
 	if !errors.Is(err, ErrAgentSessionOwnerMismatch) {
 		t.Fatalf("소유자 불일치 에러 = %v, 원하는 값 ErrAgentSessionOwnerMismatch", err)
@@ -69,7 +69,7 @@ func TestListAgentSessionsFilteredAliveAndGitToplevel(t *testing.T) {
 	repoB := initTestGitRepo(t)
 
 	sessA, err := b.RegisterAgentSessionInputContext(ctx, AgentSessionInput{
-		Agent: "agy", Name: "external-app-agy", Workspace: subA1,
+		Agent: "agy", Name: "demo-ws-agy", Workspace: subA1,
 	})
 	if err != nil {
 		t.Fatalf("repoA 세션 등록 실패: %v", err)

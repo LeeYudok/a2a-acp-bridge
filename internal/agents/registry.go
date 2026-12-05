@@ -173,6 +173,18 @@ func IDs() []string {
 	return ids
 }
 
+// ExecutableIDs 는 실행 가능한 executor 가 설정된 에이전트 ID 목록이다(#103).
+func ExecutableIDs() []string {
+	cards := Cards()
+	ids := make([]string, 0, len(cards))
+	for _, c := range cards {
+		if c.Executable {
+			ids = append(ids, c.ID)
+		}
+	}
+	return ids
+}
+
 // Senders 는 발신자로 쓸 수 있는 ID 목록이다(에이전트 + user)
 func Senders() []string {
 	return append(IDs(), User)

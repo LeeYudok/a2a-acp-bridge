@@ -92,11 +92,7 @@ func (d *Dispatcher) cleanupWorktree(ctx context.Context, task board.Task, publi
 	if err := d.Board.SetTaskWorktree(task.TaskID, wt); err != nil {
 		return err
 	}
-	remove := []string{"worktree", "remove"}
-	if dirty {
-		remove = append(remove, "--force")
-	}
-	if _, err := gitWorktree(ctx, gitDir, append(remove, "--", wt.Path)...); err != nil {
+	if err := removeTaskWorktree(ctx, gitDir, gitDir, wt.Path, dirty); err != nil {
 		return err
 	}
 	wt.Path = ""

@@ -30,6 +30,7 @@ type RecoverReport struct {
 // 현재 에이전트가 쿨다운 중이면 생존 대체 에이전트로 넘기거나 가장 빠른 쿨다운 해제 시각까지 보류한다.
 // 이어갈 수 없으면 input-required 로 두고 사유를 남기며 알림을 보낸다.
 func (d *Dispatcher) RecoverJobs() (RecoverReport, error) {
+	d.checkCoordinatorExpiry(time.Now())
 	rep := RecoverReport{Resumed: []string{}, Interrupted: []string{}}
 	staleCutoff, _ := d.Board.StaleCutoff()
 	claimed, err := d.Board.ClaimOrphanJobs(runnerID, os.Getpid(), func(t board.Task) bool {
