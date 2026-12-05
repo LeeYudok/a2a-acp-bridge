@@ -34,6 +34,7 @@ nodes:
 - {id: cli, type: go-package, label: 'Subcommands and flags, watch, coord, queue, recover', path: internal/cli}
 - {id: mcp, type: go-package, label: 'MCP stdio server with concurrent tools, request cancellation and serve-a2a daemon proxy mode', path: internal/mcp}
 - {id: a2a, type: go-package, label: 'A2A HTTP server (serve-a2a), Bearer token auth, monitor snapshot', path: internal/a2a}
+- {id: identity, type: go-package, label: 'Per-agent credential registry, lifecycle management and authenticated principal for HTTP, MCP and CLI', path: internal/identity}
 - {id: dispatch, type: go-package, label: 'Tool schemas and routing, job loop (until_done, verify, retry, suspend, fallback, recovery, review_quorum, parallel_split) and auto-dispatch queue scheduler', path: internal/dispatch}
 - {id: acp, type: go-package, label: 'ACP protocol, resident worker pool, session/list', path: internal/acp}
 - {id: acptest, type: go-package, label: 'Mock ACP agent for tests', path: internal/acp/acptest}
@@ -62,13 +63,16 @@ edges:
 - {from: cli, to: mcp, rel: imports, env: [A2A_RECOVER_JOBS]}
 - {from: cli, to: a2a, rel: imports}
 - {from: cli, to: dispatch, rel: imports, env: [A2A_AGENT_ID]}
+- {from: cli, to: identity, rel: imports, env: [A2A_AGENT_CREDENTIALS_FILE, A2A_AGENT_TOKEN]}
 - {from: cli, to: acp, rel: imports}
 - {from: cli, to: board, rel: imports}
 - {from: mcp, to: dispatch, rel: imports}
+- {from: mcp, to: identity, rel: imports, env: [A2A_AGENT_CREDENTIALS_FILE, A2A_AGENT_TOKEN]}
 - {from: mcp, to: agents, rel: imports}
 - {from: mcp, to: board, rel: imports}
 - {from: mcp, to: jsonrpc, rel: imports}
-- {from: a2a, to: dispatch, rel: imports, env: [A2A_SERVER_TOKEN, A2A_SERVER_TOKEN_FILE, A2A_PRIVILEGED_WRITE_TOKEN, A2A_POOL_WRITE_TOKEN]}
+- {from: a2a, to: dispatch, rel: imports, env: [A2A_SERVER_TOKEN, A2A_SERVER_TOKEN_FILE, A2A_PRIVILEGED_WRITE_TOKEN, A2A_POOL_WRITE_TOKEN, A2A_AGENT_CREDENTIALS_FILE]}
+- {from: a2a, to: identity, rel: imports}
 - {from: a2a, to: monitor, rel: imports}
 - {from: a2a, to: agents, rel: imports}
 - {from: a2a, to: board, rel: imports}
@@ -85,6 +89,7 @@ edges:
 - {from: dispatch, to: pi, rel: imports}
 - {from: dispatch, to: board, rel: imports}
 - {from: dispatch, to: agents, rel: imports}
+- {from: dispatch, to: identity, rel: imports}
 - {from: dispatch, to: notify, rel: imports}
 - {from: dispatch, to: git, rel: runs}
 - {from: dispatch, to: data, rel: reads, env: [A2A_JOBS_FILE]}
@@ -140,11 +145,19 @@ secret_files:
   path: 'process environment of serve-a2a (set by the operator)'
   keys: [A2A_PRIVILEGED_WRITE_TOKEN, A2A_POOL_WRITE_TOKEN]
   used_by: 'a2a operator writes: A2A_PRIVILEGED_WRITE_TOKEN for coordinator assign/succession, roles, worktree_base delegation and worktree paths, Codex danger-full-access; A2A_POOL_WRITE_TOKEN for pool settings'
+- host: local
+  path: 'operator-managed private JSON registry (A2A_AGENT_CREDENTIALS_FILE, mode 0600)'
+  keys: [A2A_AGENT_CREDENTIALS_FILE]
+  used_by: 'identity credential digests for strict HTTP, MCP and CLI authentication'
+- host: local
+  path: 'per-agent MCP/CLI process environment (provided by an OS secret store)'
+  keys: [A2A_AGENT_TOKEN]
+  used_by: 'identity strict process authentication; raw token is never stored in the registry or audit log'
 
 env_keys:
-  cli: [A2A_AGENT_ID, A2A_RECOVER_JOBS]
-  mcp: [A2A_SERVER_URL, A2A_SERVER_TOKEN, A2A_SERVER_TOKEN_FILE, A2A_PRIVILEGED_WRITE_TOKEN]
-  a2a: [A2A_SERVER_TOKEN, A2A_SERVER_TOKEN_FILE, A2A_PRIVILEGED_WRITE_TOKEN, A2A_POOL_WRITE_TOKEN]
+  cli: [A2A_AGENT_ID, A2A_AGENT_CREDENTIALS_FILE, A2A_AGENT_TOKEN, A2A_RECOVER_JOBS]
+  mcp: [A2A_SERVER_URL, A2A_SERVER_TOKEN, A2A_SERVER_TOKEN_FILE, A2A_PRIVILEGED_WRITE_TOKEN, A2A_AGENT_CREDENTIALS_FILE, A2A_AGENT_TOKEN]
+  a2a: [A2A_SERVER_TOKEN, A2A_SERVER_TOKEN_FILE, A2A_PRIVILEGED_WRITE_TOKEN, A2A_POOL_WRITE_TOKEN, A2A_AGENT_CREDENTIALS_FILE]
   acptest: [A2A_ACPTEST_SERVE, A2A_ACPTEST_LOG, A2A_ACPTEST_LIST_ONLY]
   acp: [A2A_ACP_COMMAND]
   agents: [A2A_AGENTS_FILE]

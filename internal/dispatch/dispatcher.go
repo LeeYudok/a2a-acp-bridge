@@ -14,6 +14,7 @@ import (
 	"github.com/LeeYudok/dok3orchestrator/internal/acp"
 	"github.com/LeeYudok/dok3orchestrator/internal/agents"
 	"github.com/LeeYudok/dok3orchestrator/internal/board"
+	"github.com/LeeYudok/dok3orchestrator/internal/identity"
 	"github.com/LeeYudok/dok3orchestrator/internal/notify"
 )
 
@@ -123,6 +124,13 @@ func (d *Dispatcher) pool() (*acp.SessionPool, error) {
 
 // CallTool 은 도구 이름과 인자 맵을 받아 실행 결과를 반환한다
 func (d *Dispatcher) CallTool(ctx context.Context, name string, args map[string]any) (any, error) {
+	if principal, authenticated := identity.FromContext(ctx); authenticated {
+		return d.callAuthenticatedTool(ctx, principal, name, args)
+	}
+	return d.callTool(ctx, name, args)
+}
+
+func (d *Dispatcher) callTool(ctx context.Context, name string, args map[string]any) (any, error) {
 	switch name {
 	case "a2a_discover_agents":
 		tasks, err := d.Board.ListTasks(10)
