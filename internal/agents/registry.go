@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/LeeYudok/dok3orchestrator/internal/board"
 	"github.com/LeeYudok/dok3orchestrator/internal/datadir"
 )
 
@@ -34,20 +35,7 @@ func ExtraAgentsPath() string {
 
 // IsValidSlug 는 에이전트 ID가 ^[a-z0-9][a-z0-9-]{0,23}$ 소문자 slug 인지 검사한다.
 func IsValidSlug(id string) bool {
-	if len(id) == 0 || len(id) > 24 {
-		return false
-	}
-	for i := 0; i < len(id); i++ {
-		c := id[i]
-		alnum := (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
-		if i == 0 && !alnum {
-			return false
-		}
-		if !alnum && c != '-' {
-			return false
-		}
-	}
-	return true
+	return board.IsValidSlug(id)
 }
 
 // Cards 는 기본 내장 에이전트(agy·codex·claude)와 동적 레지스트리(hermes·opencode 등)를 합쳐 반환한다.
