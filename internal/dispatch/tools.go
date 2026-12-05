@@ -48,6 +48,7 @@ func withJobProps(props map[string]any) map[string]any {
 	props["judge"] = enumProp([]string{"auto", "off"})
 	props["require_evidence"] = map[string]any{"type": "boolean", "description": "기본 true(jobs.json require_evidence). 최종 답에 EVIDENCE 줄이 없으면 같은 세션에 근거를 다시 요구한다(#95)"}
 	props["hold_lease"] = map[string]any{"type": "boolean", "description": "위임자가 지휘자면 작업이 도는 동안 리스를 만료 전에 갱신한다"}
+	props["from_session"] = strProp("위임하는 대화형 세션 ID(선택, 기본: A2A_SESSION_ID). 주면 작업 기록에 남기고 완료 reply 를 그 세션 앞(to_session)으로 보낸다(#89)")
 	return props
 }
 
@@ -64,8 +65,11 @@ func Tools() []ToolSchema {
 		queueTool(),
 		{
 			Name:        "a2a_discover_agents",
-			Description: "A2A Agent Card 목록(agy, codex, claude 및 동적 등록 에이전트), 명명 세션, 최근 태스크, 현재 오케스트레이터 지휘 리스, agents.json 경고를 조회합니다.",
-			InputSchema: objectSchema(map[string]any{}),
+			Description: "A2A Agent Card 목록(agy, codex, claude 및 동적 등록 에이전트), 명명 세션, 살아 있는 대화형 세션(heartbeat 기준, #89), 최근 태스크, 현재 오케스트레이터 지휘 리스, agents.json 경고를 조회합니다.",
+			InputSchema: objectSchema(map[string]any{
+				"cwd":      strProp("작업 디렉터리 또는 git 레포 경로로 살아 있는 대화형 세션을 거른다 (선택, #89)"),
+				"agent_id": enumProp(agents.Senders()),
+			}),
 		},
 		{
 			Name:        "a2a_coordinator_lease",
@@ -176,19 +180,24 @@ func Tools() []ToolSchema {
 		},
 		{
 			Name:        "a2a_register_session",
-			Description: "대화형 에이전트 창 하나를 보드 세션 레지스트리에 등록합니다(#91). 대화형 세션은 자기 창을 가리키는 session_id 를 받아 두고 a2a_wait_message 로 대기합니다. session_id 를 비우면 같은 에이전트·작업 폴더의 열린 세션을 재사용하거나 새로 만듭니다.",
+			Description: "대화형 에이전트 창 하나를 보드 세션 레지스트리에 등록·갱신(heartbeat)합니다(#89·#91). session_id 를 비우면 같은 에이전트·작업 폴더·이름의 열린 세션을 재사용하거나 새로 만듭니다.",
 			InputSchema: objectSchema(map[string]any{
 				"agent_id":   enumProp(agents.Senders()),
 				"session_id": strProp("이 창의 세션 ID (선택, 생략하면 새로 발급)"),
+				"name":       strProp("세션 이름 (선택, 같은 레포의 여러 창을 구분할 때 사용)"),
+				"cwd":        strProp("창의 작업 폴더 또는 레포 경로 (선택, workspace 별칭, 기본: 현재 디렉터리)"),
 				"workspace":  strProp("창의 작업 폴더 (선택, 기본: 현재 디렉터리)"),
 				"from_agent": fromProp(),
 			}, "agent_id"),
 		},
 		{
 			Name:        "a2a_list_sessions",
-			Description: "등록된 대화형 에이전트 세션 목록을 조회합니다(#91). 대기 중인 창을 골라 to_session 으로 직접 보낼 때 씁니다.",
+			Description: "등록된 대화형 에이전트 세션 목록을 조회합니다(#89·#91). cwd(또는 git toplevel)·agent_id·alive_only 로 걸러 대기 중인 창을 찾아 to_session 으로 보낼 때 씁니다.",
 			InputSchema: objectSchema(map[string]any{
 				"include_closed": map[string]any{"type": "boolean", "description": "닫힌 세션 포함 (기본 false)"},
+				"alive_only":     map[string]any{"type": "boolean", "description": "heartbeat 기준 살아 있는 세션만 조회 (기본 false)"},
+				"agent_id":       enumProp(agents.Senders()),
+				"cwd":            strProp("이 경로(또는 같은 git toplevel)에서 작업 중인 세션만 조회 (선택)"),
 			}),
 		},
 		{
@@ -213,13 +222,14 @@ func Tools() []ToolSchema {
 		},
 		{
 			Name:        "a2a_receive_messages",
-			Description: "공유 A2A 메시지 보드에서 특정 에이전트(agy, codex, claude) 앞으로 도착한 메시지를 읽습니다. 최대 20건이며 기본은 가장 최근 20건(order=newest)입니다. 결과는 오래된 순으로 정렬되고, total(조건에 맞는 전체 건수)·truncated(잘림 여부)를 함께 돌려줍니다.",
+			Description: "공유 A2A 메시지 보드에서 특정 에이전트(agy, codex, claude) 또는 대화형 세션(session_id) 앞으로 도착한 메시지를 읽습니다. session_id 를 주면 자기 세션 앞(to_session) 메시지와 종류 전체 앞 메시지를 함께 돌려줍니다(#89). 최대 20건이며 기본은 가장 최근 20건(order=newest)입니다.",
 			InputSchema: objectSchema(map[string]any{
 				"agent_id":    enumProp(agents.Senders()),
+				"session_id":  strProp("수신할 대화형 세션 ID (선택). 주면 자기 세션 앞 메시지와 종류 전체 앞 메시지를 함께 본다(#89)"),
 				"unread_only": map[string]any{"type": "boolean"},
 				"mark_read":   map[string]any{"type": "boolean"},
 				"order":       map[string]any{"type": "string", "enum": []string{"newest", "oldest"}, "description": "20건을 넘을 때 고를 쪽. newest(기본)=가장 최근, oldest=가장 오래된"},
-			}, "agent_id"),
+			}),
 		},
 		{
 			Name:        "a2a_task_status",

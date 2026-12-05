@@ -2,28 +2,34 @@ package board
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"strings"
 	"time"
 )
 
 // ErrAgentSessionNotFound 는 등록되지 않은 대화형 세션 ID로 갱신·종료를 요청했을 때 반환한다
 var ErrAgentSessionNotFound = fmt.Errorf("대화형 세션을 찾을 수 없음: %w", ErrSessionNotFound)
 
-// 대화형 세션 대기 도구(a2a_wait_message)의 기본값과 폴링 주기(#91).
+// ErrAgentSessionOwnerMismatch 는 다른 에이전트가 소유한 대화형 세션 ID를 덮어쓰려 할 때 반환한다(#89)
+var ErrAgentSessionOwnerMismatch = errors.New("다른 에이전트의 대화형 세션")
+
+// 대화형 세션 대기 도구(a2a_wait_message)와 생존(heartbeat) 기준 기본값(#89·#91).
 // 보드 파일 폴링이라 메시지 도착 시각이 아니라 다음 주기에 깨어난다.
 const (
-	DefaultWaitTimeout = 30 * time.Second
-	MaxWaitTimeout     = 10 * time.Minute
-	waitPollInterval   = 200 * time.Millisecond
+	DefaultWaitTimeout     = 30 * time.Second
+	MaxWaitTimeout         = 10 * time.Minute
+	DefaultAgentSessionTTL = 5 * time.Minute
+	waitPollInterval       = 200 * time.Millisecond
 )
 
-// AgentSession 은 사용자가 열어 둔 대화형 에이전트 창 하나다(#91).
-// 대화형 창은 프로세스가 아니라 세션 단위로 살아 있으므로, 보드에는 세션 ID·에이전트·작업 폴더만 남긴다.
+// AgentSession 은 사용자가 열어 둔 대화형 에이전트 창 하나다(#89·#91).
+// 대화형 창은 프로세스가 아니라 세션 단위로 살아 있으므로, 보드에는 세션 ID·에이전트·이름·작업 폴더·heartbeat 를 남긴다.
 type AgentSession struct {
 	SessionID  string  `json:"session_id"`
 	Agent      string  `json:"agent"`
+	Name       string  `json:"name,omitempty"`
 	Workspace  string  `json:"workspace,omitempty"`
+	RepoRoot   string  `json:"repo_root,omitempty"`
 	CreatedAt  float64 `json:"created_at"`
 	UpdatedAt  float64 `json:"updated_at"`
 	Closed     bool    `json:"closed,omitempty"`
@@ -31,76 +37,18 @@ type AgentSession struct {
 }
 
 // RegisterAgentSession 은 대화형 세션을 등록하거나 갱신한다.
-// session_id 가 비어 있으면 새로 만들고, 같은 session_id 가 있으면 에이전트·작업 폴더를 덮어쓴다.
-// 같은 에이전트·같은 작업 폴더에 열린 세션은 하나로 본다(창을 다시 열어도 새 대기 도구를 띄우지 않게).
+// session_id 가 비어 있으면 같은 에이전트·작업 폴더의 열린 세션을 재사용하거나 새로 만든다.
 func (b *Board) RegisterAgentSession(sessionID, agentID, workspace string) (AgentSession, error) {
 	return b.RegisterAgentSessionContext(context.Background(), sessionID, agentID, workspace)
 }
 
 // RegisterAgentSessionContext 는 취소 확인 뒤 대화형 세션을 등록한다
 func (b *Board) RegisterAgentSessionContext(ctx context.Context, sessionID, agentID, workspace string) (AgentSession, error) {
-	agentID = strings.TrimSpace(agentID)
-	if agentID == "" || agentID == "user" || !isValidSlug(agentID) {
-		return AgentSession{}, fmt.Errorf("a2a_register_session: agent_id 는 %w", ErrInvalidAgentID)
-	}
-	workspace = strings.TrimSpace(workspace)
-	var out AgentSession
-	err := b.withLock(func() error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		st, err := b.load()
-		if err != nil {
-			return err
-		}
-		now := nowSeconds()
-		// 같은 세션 ID 가 있으면 그 자리에서 갱신한다.
-		for i := range st.AgentSessions {
-			s := &st.AgentSessions[i]
-			if sessionID == "" || s.SessionID != sessionID {
-				continue
-			}
-			s.Agent = agentID
-			if workspace != "" {
-				s.Workspace = workspace
-			}
-			s.Closed = false
-			s.UpdatedAt = now
-			if err := b.save(st); err != nil {
-				return err
-			}
-			out = *s
-			return nil
-		}
-		// 세션 ID 없이 다시 등록하면 같은 에이전트·작업 폴더의 열린 세션을 재사용한다.
-		if sessionID == "" {
-			for i := range st.AgentSessions {
-				s := &st.AgentSessions[i]
-				if s.Closed || s.Agent != agentID || s.Workspace != workspace {
-					continue
-				}
-				s.UpdatedAt = now
-				if err := b.save(st); err != nil {
-					return err
-				}
-				out = *s
-				return nil
-			}
-		}
-		created := AgentSession{SessionID: sessionID, Agent: agentID, Workspace: workspace, CreatedAt: now, UpdatedAt: now}
-		if created.SessionID == "" {
-			if created.SessionID, err = newID("sess"); err != nil {
-				return err
-			}
-		}
-		st.AgentSessions = append(st.AgentSessions, created)
-		if err := b.save(st); err != nil {
-			return err
-		}
-		out = created
-		return nil
+	return b.RegisterAgentSessionInputContext(ctx, AgentSessionInput{
+		SessionID: sessionID,
+		Agent:     agentID,
+		Workspace: workspace,
 	})
-	return out, err
 }
 
 // TouchAgentSession 은 세션의 마지막 활동 시각을 갱신한다. 대기 도구가 주기적으로 부른다.

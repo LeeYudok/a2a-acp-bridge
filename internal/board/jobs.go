@@ -140,7 +140,7 @@ func (b *Board) FinishOwnedJob(taskID, runner, from, to, content, state, session
 		if mut != nil {
 			mut(st.Tasks[i].Job)
 		}
-		if _, err := addMessage(&st, from, to, content, "reply", taskID, state, session); err != nil {
+		if _, err := addMessageReply(&st, from, to, content, "reply", taskID, state, session, "", st.Tasks[i].CreatorSession, MessageContract()); err != nil {
 			return err
 		}
 		return b.save(st)
@@ -210,7 +210,7 @@ func (b *Board) ReapStaleTasksWithoutJob(cutoff float64, reason string) ([]Task,
 			if to == "" {
 				to = "user"
 			}
-			_, _ = addMessage(&st, from, to, reason, "sync", t.TaskID, "", "")
+			_, _ = addMessageReply(&st, from, to, reason, "sync", t.TaskID, "", "", "", t.CreatorSession, MessageContract())
 			reaped = append(reaped, attachMessages(*t, st.Messages))
 		}
 		if len(reaped) == 0 {

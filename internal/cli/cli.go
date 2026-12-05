@@ -122,6 +122,8 @@ func dispatchSubcommand(ctx context.Context, d *dispatch.Dispatcher, cwd, sub st
 		return runInboxCmd(ctx, d, rest)
 	case "wait":
 		return runWaitCmd(ctx, d, rest)
+	case "session":
+		return runDialogCmd(ctx, d, cwd, rest)
 	case "dialog":
 		return runDialogCmd(ctx, d, cwd, rest)
 	case "watch":

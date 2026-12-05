@@ -145,7 +145,7 @@ func (d *Dispatcher) buildGroupMemberArgs(group board.DelegationGroup, agentID s
 		"mode":            strArg(args, "mode", ""),
 		"from_agent":      d.caller(args),
 	}
-	for _, key := range []string{"verify", "resume", "max_attempts", "until_done", "judge", "require_evidence", "hold_lease", "async"} {
+	for _, key := range []string{"verify", "resume", "max_attempts", "until_done", "judge", "require_evidence", "hold_lease", "async", "from_session"} {
 		if v, ok := args[key]; ok {
 			memberArgs[key] = v
 		}

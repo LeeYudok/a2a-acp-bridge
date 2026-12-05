@@ -47,6 +47,7 @@ type Discovery struct {
 	Workspace        string                  `json:"workspace"`
 	Agents           []Card                  `json:"agents"`
 	Sessions         []board.NamedSession    `json:"sessions"`
+	AgentSessions    []board.AgentSession    `json:"agent_sessions"`
 	RecentTasks      []board.Task            `json:"recent_tasks"`
 	Coordinator      *board.CoordinatorLease `json:"coordinator,omitempty"`
 	RegistryWarnings []RegistryWarning       `json:"registry_warnings,omitempty"`
@@ -66,6 +67,7 @@ func Discover(workspace string, sessions []board.NamedSession, recent []board.Ta
 		Workspace:        workspace,
 		Agents:           cards,
 		Sessions:         sessions,
+		AgentSessions:    []board.AgentSession{},
 		RecentTasks:      recent,
 		RegistryWarnings: warnings,
 	}
