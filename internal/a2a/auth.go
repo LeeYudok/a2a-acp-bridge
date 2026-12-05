@@ -44,12 +44,16 @@ func RequireToken(token string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		value, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if !ok || !acceptedToken(token, value) {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="dok3orchestrator"`)
-			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthorized"})
+			writeUnauthorized(w)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func writeUnauthorized(w http.ResponseWriter) {
+	w.Header().Set("WWW-Authenticate", `Bearer realm="dok3orchestrator"`)
+	writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthorized"})
 }
 
 func acceptedToken(server, value string) bool {
